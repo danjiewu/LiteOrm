@@ -143,7 +143,7 @@ Notes:
         "Provider": "...",
         "ReadOnlyConfigs": [
           { "ConnectionString": "Server=replica01;..." },
-          { "ConnectionString": "Server=replica02;...", "PoolSize": 10 }
+          { "ConnectionString": "Server=replica02;...", "PoolSize": 10, "FailureLimit": 3, "Cooldown": "00:00:30" }
         ]
       }
     ]
@@ -151,7 +151,7 @@ Notes:
 }
 ```
 
-Pool settings left out inherit from the master configuration. Selection rules:
+Pool settings left out inherit from the master configuration, except `FailureLimit` and `Cooldown`, which are per-replica. Selection rules:
 
 | Condition | Which connection |
 | --- | --- |
@@ -164,6 +164,7 @@ Pool settings left out inherit from the master configuration. Selection rules:
 Notes:
 
 - Replicas are assigned round-robin, and the one chosen inside a session is cached and reused so a session does not switch servers on every query.
+- When a replica fails to hand out a connection `FailureLimit` times in a row (default 3), it enters `Cooldown` (default 30 seconds) and the round-robin skips it until the window expires; a single successful acquisition resets the counter. When no replica is available, reads fall back to the master, and a fallback caused by an acquisition failure also logs a warning. Setting `FailureLimit` to 0 disables the breaker.
 - The choice follows the DAO type, so keeping a write entity and a display view separate makes the split automatic.
 - Replicas lag. Anything that depends on reading the newest value must explicitly go to the master; see the next scenario.
 

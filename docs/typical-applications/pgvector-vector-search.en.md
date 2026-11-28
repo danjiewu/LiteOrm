@@ -314,19 +314,19 @@ The corresponding SQL:
 
 ```sql
 -- Single insert (Id is an identity column)
-INSERT INTO "article" ("title","embedding") 
+INSERT INTO "article" ("title","embedding")
 VALUES (@0,@1) RETURNING "id"
 
 -- Batch insert
-INSERT INTO "article" ("title","embedding") 
+INSERT INTO "article" ("title","embedding")
 VALUES (@0,@1),(@2,@3)
 
 -- Update the whole entity
-UPDATE "article" SET "title" = @0,"embedding" = @1 
+UPDATE "article" SET "title" = @0,"embedding" = @1
 WHERE "id" = @2
 
 -- Update only the vector column
-UPDATE "article" SET "embedding" = @0 
+UPDATE "article" SET "embedding" = @0
 WHERE "id" = @1
 
 -- Batch update (writes every updatable column, in UpdatableColumns order)

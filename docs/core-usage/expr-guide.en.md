@@ -437,6 +437,8 @@ Rule of thumb:
 - **Runtime value**: prefer a normal literal, or explicitly use `Value(...)`
 - **Must be inlined into SQL text**: explicitly use `Const(...)`
 
+The Lambda entry follows different rules: a literal inside `u => u.Name == "abc"` is treated as a compile-time constant (`IsConst = true`) and rendered as `'abc'` rather than `@0`; only a reference to an outer variable is parameterized. Each entry decides for itself, so mixing them invites wrong assumptions. To pin a value onto the parameter path, put it in a variable or wrap it as `Value(...)`.
+
 ### 7.5 Comparing with `null`
 
 `ValueTypeExpr` is a reference type, so `null` can be passed directly as the right operand of `operator ==` / `!=`. `Prop("DeletedTime") == null` is therefore valid — it produces a `LogicBinaryExpr` whose right operand is a `null` reference.

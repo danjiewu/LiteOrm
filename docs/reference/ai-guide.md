@@ -872,7 +872,7 @@ foreach (Param p in sql.Params) Console.WriteLine($"{p.Name} = {p.Value}");
 ## 十二、安全与参数化
 
 - 所有业务值都经 `SqlBuildContext.OutputParams` 参数化，占位符 SQL Server/MySQL/PostgreSQL/SQLite 为 `@n`、Oracle 为 `:n`；不要把用户输入拼进 SQL 文本。
-- `Expr.Value(v)` 参数化；`Expr.Const(v)` 内联为常量（不参数化）。数值常量 / 布尔常量可能直接内联；字符串、`DateTime` 等始终参数化。
+- `Expr.Value(v)` 参数化；`Expr.Const(v)` 内联为常量（不参数化）。数值与布尔常量直接内联；字符串常量在 `SqlBuilder.TryAppendSqlLiteral` 支持时以 `'...'` 内联（单引号翻倍），含反斜杠或控制字符时退回参数化；`DateTime` 等其它类型参数化。
 - `null` 比较自动转 `IS NULL`（`Prop("X") == null` → `X IS NULL`），避免 `= NULL` 的语义错误。
 - `Contains` / `Like` 自动添加通配符并转义 `%`、`_`、`[`、`]`，确有通配符时追加 `ESCAPE '/'`。
 - 自定义 SQL 片段必须预注册，回调内用表达式渲染而不是字符串拼值：

@@ -872,7 +872,7 @@ foreach (Param p in sql.Params) Console.WriteLine($"{p.Name} = {p.Value}");
 ## 12. Security and parameterization
 
 - All business values are parameterized through `SqlBuildContext.OutputParams`: `@n` on SQL Server / MySQL / PostgreSQL / SQLite, `:n` on Oracle. Never concatenate user input into SQL text.
-- `Expr.Value(v)` is parameterized; `Expr.Const(v)` is inlined as a constant. Numeric/boolean constants may be inlined; strings, `DateTime` and the like are always parameterized.
+- `Expr.Value(v)` is parameterized; `Expr.Const(v)` is inlined as a constant. Numeric and boolean constants are inlined directly; a string constant is inlined as `'...'` with single quotes doubled when `SqlBuilder.TryAppendSqlLiteral` accepts it, and falls back to a parameter when it contains a backslash or control character; `DateTime` and other types are parameterized.
 - `null` comparisons become `IS NULL` automatically (`Prop("X") == null` → `X IS NULL`), avoiding the `= NULL` semantics bug.
 - `Contains` / `Like` add wildcards and escape `%`, `_`, `[`, `]`, appending `ESCAPE '/'` when needed.
 - Custom SQL fragments must be pre-registered, and the callback must render expressions instead of concatenating values:

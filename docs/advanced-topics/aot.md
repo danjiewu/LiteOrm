@@ -76,7 +76,7 @@ flowchart TB
     LiteOrm.Common.LiteOrmCodeGenKind.DataReaderMappers)]
 ```
 
-`Kinds` 可取 `TableInfo` / `DataReaderMappers` / `PropertyAccessors` / `AotTypeRegistration` / `AutoRegister`。声明了它，就以定义为唯一依据，不再看构建属性。未声明时按 AOT 状态自动全量生成。在普通构建里显式声明，可以提前验证 AOT 兼容性。
+`Kinds` 可取 `TableInfo` / `DataReaderMappers` / `PropertyAccessors` / `AotTypeRegistration` / `AutoRegister`，另有三档整体取值：`All`（五项全开，不传构造参数时的默认值）、`Default`（0，与不声明等价，仍按 AOT 构建属性判定）、`Never`（关闭全部，与其他位组合时优先）。声明具体位后，就以定义为唯一依据，不再看构建属性；声明 `Default` 则退回自动判定。未声明时按 AOT 状态自动全量生成。在普通构建里显式声明，可以提前验证 AOT 兼容性。
 
 ## 注意事项
 

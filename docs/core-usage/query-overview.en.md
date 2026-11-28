@@ -312,7 +312,7 @@ sequenceDiagram
 ```
 
 1. Expression to SQL. `Search(expr)` first completes the SELECT list through `ToSelectExpr`, then produces a `PreparedSql` via `ToPreparedSql`.
-2. Take a connection. The read-only pool is used by default; if the session is inside a transaction, the primary is forced (`SessionManager.cs:533`).
+2. Take a connection. The read-only pool is used by default; if the session is inside a transaction, the primary is forced (`SessionManager.cs:534`).
 3. Command cache. Lookup is by `(ObjectType, methodName)`. `Insert` and `BatchInsert` always use the cache, while statements carrying a constant filter and `GetObject` calls with computed-column `Expr` build a new command each time.
 4. Execute and hold the lock. `ExecuteReader` returns an `AutoLockDataReader`, and the lock is held until the results are fully read.
 5. Lazy evaluation. An `EnumerableResult<T>` comes back and the real execution happens at `ToList()` or `FirstOrDefault()`. It saves memory and lets you keep composing conditions before evaluation; the cost is that the connection stays checked out longer, so dispose the result object promptly.

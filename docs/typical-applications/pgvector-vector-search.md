@@ -314,19 +314,19 @@ await articleService.BatchUpdateOrInsertAsync(loadedList);
 
 ```sql
 -- 单条插入（Id 为自增列）
-INSERT INTO "article" ("title","embedding") 
+INSERT INTO "article" ("title","embedding")
 VALUES (@0,@1) RETURNING "id"
 
 -- 批量插入
-INSERT INTO "article" ("title","embedding") 
+INSERT INTO "article" ("title","embedding")
 VALUES (@0,@1),(@2,@3)
 
 -- 按实体更新
-UPDATE "article" SET "title" = @0,"embedding" = @1 
+UPDATE "article" SET "title" = @0,"embedding" = @1
 WHERE "id" = @2
 
 -- 只更新向量列
-UPDATE "article" SET "embedding" = @0 
+UPDATE "article" SET "embedding" = @0
 WHERE "id" = @1
 
 -- 批量更新（按 UpdatableColumns 顺序写入全部可更新列）
@@ -340,7 +340,7 @@ WHERE u."id" = v.k0
 - 只改向量列时优先用 `UpdateAllAsync` 或 `UpdateExpr`。按实体 `UpdateAsync` / `BatchUpdateAsync` 会把所有可更新列一起写回，容易覆盖其它并发修改。
 - `Embedding = null` 会写入 `NULL`，前提是列声明了 `AllowNull = true`；不声明时列是 `NOT NULL`，写空值会被数据库拒绝。
 - 向量长度与 `vector(N)` 不一致时，由 PostgreSQL 报错，LiteOrm 不做维度校验。
-- 如果写入端提供的不是 `Pgvector.Vector`，而是字符串或 `float[]`，参数类型会变成文本或数组，需要自行处理类型转换；本文只覆盖官方类型映射这一种情况。
+- 写入端传字符串或 `float[]` 时，参数类型会变成文本或数组，需要自行处理类型转换；本文只覆盖官方类型映射这一种情况。
 
 ## 需求三：top-k 检索
 

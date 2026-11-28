@@ -40,7 +40,7 @@ Those parameters ultimately act on four objects, and all four manage the same qu
 
 - **`DAOContext`** (`DAOContext.cs:22`) wraps one `DbConnection`. It owns when the connection opens, how timeouts are counted, how transactions start and commit, and where the command cache lives. A `SemaphoreSlim(1,1)` guarantees only one thread uses that connection at a time. After repeated failures past a threshold it is marked invalid and never reused.
 - **`DAOContextPool`** (`DAOContextPool.cs:48`) manages the pool per data source. `PeekContext` takes one, reusing from the pool when possible and creating otherwise; `ReturnContext` gives it back after `Reset` rolls back any uncommitted transaction, and evicts the oldest entry when the pool is full. With read-only replicas configured, an incrementing index spreads load across them.
-- **`DAOContextPoolFactory`** (`DAOContextPoolFactory.cs:46`) is the single entry point for pools. It builds every pool from the data source configuration at construction time; duplicate names throw immediately.
+- **`DAOContextPoolFactory`** (`DAOContextPoolFactory.cs:47`) is the single entry point for pools. It builds every pool from the data source configuration at construction time; duplicate names throw immediately.
 - **`SessionManager`** (`SessionManager.cs:40`) is the session. It remembers the connections used per data source under keys `{name}:RW` and `{name}:RO` (`:538`, `:550`), so one session always talks to the same database over the same connection. Transactions are owned here too.
 
 ```mermaid
@@ -64,6 +64,17 @@ flowchart LR
 Three mechanisms work in sequence: the session-level cache reuses one connection per data source within a session, pool-level reuse moves connections between sessions, and aging plus invalidation keeps broken connections from leaking out.
 
 One thing is easy to miss: `MaxPoolSize` is only a ceiling. What actually decides whether the pool fills up is when result objects are disposed. Queries are lazily evaluated by default, so an undisposed result keeps its connection checked out.
+
+### 1.4 Warmup at startup
+
+`Warmup` and `WarmupAsync` (`DAOContextPool.cs:531`, `:562`) run the table-structure check for the given entity types at startup, so the first request does not pay for that DDL check.
+
+```csharp
+var factory = app.Services.GetRequiredService<DAOContextPoolFactory>();
+factory.GetPool()?.Warmup(new[] { typeof(User), typeof(Order) });
+```
+
+`continueOnError` defaults to `true`: a failure on one type only logs an error and the rest still run; pass `false` to let it throw. Warmup acts on the primary pool, so read-replica pools are unaffected.
 
 ## 2. Parameterized Queries
 

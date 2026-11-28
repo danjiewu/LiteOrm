@@ -162,13 +162,13 @@ SQLite 把这两种写法分别渲染为：
 
 MySQL 与 Oracle 则分别渲染为 ``DATE_ADD(NOW(), INTERVAL -7 DAY)`` 和 `(sysdate + NUMTODSINTERVAL(-7, 'DAY'))`，函数名与日期运算语法由各方言的 SqlBuilder 负责适配。
 
-服务端用 Lambda 或 `Expr` 构造同样的条件时，`DateTime.Now` 会被解析成 `Now()` 函数，只有显式常量才会成为参数：
+服务端用 Lambda 或 `Expr` 构造同样的条件时，`DateTime.Now` 会被解析成 `Now()` 函数；把时间点先算好、作为固定值传进去，才会变成普通参数：
 
 ```csharp
 // Lambda：DateTime.Now → Now() 函数
 Expr.Lambda<SaleOrder>(o => o.CreatedTime >= DateTime.Now.AddDays(-7))!;
 
-// 参数：先把时间算好，再作为常量
+// 参数：值先算好再传，DateTime 不在内联白名单里，渲染为 @0
 Expr.Const(DateTime.Now.AddDays(-7));
 ```
 
@@ -267,7 +267,7 @@ SQL Server 输出同样的结构，只是不带 `RECURSIVE`（`WITH "DeptTree" A
 -- :0 = 1001
 ```
 
-注意 `WITH` 一定出现在语句根部而不是 `IN` 子查询内部：CTE 定义在主体渲染完成后才统一拼到最前面，因此子查询里只出现别名。也因此，CTE 里的参数编号排在主体条件之后——例如主体已有 `@0` 时，子树根 Id 就是 `@1`；参数按名称绑定，编号先后不影响执行。
+注意 `WITH` 一定出现在语句根部而不是 `IN` 子查询内部：CTE 定义在主体渲染完成后才统一拼到最前面，因此子查询里只出现别名。CTE 里的参数编号也因此排在主体条件之后。例如主体已有 `@0` 时，子树根 Id 就是 `@1`；参数按名称绑定，编号先后不影响执行。
 
 #### 3.1.3 让 Lambda 也能写
 
@@ -397,7 +397,7 @@ LambdaExprConverter.RegisterMethodHandler(
 
 ### 4.1 排序与分页的 JSON 形状
 
-排序和分页不是额外的请求参数，而是查询 JSON 的两个片段层。查询不需要 `$select` 和 `$table`，最外层直接是分页片段 `$section`，它的源是排序片段 `$orderby`，排序片段的源才是条件片段 `$where`；由于没有指定表，`$where` 的值写成 `null`，交给 `Search` 用实体类型补上：
+排序和分页在查询 JSON 里各自占一个片段层，不属于普通请求参数。查询不需要 `$select` 和 `$table`，最外层直接是分页片段 `$section`，它的源是排序片段 `$orderby`，排序片段的源才是条件片段 `$where`；由于没有指定表，`$where` 的值写成 `null`，交给 `Search` 用实体类型补上：
 
 ```json
 {

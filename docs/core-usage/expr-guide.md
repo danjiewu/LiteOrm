@@ -433,6 +433,8 @@ var constExpr = Prop("Status") == Const(1); // 常量内嵌
 - **运行时值**：优先直接写字面量，或显式用 `Value(...)`
 - **确实要把值直接写进 SQL**：显式使用 `Const(...)`
 
+Lambda 入口的规则不同：`u => u.Name == "abc"` 里的字面量被当作编译期常量（`IsConst = true`），渲染成 `'abc'` 而非 `@0`；引用外层变量才会参数化。两条路各按各的入口定，混用时容易误判，需要固定走参数就把值放进变量或包成 `Value(...)`。
+
 ### 7.5 与 `null` 比较
 
 `ValueTypeExpr` 是引用类型，`null` 可以直接作为 `operator ==` / `!=` 的右操作数传入，因此 `Prop("DeletedTime") == null` 是合法的，它会构造出一个右操作数为 `null` 引用的 `LogicBinaryExpr`。

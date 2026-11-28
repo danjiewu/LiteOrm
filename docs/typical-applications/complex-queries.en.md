@@ -162,13 +162,13 @@ SQLite renders the two forms as follows:
 
 MySQL and Oracle render the function form as ``DATE_ADD(NOW(), INTERVAL -7 DAY)`` and `(sysdate + NUMTODSINTERVAL(-7, 'DAY'))` respectively, because each dialect's SqlBuilder is responsible for adapting function names and date arithmetic.
 
-When the server builds the same condition with Lambda or `Expr`, `DateTime.Now` is resolved into a `Now()` function, and only an explicit constant becomes a parameter:
+When the server builds the same condition with Lambda or `Expr`, `DateTime.Now` is resolved into a `Now()` function; only a pre-computed time point passed in as a fixed value becomes an ordinary parameter:
 
 ```csharp
 // Lambda: DateTime.Now → Now() function
 Expr.Lambda<SaleOrder>(o => o.CreatedTime >= DateTime.Now.AddDays(-7))!;
 
-// Parameter: compute the time first, then treat it as a constant
+// Parameter: the value is computed first; DateTime is not on the inline whitelist, so it renders as @0
 Expr.Const(DateTime.Now.AddDays(-7));
 ```
 

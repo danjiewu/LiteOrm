@@ -8,7 +8,7 @@ LiteOrm 的 SQL 注入防护采用**多层纵深防御**策略：
 
 | 层次 | 机制 | 说明 |
 |------|------|------|
-| 参数化 SQL | `context.OutputParams` + 占位符 | 所有用户值默认以参数形式传递；走 `ExprString`/动态拼接时需自行消毒 |
+| 参数化 SQL | `context.OutputParams` + 占位符 | 用户可控的值按参数传递，常量字符串以转义后的字面量内联 |
 | LIKE 转义 + 参数化 | 通配符转义 + 按需生成 `ESCAPE` 子句 | 双重保护防止 LIKE 注入 |
 | ExprString 自动参数化 | 非 Expr 值自动转为命名参数 | 插值字符串中的用户值自动参数化 |
 | 表达式类型白名单 | `ExprTypeValidator` | 控制允许的表达式类型 |
@@ -21,20 +21,21 @@ LiteOrm 的 SQL 注入防护采用**多层纵深防御**策略：
 
 ### 2.1 参数传递机制
 
-LiteOrm 所有 SQL 值传递都通过 `SqlBuildContext.OutputParams` 集合完成：
+LiteOrm 的 SQL 值传递默认走 `SqlBuildContext.OutputParams` 集合：
 
 ```csharp
 public static string ToSql(this Expr expr, SqlBuildContext context, bool isRoot = false)
 ```
 
-生成的 SQL 中使用参数占位符（如 `@0`、`@1`），值通过 `context.OutputParams` 独立传递，**从不将用户输入直接拼接到 SQL 字符串中**。
+生成的 SQL 使用参数占位符（如 `@0`、`@1`），值通过 `context.OutputParams` 独立传递。常量字符串与基本数值是例外：它们以字面量形式写进 SQL，转义由 `SqlBuilder.TryAppendSqlLiteral` 负责，见 2.2。
 
 **示例**：
 
 ```csharp
-var users = await userService.SearchAsync(u => u.UserName == "John");
+string name = request.Query["name"];
+var users = await userService.SearchAsync(u => u.UserName == name);
 // 生成 SQL: SELECT * FROM Users WHERE UserName = @0
-// 参数: @0 = "John"
+// 参数: @0 = name 的值
 ```
 
 ### 2.2 值类型的分层处理
@@ -44,19 +45,28 @@ var users = await userService.SearchAsync(u => u.UserName == "John");
 | `null` | 输出 `NULL` 字面量 | 安全，不可注入 |
 | `bool` | 输出 `1` / `0` | 安全 |
 | 基本数值（int/long/float 等） | 直接内联 `.ToString()` | 安全，数值不可能包含 SQL 特殊字符 |
+| 字符串常量（`IsConst = true`） | 尽量内联为 `'...'`，单引号翻倍；含反斜杠或控制字符时改为参数化 | 转义后安全 |
+| 字符串变量（`IsConst = false`） | 参数化 | 安全 |
 | 集合（IN 子句） | 每个元素单独参数化 | 安全 |
-| 字符串、DateTime 等 | 参数化 | 安全 |
+| `DateTime` 等其它类型 | 参数化 | 安全 |
 
 ```csharp
-// 数值直接内联（仅适用于 IsConst + 基本数值类型）
-var users = await userService.SearchAsync(u => u.Age >= 18);
+// 数值常量内联
+var users1 = await userService.SearchAsync(u => u.Age >= 18);
 // SQL: SELECT * FROM Users WHERE Age >= 18
 
-// 字符串始终参数化
-var users = await userService.SearchAsync(u => u.UserName == "O'Brien");
+// 字符串字面量同样是常量，转义后内联
+var users2 = await userService.SearchAsync(u => u.UserName == "O'Brien");
+// SQL: SELECT * FROM Users WHERE UserName = 'O''Brien'
+
+// 变量不是常量，走参数化
+string userName = "O'Brien";
+var users3 = await userService.SearchAsync(u => u.UserName == userName);
 // SQL: SELECT * FROM Users WHERE UserName = @0
-// 参数: @0 = "O'Brien"  （单引号安全处理）
+// 参数: @0 = "O'Brien"
 ```
+
+Lambda 里写死的字面量和 `Expr.Const(...)` 的值都是常量，闭包捕获的变量与 `ExprString` 的普通插值项不是。自定义方言重写 `TryAppendSqlLiteral` 时要自己保证单引号转义，否则内联路径就成了注入点。
 
 ### 2.3 LIKE 查询的双重保护
 
@@ -268,7 +278,7 @@ public sealed class GenericSqlExpr : LogicExpr
 }
 ```
 
-`Arg` 是 `Expr`：传入普通值用 `Expr.Value(...)`（`Expr.Sql(key, value)` / `GenericSqlExpr.Get(key, value)` 会自动包装为 `ValueExpr`）；回调内用 `arg.ToSql(context)` 渲染，字符串等值会自动参数化（嵌套调用保持 `isRoot` 默认值 `false`，不会重置上下文；根节点调用需显式传 `true` 或改用 `ToPreparedSql`）。
+`Arg` 是 `Expr`：传入普通值用 `Expr.Value(...)`（`Expr.Sql(key, value)` / `GenericSqlExpr.Get(key, value)` 会自动包装为 `ValueExpr`）；回调内用 `arg.ToSql(context)` 渲染，参数化与转义交给渲染管线处理（嵌套调用保持 `isRoot` 默认值 `false`，不会重置上下文；根节点调用需显式传 `true` 或改用 `ToPreparedSql`）。
 
 `GenericSqlExpr` 还实现了到 `ValueTypeExpr` 的隐式转换，动态片段可直接用在 SELECT 列、函数参数、计算列等值位置；参与运算符或扩展方法链时仍要显式调用 `AsValue()`。
 
@@ -293,7 +303,7 @@ var users = await userService.SearchAsync(expr);
 ### 5.3 安全特性
 
 1. **必须预注册**：通过 `ConcurrentDictionary` 维护全局注册表，未注册的 key 会抛出异常
-2. **支持参数化**：`Arg` 交由表达式渲染（`arg.ToSql(context)`），`ValueExpr` 自动写入 `context.OutputParams`，不拼接到 SQL 中
+2. **支持参数化**：`Arg` 交由表达式渲染（`arg.ToSql(context)`），非 const 的 `ValueExpr` 写入 `context.OutputParams`，常量字符串则转义后内联为字面量
 3. **参数传递**：业务参数以 `Expr` 形式传入 `Arg`（如 `Expr.Value(...)`），由渲染过程参数化
 
 如果你是想把它用于“当前用户范围过滤”或“多租户过滤”等业务场景，请再结合[权限过滤](../advanced-topics/permission-filtering.md)一并阅读，那里更强调**什么时候该用运行时 Expr / GenericSqlExpr，什么时候该用 `ConstFilter` 或表路由**。
@@ -328,7 +338,7 @@ var users = await userService.SearchAsync(expr);
 
 ### 6.2 GenericSqlExpr 的自由度
 
-`SqlGenerateHandler` 委托可以返回任意字符串。`Arg` 是 `Expr`，而 `ValueExpr.ToString()` 返回的是原始值——如果直接把它拼进 SQL，就会引入注入点：
+`SqlGenerateHandler` 委托返回的字符串会原样拼进 SQL。`Arg` 是 `Expr`，而 `ValueExpr.ToString()` 只把值转成文本，不加引号也不转义。直接把它拼进 SQL，就会引入注入点：
 
 ```csharp
 using static LiteOrm.Common.Expr;
@@ -338,13 +348,15 @@ GenericSqlExpr.Register("UnsafeLookup", (ctx, arg) =>
     return $"SELECT * FROM Users WHERE Code = '{arg?.ToString()}'";
 });
 
-// ✅ 安全：交给表达式渲染，ValueExpr 自动参数化
+// ✅ 安全：交给渲染管线，值要么参数化，要么转义后内联
 GenericSqlExpr.Register("SafeLookup", (ctx, arg) =>
 {
     string value = arg is null ? "NULL" : arg.ToSql(ctx);
     return $"SELECT * FROM Users WHERE Code = {value}";
 });
 ```
+
+`ToSql` 不等于参数化。`ValueExpr` 的 `IsConst` 为 false 时产出 `@n`；为 true 的字符串交给 `SqlBuilder.TryAppendSqlLiteral`，单引号翻倍后内联，遇到反斜杠或控制字符才退回参数化。要求某段值一定走参数，就把它包成 `new ValueExpr(value)`（不带 `IsConst`）再渲染。
 
 ### 6.3 Expr.Prop 属性名来源
 

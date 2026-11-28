@@ -311,7 +311,7 @@ sequenceDiagram
 ```
 
 1. 表达式转 SQL。 `Search(expr)` 先经 `ToSelectExpr` 补全 SELECT 列表，再 `ToPreparedSql` 产出 `PreparedSql`。
-2. 取连接。 默认走只读池；会话在事务里，则强制回主库（`SessionManager.cs:533`）。
+2. 取连接。 默认走只读池；会话在事务里，则强制回主库（`SessionManager.cs:534`）。
 3. 命令缓存。 按 `(ObjectType, methodName)` 命中即复用；`Insert` 与 `BatchInsert` 恒走缓存，带固定切片条件的语句和含计算列 `Expr` 的 `GetObject` 每次新建。
 4. 执行并持锁。 `ExecuteReader` 返回 `AutoLockDataReader`，锁一直拿到结果读完。
 5. 惰性求值。 返回 `EnumerableResult<T>`，真正执行在 `ToList()` 或 `FirstOrDefault()`。省内存，也允许在求值前接着拼条件；代价是连接占用时间被拉长，记得及时释放结果对象。

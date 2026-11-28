@@ -143,7 +143,7 @@ await SessionManager.Current!.ExecuteInTransactionAsync(async session =>
         "Provider": "...",
         "ReadOnlyConfigs": [
           { "ConnectionString": "Server=replica01;..." },
-          { "ConnectionString": "Server=replica02;...", "PoolSize": 10 }
+          { "ConnectionString": "Server=replica02;...", "PoolSize": 10, "FailureLimit": 3, "Cooldown": "00:00:30" }
         ]
       }
     ]
@@ -151,7 +151,7 @@ await SessionManager.Current!.ExecuteInTransactionAsync(async session =>
 }
 ```
 
-没有填写的连接池参数会继承主库配置。选择规则：
+没有填写的连接池参数会继承主库配置，`FailureLimit` 与 `Cooldown` 不继承、各自独立。选择规则：
 
 | 条件 | 走哪个连接 |
 | --- | --- |
@@ -164,6 +164,7 @@ await SessionManager.Current!.ExecuteInTransactionAsync(async session =>
 要点：
 
 - 多个只读副本之间按轮询分配，同一会话内选中的副本会缓存并复用，避免每次查询都换一台。
+- 某台副本连续取连接失败达到 `FailureLimit`（默认 3）次后进入 `Cooldown`（默认 30 秒）冷却，冷却期内轮询会跳过它；取连接成功一次就把计数清零。全部副本都不可用时回落到主库，其中因失败回落的情况还会记一条 Warning 日志。`FailureLimit` 设为 0 表示不启用这套熔断。
 - 要不要读副本由 DAO 类型决定，所以写入实体和展示视图分开定义，读路径自然分流。
 - 副本存在复制延迟，任何依赖“读到最新值”的逻辑都要显式走主库，见下一个场景。
 

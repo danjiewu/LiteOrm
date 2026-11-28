@@ -40,7 +40,7 @@
 
 - **`DAOContext`**（`DAOContext.cs:22`）包一条 `DbConnection`。连接何时打开、超时怎么算、事务怎么开和提交、命令缓存放哪，都归它。它用一个 `SemaphoreSlim(1,1)` 保证同一时刻只有一个线程在用这条连接。连续失败到阈值后标记失效，不再复用。
 - **`DAOContextPool`**（`DAOContextPool.cs:48`）按数据源管池子。`PeekContext` 取一条，池里有就复用，没有就新建；`ReturnContext` 还回去，还之前先 `Reset` 掉没提交的事务，池满了淘汰最旧的一条。配了只读副本池的话，用递增索引轮流分摊。
-- **`DAOContextPoolFactory`**（`DAOContextPoolFactory.cs:46`）是池子的唯一入口。构造时按数据源配置一次把池全建好，名字重复直接抛异常。
+- **`DAOContextPoolFactory`**（`DAOContextPoolFactory.cs:47`）是池子的唯一入口。构造时按数据源配置一次把池全建好，名字重复直接抛异常。
 - **`SessionManager`**（`SessionManager.cs:40`）是会话。它按数据源记住用过的连接，键是 `{name}:RW` 和 `{name}:RO`（`:538`、`:550`），所以一次会话里访问同一个库，始终是同一条连接。事务也归它管。
 
 ```mermaid
@@ -64,6 +64,17 @@ flowchart LR
 三个机制接力：会话级缓存让一次会话里同数据源复用同一连接，池级复用让连接在会话之间流转，老化与失效则保证坏连接不外泄。
 
 有一点容易被忽略：`MaxPoolSize` 只是上限，真正决定池子会不会被打满的是结果对象的释放时机。查询默认惰性求值，结果不释放，连接就不还。
+
+### 1.4 启动预热
+
+`Warmup` 与 `WarmupAsync`（`DAOContextPool.cs:531`、`:562`）在启动阶段把指定实体的表结构检查一次做完，首个请求就不必再等这段 DDL 检查。
+
+```csharp
+var factory = app.Services.GetRequiredService<DAOContextPoolFactory>();
+factory.GetPool()?.Warmup(new[] { typeof(User), typeof(Order) });
+```
+
+`continueOnError` 默认 `true`，某个类型建表失败只记一条 Error 日志，其余类型照常处理；传 `false` 则直接抛出。预热走的是主库池，只读副本池不受影响。
 
 ## 2. 参数化查询
 

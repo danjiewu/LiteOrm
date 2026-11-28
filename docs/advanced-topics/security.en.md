@@ -8,7 +8,7 @@ LiteOrm's SQL injection prevention uses a **multi-layered defense-in-depth** str
 
 | Layer | Mechanism | Description |
 |-------|-----------|-------------|
-| Parameterized SQL | `context.OutputParams` + placeholders | All user values are passed as parameters, no exceptions |
+| Parameterized SQL | `context.OutputParams` + placeholders | User-controlled values travel as parameters; constant strings are inlined as escaped literals |
 | LIKE escaping + parameterization | Wildcard escaping + conditional `ESCAPE` clause | Dual protection against LIKE injection |
 | ExprString auto-parameterization | Non-Expr values auto-converted to named params | User values in interpolated strings are automatically parameterized |
 | Expression type whitelist | `ExprTypeValidator` | Controls allowed expression types |
@@ -21,20 +21,21 @@ LiteOrm's SQL injection prevention uses a **multi-layered defense-in-depth** str
 
 ### 2.1 Parameter Passing Mechanism
 
-All SQL value passing in LiteOrm goes through the `SqlBuildContext.OutputParams` collection:
+SQL values in LiteOrm travel through the `SqlBuildContext.OutputParams` collection by default:
 
 ```csharp
 public static string ToSql(this Expr expr, SqlBuildContext context, bool isRoot = false)
 ```
 
-The generated SQL uses parameter placeholders (e.g., `@0`, `@1`), and values are passed independently through `context.OutputParams` — **user input is never directly concatenated into the SQL string**.
+The generated SQL uses parameter placeholders (e.g., `@0`, `@1`), and values are passed independently through `context.OutputParams`. Constant strings and primitive numerics are the exception: they are written into the SQL as literals, with escaping handled by `SqlBuilder.TryAppendSqlLiteral` (see 2.2).
 
 **Example**:
 
 ```csharp
-var users = await userService.SearchAsync(u => u.UserName == "John");
+string name = request.Query["name"];
+var users = await userService.SearchAsync(u => u.UserName == name);
 // Generated SQL: SELECT * FROM Users WHERE UserName = @0
-// Parameters: @0 = "John"
+// Parameters: @0 = the value of name
 ```
 
 ### 2.2 Tiered Value Handling
@@ -44,19 +45,28 @@ var users = await userService.SearchAsync(u => u.UserName == "John");
 | `null` | Output `NULL` literal | Safe, not injectable |
 | `bool` | Output `1` / `0` | Safe |
 | Primitive numerics (int/long/float etc.) | Inline `.ToString()` | Safe, numeric types cannot contain SQL special chars |
+| Constant strings (`IsConst = true`) | Inlined as `'...'` where possible, with single quotes doubled; falls back to a parameter when the value contains a backslash or control character | Safe once escaped |
+| String variables (`IsConst = false`) | Parameterized | Safe |
 | Collections (IN clause) | Each element individually parameterized | Safe |
-| string, DateTime, etc. | Parameterized | Safe |
+| `DateTime` and other types | Parameterized | Safe |
 
 ```csharp
-// Numeric values are inlined (only for IsConst + primitive numeric types)
-var users = await userService.SearchAsync(u => u.Age >= 18);
+// Numeric constants are inlined
+var users1 = await userService.SearchAsync(u => u.Age >= 18);
 // SQL: SELECT * FROM Users WHERE Age >= 18
 
-// Strings are always parameterized
-var users = await userService.SearchAsync(u => u.UserName == "O'Brien");
+// String literals are constants too, escaped and inlined
+var users2 = await userService.SearchAsync(u => u.UserName == "O'Brien");
+// SQL: SELECT * FROM Users WHERE UserName = 'O''Brien'
+
+// A variable is not a constant, so it is parameterized
+string userName = "O'Brien";
+var users3 = await userService.SearchAsync(u => u.UserName == userName);
 // SQL: SELECT * FROM Users WHERE UserName = @0
-// Parameters: @0 = "O'Brien"  (single quote safely handled)
+// Parameters: @0 = "O'Brien"
 ```
+
+Literals written in the Lambda and values from `Expr.Const(...)` are constants; captured variables and plain interpolation items in `ExprString` are not. A dialect that overrides `TryAppendSqlLiteral` must handle single-quote escaping itself, otherwise the inlining path becomes an injection point.
 
 ### 2.3 Dual Protection for LIKE Queries
 
@@ -268,7 +278,7 @@ public sealed class GenericSqlExpr : LogicExpr
 }
 ```
 
-`Arg` is an `Expr`: pass plain values via `Expr.Value(...)` (`Expr.Sql(key, value)` / `GenericSqlExpr.Get(key, value)` wraps them into a `ValueExpr` automatically); inside the callback render it with `arg.ToSql(context)` — string values are parameterized automatically (nested calls keep `isRoot` at its default `false` and do not reset the context; a root call must pass `true` explicitly or use `ToPreparedSql`).
+`Arg` is an `Expr`: pass plain values via `Expr.Value(...)` (`Expr.Sql(key, value)` / `GenericSqlExpr.Get(key, value)` wraps them into a `ValueExpr` automatically); inside the callback render it with `arg.ToSql(context)` and let the rendering pipeline decide between parameterizing and escaping (nested calls keep `isRoot` at its default `false` and do not reset the context; a root call must pass `true` explicitly or use `ToPreparedSql`).
 
 `GenericSqlExpr` also implements an implicit conversion to `ValueTypeExpr`, so the dynamic fragment can be used directly in value positions such as SELECT columns, function arguments, and computed columns; when it takes part in operators or extension method chains, call `AsValue()` explicitly.
 
@@ -293,7 +303,7 @@ var users = await userService.SearchAsync(expr);
 ### 5.3 Security Features
 
 1. **Must be pre-registered**: Maintains a global registry via `ConcurrentDictionary`; unregistered keys throw exceptions
-2. **Supports parameterization**: `Arg` is rendered as an expression (`arg.ToSql(context)`); a `ValueExpr` writes into `context.OutputParams` automatically instead of being concatenated into SQL
+2. **Supports parameterization**: `Arg` is rendered as an expression (`arg.ToSql(context)`); a non-constant `ValueExpr` writes into `context.OutputParams`, while a constant string is escaped and inlined as a literal
 3. **Parameter passing**: Business parameters are passed to `Arg` as an `Expr` (e.g. `Expr.Value(...)`) and parameterized during rendering
 
 If you want to use it for business scenarios such as "current-user scope filtering" or "multi-tenant filtering", read this together with [Permission Filtering](../advanced-topics/permission-filtering.en.md), which focuses on **when to use runtime Expr / GenericSqlExpr versus `ConstFilter` or table routing**.
@@ -328,7 +338,7 @@ Within `ExprString`, **literal strings** (`AppendLiteral`) are developer-hardcod
 
 ### 6.2 GenericSqlExpr Freedom
 
-The `SqlGenerateHandler` delegate can return any string. `Arg` is an `Expr`, and `ValueExpr.ToString()` returns the raw value — concatenating it directly into SQL introduces an injection point:
+The `SqlGenerateHandler` delegate can return any string, and that string is concatenated into the SQL verbatim. `Arg` is an `Expr`, and `ValueExpr.ToString()` only turns the value into text, without quotes or escaping. Concatenating it directly into SQL introduces an injection point:
 
 ```csharp
 using static LiteOrm.Common.Expr;
@@ -338,13 +348,15 @@ GenericSqlExpr.Register("UnsafeLookup", (ctx, arg) =>
     return $"SELECT * FROM Users WHERE Code = '{arg?.ToString()}'";
 });
 
-// ✅ Safe: render the expression; ValueExpr is parameterized automatically
+// ✅ Safe: hand it to the rendering pipeline, so the value is either parameterized or escaped and inlined
 GenericSqlExpr.Register("SafeLookup", (ctx, arg) =>
 {
     string value = arg is null ? "NULL" : arg.ToSql(ctx);
     return $"SELECT * FROM Users WHERE Code = {value}";
 });
 ```
+
+`ToSql` does not imply parameterization. A `ValueExpr` with `IsConst = false` produces `@n`; a constant string goes through `SqlBuilder.TryAppendSqlLiteral`, which doubles single quotes and inlines it, falling back to a parameter only when the value contains a backslash or control character. To force a value onto the parameter path, wrap it as `new ValueExpr(value)` without `IsConst` and render that.
 
 ### 6.3 Expr.Prop Property Name Source
 

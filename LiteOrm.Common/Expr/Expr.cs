@@ -240,7 +240,7 @@ namespace LiteOrm.Common
         }
 
         /// <summary>
-        /// 创建常量值表达式（不生成参数，直接内嵌局到 SQL 中）。
+        /// 创建常量值表达式。字符串与基本数值直接内联到 SQL，其余类型仍生成参数。
         /// </summary>
         /// <param name="value">常量值。</param>
         /// <returns>常量值表达式。</returns>

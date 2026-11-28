@@ -75,7 +75,7 @@ The generated content can be controlled in fine grain with the assembly-level `L
     LiteOrm.Common.LiteOrmCodeGenKind.DataReaderMappers)]
 ```
 
-`Kinds` accepts `TableInfo` / `DataReaderMappers` / `PropertyAccessors` / `AotTypeRegistration` / `AutoRegister`. Once declared, the attribute is the only source of truth and build properties are ignored; when absent, generators fall back to AOT auto-detection and generate everything. Declaring it in an ordinary build is a convenient way to verify AOT compatibility early.
+`Kinds` accepts `TableInfo` / `DataReaderMappers` / `PropertyAccessors` / `AotTypeRegistration` / `AutoRegister`, plus three whole-set values: `All` (all five, and the default when the constructor argument is omitted), `Default` (0, equivalent to not declaring the attribute, so the AOT build properties still decide), and `Never` (generate nothing; wins over any other flag). Once you declare specific bits, the attribute is the only source of truth and build properties are ignored; declaring `Default` sends it back to auto-detection. When absent, generators fall back to AOT auto-detection and generate everything. Declaring it in an ordinary build is a convenient way to verify AOT compatibility early.
 
 ## Notes and Caveats
 
