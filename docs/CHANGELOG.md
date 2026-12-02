@@ -5,6 +5,7 @@
 ### 修复
 
 - **仅引用 LiteOrm.Common 时不再生成核心依赖代码**（`LiteOrm.Generators`）：未引用核心库时自动跳过 `DataReaderMappers`，表元数据与属性访问器照常生成。
+- **修正各数据库方言的建表语句**（`LiteOrm`）：修正 Oracle、达梦、MySQL、PostgreSQL、SQL Server 的列类型映射，并修正 SQLite 自增列语法（`AUTOINCREMENT` 仅用于单列 `INTEGER PRIMARY KEY`，自增列不再附加 `DEFAULT`）。
 
 ***
 

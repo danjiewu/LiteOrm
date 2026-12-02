@@ -5,6 +5,7 @@
 ### Fixes
 
 - **No core-dependent code when only `LiteOrm.Common` is referenced** (`LiteOrm.Generators`): `DataReaderMappers` are skipped without the core library, while table metadata and property accessors are still generated.
+- **Fixed CREATE TABLE generation across dialects** (`LiteOrm`): corrected column type mappings for Oracle, Dameng, MySQL, PostgreSQL, and SQL Server, and fixed SQLite identity syntax (`AUTOINCREMENT` only for a single-column `INTEGER PRIMARY KEY`; identity columns no longer carry `DEFAULT`).
 
 ***
 
