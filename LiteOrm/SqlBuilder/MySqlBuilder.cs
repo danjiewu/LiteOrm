@@ -206,6 +206,7 @@ namespace LiteOrm
             {
                 DbValueType.Json or DbValueType.Jsonb => "JSON",
                 DbValueType.Guid => "CHAR(36)",
+                DbValueType.DateTimeOffset => "DATETIME",
                 _ => base.GetSqlTypeDefinition(column)
             };
         }

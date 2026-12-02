@@ -28,5 +28,17 @@ namespace LiteOrm
         /// 达梦使用 IDENTITY(起始值, 增量) 内联语法生成标识列，与 Oracle 的 GENERATED AS IDENTITY 不同。
         /// </summary>
         protected override string GetAutoIncrementSql(ColumnDefinition column) => $"IDENTITY({column.IdentityStart}, {column.IdentityIncreasement})";
+
+        /// <summary>
+        /// 达梦不支持 Oracle 的 BINARY_DOUBLE 类型，双精度浮点列使用 DOUBLE；
+        /// 标识列仅支持 INT/BIGINT/DEC(n,0)，需将 Oracle 的 NUMBER 替换为整数类型。
+        /// </summary>
+        protected override string GetSqlTypeDefinition(ColumnDefinition column)
+        {
+            var dbValueType = column.GetDbValueType(this);
+            if (column.IsIdentity) return dbValueType == DbValueType.Int64 ? "BIGINT" : "INT";
+            if (dbValueType == DbValueType.Double) return "DOUBLE";
+            return base.GetSqlTypeDefinition(column);
+        }
     }
 }

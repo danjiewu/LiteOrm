@@ -688,7 +688,7 @@ namespace LiteOrm
             }
 
             if (inlinePrimaryKey) sb.Append(" PRIMARY KEY");
-            if (!string.IsNullOrEmpty(column.DefaultValue))
+            if (!column.IsIdentity && !string.IsNullOrEmpty(column.DefaultValue))
             {
                 sb.Append(" DEFAULT ");
                 sb.Append(column.DefaultValue);

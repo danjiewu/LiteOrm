@@ -266,6 +266,9 @@ namespace LiteOrm
             if (dbValueType == DbValueType.Json || dbValueType == DbValueType.Jsonb) return "CLOB";
             // TimeSpan 使用 Oracle 原生间隔类型存储
             if (dbValueType == DbValueType.Time) return "INTERVAL DAY TO SECOND";
+            // ToDbType 将 Guid 映射为 Binary 以便按字节写入，此处需显式生成 RAW(16)
+            if (dbValueType == DbValueType.Guid) return "RAW(16)";
+            if (dbValueType == DbValueType.DateTimeOffset) return "TIMESTAMP WITH TIME ZONE";
 
             var dbType = ToDbType(dbValueType);
             switch (dbType)
@@ -286,10 +289,10 @@ namespace LiteOrm
                     return "NUMBER";
                 case DbType.DateTime:
                     return "DATE";
+                case DbType.Double:
+                    return "BINARY_DOUBLE";
                 case DbType.Boolean:
                     return "NUMBER(1)";
-                case DbType.Guid:
-                    return "RAW(16)";
                 default:
                     return base.GetSqlTypeDefinition(column);
             }

@@ -324,7 +324,7 @@ namespace LiteOrm
             sb.Append(GetSqlTypeDefinition(column));
 
             if (inlinePrimaryKey) sb.Append(" PRIMARY KEY");
-            if (column.IsIdentity)
+            if (inlinePrimaryKey && column.IsIdentity)
             {
                 string autoIncrementSql = GetAutoIncrementSql(column);
                 if (!string.IsNullOrEmpty(autoIncrementSql))
@@ -333,7 +333,7 @@ namespace LiteOrm
                     sb.Append(autoIncrementSql);
                 }
             }
-            if (!string.IsNullOrEmpty(column.DefaultValue))
+            if (!column.IsIdentity && !string.IsNullOrEmpty(column.DefaultValue))
             {
                 sb.Append(" DEFAULT ");
                 sb.Append(column.DefaultValue);

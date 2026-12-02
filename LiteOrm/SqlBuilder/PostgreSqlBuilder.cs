@@ -115,7 +115,19 @@ namespace LiteOrm
             }
             if (dbValueType == DbValueType.Json) return "JSON";
             if (dbValueType == DbValueType.Jsonb) return "JSONB";
-            return base.GetSqlTypeDefinition(column);
+            return dbValueType switch
+            {
+                DbValueType.Boolean => "BOOLEAN",
+                DbValueType.Byte or DbValueType.SByte => "SMALLINT",
+                DbValueType.UInt16 => "INTEGER",
+                DbValueType.UInt32 => "BIGINT",
+                DbValueType.UInt64 => "NUMERIC(20,0)",
+                DbValueType.Guid => "UUID",
+                DbValueType.Binary => "BYTEA",
+                DbValueType.DateTimeOffset => "TIMESTAMPTZ",
+                DbValueType.Double => "DOUBLE PRECISION",
+                _ => base.GetSqlTypeDefinition(column)
+            };
         }
 
         /// <summary>

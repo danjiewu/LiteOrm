@@ -21,6 +21,27 @@ namespace LiteOrm
         public override bool SupportBatchInsertWithIdentity => true;
 
         /// <summary>
+        /// 获取 SQL Server 列类型。基类类型名面向 MySQL，需替换为 SQL Server 接受的类型。
+        /// </summary>
+        protected override string GetSqlTypeDefinition(ColumnDefinition column)
+        {
+            DbValueType dbValueType = column.GetDbValueType(this);
+            return dbValueType switch
+            {
+                DbValueType.Guid => "UNIQUEIDENTIFIER",
+                DbValueType.Binary => "VARBINARY(MAX)",
+                DbValueType.DateTime2 => "DATETIME2",
+                DbValueType.Double => "FLOAT",
+                DbValueType.Single => "REAL",
+                DbValueType.SByte => "SMALLINT",
+                DbValueType.UInt16 => "INT",
+                DbValueType.UInt32 => "BIGINT",
+                DbValueType.UInt64 => "DECIMAL(20,0)",
+                _ => base.GetSqlTypeDefinition(column)
+            };
+        }
+
+        /// <summary>
         /// 批量更新语句中目标表的别名（语句形式为 UPDATE T ... FROM 表 T INNER JOIN ...）。
         /// </summary>
         public override string? BatchTargetTableAlias => "T";
