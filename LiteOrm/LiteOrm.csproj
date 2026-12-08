@@ -17,9 +17,9 @@
 		<PackageReadmeFile>README.nuget.md</PackageReadmeFile>
 		<PackageTags>orm;sql;oracle;mysql;sql server;sqlite</PackageTags>
 <PackageReleaseNotes>
-      8.2.6:
-      - 慢SQL改为在 DbCommandProxy 内按单条 SQL 计时，阈值迁移到数据源配置、连接池、上下文与命令代理，DbCommandProxy.SlowQueryThreshold 创建后可按代理修改。
-    </PackageReleaseNotes>
+	8.2.6:
+	- 慢SQL改为在 DbCommandProxy 内按单条 SQL 计时，通过数据源配置 SlowQueryThreshold，可在 DbCommandProxy 中修改。
+</PackageReleaseNotes>
 		<Copyright>Copyright @ 2026 danjiewu</Copyright>
 		<RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
