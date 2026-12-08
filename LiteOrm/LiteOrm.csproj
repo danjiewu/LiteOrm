@@ -2,12 +2,12 @@
 
 	<PropertyGroup>
 		<RootNamespace>LiteOrm</RootNamespace>
-		<AssemblyVersion>8.2.5.0</AssemblyVersion>
-		<FileVersion>8.2.5.0</FileVersion>
+		<AssemblyVersion>8.2.6.0</AssemblyVersion>
+		<FileVersion>8.2.6.0</FileVersion>
 		<TargetFrameworks>net11.0;net10.0;net8.0;netstandard2.1;netstandard2.0;</TargetFrameworks>
 		<GenerateDocumentationFile>True</GenerateDocumentationFile>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
-		<VersionPrefix>8.2.5</VersionPrefix>
+		<VersionPrefix>8.2.6</VersionPrefix>
 		<Nullable>enable</Nullable>
 		<Title>LiteOrm</Title>
 		<Authors>danjiewu</Authors>
@@ -17,9 +17,8 @@
 		<PackageReadmeFile>README.nuget.md</PackageReadmeFile>
 		<PackageTags>orm;sql;oracle;mysql;sql server;sqlite</PackageTags>
 <PackageReleaseNotes>
-      8.2.5:
-      - 仅引用 LiteOrm.Common 时不再生成依赖核心库的 DataReaderMappers，表元数据与属性访问器照常生成。
-      - 修正各数据库方言的建表列类型映射，并修正 SQLite 自增列语法。
+      8.2.6:
+      - 慢SQL改为在 DbCommandProxy 内按单条 SQL 计时，阈值迁移到数据源配置、连接池、上下文与命令代理，DbCommandProxy.SlowQueryThreshold 创建后可按代理修改。
     </PackageReleaseNotes>
 		<Copyright>Copyright @ 2026 danjiewu</Copyright>
 		<RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>

@@ -946,7 +946,7 @@ SqlBuilder.Instance.RegisterDbValueConverter<SqlBuilder, string, OrderSettings>(
 
 ## 十五、日志、服务鉴权与远程服务
 
-- 日志：基于 `Microsoft.Extensions.Logging`。`[ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Full)]` 可标在方法 / 类 / 接口；`IEntityServiceAsync<T>` 等内置接口默认 Debug 级；慢查询日志由服务拦截器输出。
+- 日志：基于 `Microsoft.Extensions.Logging`。`[ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Full)]` 可标在方法 / 类 / 接口；`IEntityServiceAsync<T>` 等内置接口默认 Debug 级；慢SQL日志由 `DbCommandProxy` 按单条 SQL 耗时输出，阈值通过数据源 `SlowQueryThreshold` 配置。
 - 服务鉴权：`[ServicePermission]`（要求已认证）、`[ServicePermission(AllowRoles = "Admin, Manager")]`、`[ServicePermission(true)]`（匿名）。需要注册 `IUserContext`（`IPrincipal UserPrincipal`）后角色才生效；未注册时放行；失败抛 `ServicePermissionException`。依赖 `RegisterLiteOrm()` 的 AOP。
 - 远程服务：两端共享 `[Service]` 接口定义；服务端 `builder.Services.AddRemoteServer()`，客户端 `AddRemoteService<T>()`（或 `AddRemoteServiceFactory<TFactory>()`）并配置 `RemoteServiceUri`。接口签名与本地调用完全一致。
 

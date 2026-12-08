@@ -2,11 +2,11 @@
   <PropertyGroup>
     <TargetFrameworks>net11.0;net10.0;net8.0;netstandard2.1;netstandard2.0;</TargetFrameworks>
     <RootNamespace>LiteOrm.Common</RootNamespace>
-    <AssemblyVersion>8.2.5.0</AssemblyVersion>
-    <FileVersion>8.2.5.0</FileVersion>
+    <AssemblyVersion>8.2.6.0</AssemblyVersion>
+    <FileVersion>8.2.6.0</FileVersion>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
-    <VersionPrefix>8.2.5</VersionPrefix>
+    <VersionPrefix>8.2.6</VersionPrefix>
     <Nullable>enable</Nullable>
     <Title>LiteOrm.Common</Title>
     <Authors>danjiewu</Authors>
@@ -16,8 +16,8 @@
     <PackageTags>orm;sql;oracle;mysql;sql server;sqlite</PackageTags>
     <Description>LiteOrm 公共库：表达式树、SQL 片段、表元数据与公共特性，由 LiteOrm 包自动引用。</Description>
     <PackageReleaseNotes>
-      8.2.5:
-      - 仅引用 LiteOrm.Common 时不再生成依赖核心库的 DataReaderMappers，表元数据与属性访问器照常生成。
+      8.2.6:
+      - DataSourceConfig / ReadOnlyDataSourceConfig 新增 SlowQueryThreshold。
     </PackageReleaseNotes>
     <RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

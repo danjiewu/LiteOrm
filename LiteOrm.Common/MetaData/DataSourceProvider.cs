@@ -54,6 +54,11 @@ namespace LiteOrm.Common
         public int ParamCountLimit { get; set; } = 1000;
 
         /// <summary>
+        /// 慢SQL阈值。单条 SQL 执行耗时超过该值时输出慢SQL日志；为 0 时不捕获慢SQL，默认为3秒
+        /// </summary>
+        public TimeSpan SlowQueryThreshold { get; set; } = TimeSpan.FromSeconds(3);
+
+        /// <summary>
         /// 是否开启自动建表同步
         /// </summary>
         public bool SyncTable { get; set; }
@@ -125,6 +130,11 @@ namespace LiteOrm.Common
         /// 数据库参数最大数量限制（可选，不设置则使用主库配置）
         /// </summary>
         public int? ParamCountLimit { get; set; }
+
+        /// <summary>
+        /// 慢SQL阈值（可选，不设置则使用主库配置；为 0 时不捕获慢SQL）
+        /// </summary>
+        public TimeSpan? SlowQueryThreshold { get; set; }
 
         /// <summary>
         /// 连续失败上限（可选，默认 3）。0 表示不启用冷却。

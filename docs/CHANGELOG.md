@@ -1,5 +1,13 @@
 # 变更日志 (Changelog)
 
+## v8.2.6 (2026-12-08)
+
+### 破坏性变更
+
+- **慢SQL改为按单条 SQL 计时**（`LiteOrm` / `LiteOrm.Common` / `LiteOrm.DependencyInjection`）：移除 `ServiceInvokeInterceptor.SlowQueryThreshold`，改用数据源配置项 `SlowQueryThreshold`（默认 3 秒，0 表示不捕获），并逐级传递到 `DAOContextPool`、`DAOContext` 和 `DbCommandProxy`（创建后可修改）；`<SlowSQL>` 日志改由 `DbCommandProxy` 输出，不再输出 `<Slow>` 与整条 SQL 栈。
+
+***
+
 ## v8.2.5 (2026-11-27)
 
 ### 修复

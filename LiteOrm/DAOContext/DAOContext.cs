@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
 using System.Data;
@@ -129,6 +130,12 @@ namespace LiteOrm
         public int MaxFailureLimit { get; set; } = DAOContextPool.DefaultMaxFailureLimit;
 
         /// <summary>
+        /// 获取或设置慢SQL阈值。单条 SQL 执行耗时超过该值时输出慢SQL日志；为 0 时不捕获慢SQL。
+        /// 默认为 <see cref="DAOContextPool.DefaultSlowQueryThreshold"/>。
+        /// </summary>
+        public TimeSpan SlowQueryThreshold { get; set; } = DAOContextPool.DefaultSlowQueryThreshold;
+
+        /// <summary>
         /// 获取当前连续失败次数。成功执行一次操作后归零。
         /// </summary>
         public int FailureCount => _failureCount;
@@ -142,6 +149,11 @@ namespace LiteOrm
         /// 获取创建此上下文的连接池（如果该上下文由池管理）。
         /// </summary>
         public DAOContextPool? Pool { get; }
+
+        /// <summary>
+        /// 获取或设置日志记录器。由创建此上下文的连接池传入，手动创建的上下文默认为 null。
+        /// </summary>
+        public ILogger? Logger { get; set; }
 
         /// <summary>
         /// 获取或设置指示该上下文是否为只读连接的值。

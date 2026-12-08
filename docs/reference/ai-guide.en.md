@@ -946,7 +946,7 @@ SqlBuilder.Instance.RegisterDbValueConverter<SqlBuilder, string, OrderSettings>(
 
 ## 15. Logging, service authorization and remote services
 
-- Logging: built on `Microsoft.Extensions.Logging`. `[ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Full)]` can mark a method, class or interface; interfaces such as `IEntityServiceAsync<T>` default to Debug; slow-call logs come from the service interceptor.
+- Logging: built on `Microsoft.Extensions.Logging`. `[ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Full)]` can mark a method, class or interface; interfaces such as `IEntityServiceAsync<T>` default to Debug; slow-SQL logs are emitted by `DbCommandProxy` per statement, with the threshold configured via the data-source `SlowQueryThreshold`.
 - Service authorization: `[ServicePermission]` (authenticated), `[ServicePermission(AllowRoles = "Admin, Manager")]`, `[ServicePermission(true)]` (anonymous). Roles apply only after `IUserContext` (`IPrincipal UserPrincipal`) is registered; without it everything is allowed; failures throw `ServicePermissionException`. Requires the AOP from `RegisterLiteOrm()`.
 - Remote services: both sides share a `[Service]` interface; the server calls `builder.Services.AddRemoteServer()`, the client uses `AddRemoteService<T>()` (or `AddRemoteServiceFactory<TFactory>()`) plus `RemoteServiceUri`. Signatures and call sites stay identical to local calls.
 

@@ -20,6 +20,7 @@
         "PoolSize": 16,
         "MaxPoolSize": 100,
         "ParamCountLimit": 1000,
+        "SlowQueryThreshold": "00:00:03",
         "SyncTable": false,
         "ReadOnlyConfigs": [
           {
@@ -27,7 +28,8 @@
             "KeepAliveDuration": "00:15:00",
             "PoolSize": 32,
             "MaxPoolSize": 200,
-            "ParamCountLimit": 1000
+            "ParamCountLimit": 1000,
+            "SlowQueryThreshold": "00:00:03"
           }
         ]
       }
@@ -127,6 +129,7 @@
 | `PoolSize` | `int` | `16` | 缓存连接数，控制连接池预热数量。 |
 | `MaxPoolSize` | `int` | `100` | 最大并发连接数上限。 |
 | `ParamCountLimit` | `int` | `1000` | 单条 SQL 参数数量限制，防止参数过多导致数据库不支持。 |
+| `SlowQueryThreshold` | `TimeSpan` | `00:00:03` | 慢SQL阈值，单条 SQL 执行耗时超过该值时输出 `<SlowSQL>` 日志；为 `00:00:00` 时不捕获慢SQL。 |
 | `SyncTable` | `bool` | `false` | 是否自动同步建表，生产环境建议关闭。连接池级默认值，可被 `[Table(SyncTable = ...)]` 实体级配置或 `DatabaseSync.OnTableSyncing` 事件覆盖。 |
 | `ReadOnlyConfigs` | `array` | `[]` | 只读库配置列表，用于读写分离。 |
 
@@ -195,6 +198,7 @@ pool.DatabaseSync.OnTableSyncing += (sender, e) =>
 | `PoolSize` | `int` | 继承主库 | 只读库连接池缓存数量。 |
 | `MaxPoolSize` | `int` | 继承主库 | 只读库最大并发连接数。 |
 | `ParamCountLimit` | `int` | 继承主库 | 只读库单条 SQL 参数数量限制。 |
+| `SlowQueryThreshold` | `TimeSpan` | 继承主库 | 只读库慢SQL阈值，单条 SQL 执行耗时超过该值时输出 `<SlowSQL>` 日志；为 `00:00:00` 时不捕获慢SQL。 |
 
 ## 常见 Provider 值
 

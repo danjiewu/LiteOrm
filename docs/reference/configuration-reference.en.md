@@ -20,6 +20,7 @@ This page is a complete reference for LiteOrm configuration fields, defaults, re
         "PoolSize": 16,
         "MaxPoolSize": 100,
         "ParamCountLimit": 1000,
+        "SlowQueryThreshold": "00:00:03",
         "SyncTable": false,
         "ReadOnlyConfigs": [
           {
@@ -27,7 +28,8 @@ This page is a complete reference for LiteOrm configuration fields, defaults, re
             "KeepAliveDuration": "00:15:00",
             "PoolSize": 32,
             "MaxPoolSize": 200,
-            "ParamCountLimit": 1000
+            "ParamCountLimit": 1000,
+            "SlowQueryThreshold": "00:00:03"
           }
         ]
       }
@@ -127,6 +129,7 @@ This page is a complete reference for LiteOrm configuration fields, defaults, re
 | `PoolSize` | `int` | `16` | cached connection count, controls pool pre-warming |
 | `MaxPoolSize` | `int` | `100` | maximum concurrent connections |
 | `ParamCountLimit` | `int` | `1000` | parameter-count limit per SQL statement |
+| `SlowQueryThreshold` | `TimeSpan` | `00:00:03` | slow-SQL threshold; a single statement slower than this emits a `<SlowSQL>` log entry; `00:00:00` disables slow-SQL logging |
 | `SyncTable` | `bool` | `false` | whether to auto-sync table creation, disable in production. Pool-level default; can be overridden per entity type via the `[Table(SyncTable = ...)]` attribute or the `DatabaseSync.OnTableSyncing` event. |
 | `ReadOnlyConfigs` | `array` | `[]` | read-only replica configuration list |
 
@@ -195,6 +198,7 @@ Provide at least `ConnectionString` for each read-only replica. Any omitted pool
 | `PoolSize` | `int` | Inherit | read-replica connection pool size |
 | `MaxPoolSize` | `int` | Inherit | read-replica maximum concurrent connections |
 | `ParamCountLimit` | `int` | Inherit | read-replica parameter-count limit per SQL statement |
+| `SlowQueryThreshold` | `TimeSpan` | Inherit | read-replica slow-SQL threshold; a single statement slower than this emits a `<SlowSQL>` log entry; `00:00:00` disables slow-SQL logging |
 
 ## Common Provider Values
 

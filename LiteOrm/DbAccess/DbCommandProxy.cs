@@ -1,7 +1,9 @@
 using LiteOrm.Common;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
@@ -32,6 +34,7 @@ namespace LiteOrm
     {
         private readonly DbCommand _target;
         private readonly bool _ownsTarget;
+        private readonly Stopwatch _sqlStopwatch = new Stopwatch();
         private bool _disposed;
 
         /// <summary>
@@ -46,6 +49,7 @@ namespace LiteOrm
             SqlBuilder = context.Pool?.SqlBuilder!;
             _target = target ?? throw new ArgumentNullException(nameof(target));
             _ownsTarget = ownsTarget;
+            SlowQueryThreshold = context.SlowQueryThreshold;
         }
 
         /// <summary>
@@ -57,6 +61,12 @@ namespace LiteOrm
         /// 获取 SQL 构建器。
         /// </summary>
         public ISqlBuilder SqlBuilder { get; }
+
+        /// <summary>
+        /// 获取或设置慢SQL阈值。单条 SQL 执行耗时超过该值时输出慢SQL日志；为 0 时不捕获慢SQL。
+        /// 默认取创建此代理的 <see cref="DAOContext.SlowQueryThreshold"/>，创建后可按代理修改。
+        /// </summary>
+        public TimeSpan SlowQueryThreshold { get; set; }
 
         /// <summary>
         /// 获取底层数据库命令。代理释放后访问将抛出 <see cref="ObjectDisposedException"/>。
@@ -285,6 +295,7 @@ namespace LiteOrm
         {
             Transaction = Context.CurrentTransaction;
             SessionManager.Current?.PushSql(Target.CommandText);
+            _sqlStopwatch.Restart();
         }
 
         /// <summary>
@@ -294,6 +305,12 @@ namespace LiteOrm
         protected virtual void PostExcuteCommand(ExcuteType excuteType)
         {
             Context.SetActivate();
+            _sqlStopwatch.Stop();
+            if (SlowQueryThreshold > TimeSpan.Zero && _sqlStopwatch.Elapsed > SlowQueryThreshold)
+            {
+                Context.Logger?.LogWarning("[{SessionID}]<SlowSQL> {SQL} took {Duration} seconds",
+                    SessionManager.Current?.SessionID, Target.CommandText, _sqlStopwatch.Elapsed.TotalSeconds);
+            }
         }
 
         #region IDbCommand 成员 

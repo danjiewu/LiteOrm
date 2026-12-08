@@ -1,5 +1,13 @@
 # Changelog
 
+## v8.2.6 (2026-12-08)
+
+### Breaking Changes
+
+- **Slow-SQL timing is now per statement** (`LiteOrm` / `LiteOrm.Common` / `LiteOrm.DependencyInjection`): `ServiceInvokeInterceptor.SlowQueryThreshold` was removed in favor of the data-source option `SlowQueryThreshold` (default 3 seconds; 0 disables), propagated through `DAOContextPool`, `DAOContext`, and `DbCommandProxy` (mutable after creation); `<SlowSQL>` is now emitted by `DbCommandProxy`, and the `<Slow>` entry plus full SQL-stack dump are no longer produced.
+
+***
+
 ## v8.2.5 (2026-11-27)
 
 ### Fixes

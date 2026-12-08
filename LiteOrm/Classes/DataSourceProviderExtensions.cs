@@ -53,6 +53,7 @@ namespace LiteOrm
                 if (int.TryParse(section["ParamCountLimit"], out var paramLimit)) config.ParamCountLimit = paramLimit;
                 if (bool.TryParse(section["SyncTable"], out var syncTable)) config.SyncTable = syncTable;
                 if (TimeSpan.TryParse(section["KeepAliveDuration"], out var keepAlive)) config.KeepAliveDuration = keepAlive;
+                if (TimeSpan.TryParse(section["SlowQueryThreshold"], out var slowQueryThreshold)) config.SlowQueryThreshold = slowQueryThreshold;
 
                 foreach (var readOnlySection in section.GetSection("ReadOnlyConfigs").GetChildren())
                 {
@@ -65,6 +66,7 @@ namespace LiteOrm
                         MaxPoolSize = int.TryParse(readOnlySection["MaxPoolSize"], out var roMaxPoolSize) ? roMaxPoolSize : config.MaxPoolSize,
                         ParamCountLimit = int.TryParse(readOnlySection["ParamCountLimit"], out var roParamLimit) ? roParamLimit : config.ParamCountLimit,
                         KeepAliveDuration = TimeSpan.TryParse(readOnlySection["KeepAliveDuration"], out var roKeepAlive) ? roKeepAlive : config.KeepAliveDuration,
+                        SlowQueryThreshold = TimeSpan.TryParse(readOnlySection["SlowQueryThreshold"], out var roSlowQueryThreshold) ? roSlowQueryThreshold : config.SlowQueryThreshold,
                         FailureLimit = int.TryParse(readOnlySection["FailureLimit"], out var roFailureLimit) ? roFailureLimit : null,
                         Cooldown = TimeSpan.TryParse(readOnlySection["Cooldown"], out var roCooldown) ? roCooldown : null
                     };

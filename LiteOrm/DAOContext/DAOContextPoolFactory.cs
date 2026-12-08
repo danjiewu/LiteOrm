@@ -138,6 +138,7 @@ namespace LiteOrm
                     MaxPoolSize = config.MaxPoolSize,
                     KeepAliveDuration = config.KeepAliveDuration,
                     ParamCountLimit = config.ParamCountLimit,
+                    SlowQueryThreshold = config.SlowQueryThreshold,
                     Logger = _logger
                 };
             }

@@ -68,10 +68,6 @@ namespace LiteOrm.Service
     public class ServiceInvokeInterceptor : IInterceptor, IAsyncInterceptor
     {
         /// <summary>
-        /// 设置慢查询阈值，超过该时间的方法调用将被记录为慢查询日志。默认值为3秒。
-        /// </summary>
-        public static TimeSpan SlowQueryThreshold = TimeSpan.FromSeconds(3);
-        /// <summary>
         /// 最大允许展开并记录日志的集合长度。
         /// 超过此长度的集合将只记录类型和计数，以避免日志文件过大。
         /// </summary>
@@ -439,19 +435,6 @@ namespace LiteOrm.Service
                     "[{SessionID}]<Return>{Service}.{Method}+{Duration}:{ReturnValue}",
                      _sessionManager.SessionID, serviceDesc.ServiceName, invocation.Method.Name,
                     elapsedTime.TotalSeconds, returnLog);
-            }
-            if (elapsedTime > SlowQueryThreshold)//记录慢查询日志
-            {
-                _logger.LogWarning("[{SessionID}]<Slow>{Service}.{Method} took {Duration} seconds", _sessionManager.SessionID, serviceDesc.ServiceName, invocation.Method.Name, elapsedTime.TotalSeconds);
-                ValueStringBuilder sb = ValueStringBuilder.Create(512);
-                int row = 1;
-                foreach (var sql in _sessionManager.SqlStack.Reverse() ?? Array.Empty<string>())
-                {
-                    if (sb.Length > 0) { sb.Append("\n"); }
-                    sb.Append($"{row++}:");
-                    sb.Append(sql);
-                }
-                _logger.LogWarning("[{SessionID}]<SlowSQL>{SQL}", _sessionManager.SessionID, sb.ToString());
             }
         }
 

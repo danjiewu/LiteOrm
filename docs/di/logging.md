@@ -1,6 +1,6 @@
 # 日志与诊断
 
-LiteOrm 基于 `Microsoft.Extensions.Logging` 输出运行日志。只要宿主应用已经配置了日志提供程序（如 Console、Debug、Serilog），LiteOrm 的服务调用日志、异常日志和慢查询日志就会进入同一套日志管道。
+LiteOrm 基于 `Microsoft.Extensions.Logging` 输出运行日志。只要宿主应用已经配置了日志提供程序（如 Console、Debug、Serilog），LiteOrm 的服务调用日志、异常日志和慢SQL日志就会进入同一套日志管道。
 
 ## 1. LiteOrm 会记录什么
 
@@ -9,7 +9,7 @@ LiteOrm 基于 `Microsoft.Extensions.Logging` 输出运行日志。只要宿主�
 - **调用开始日志**：记录服务名、方法名和参数。
 - **调用结束日志**：记录返回值和执行耗时。
 - **异常日志**：记录参数、异常信息和当前调用上下文。
-- **慢查询日志**：当调用耗时超过阈值时，额外输出慢方法和对应 SQL 栈。
+- **慢SQL日志**：单条 SQL 执行耗时超过数据源配置的阈值时，由数据访问层输出该 SQL 及其耗时。
 
 其中，`IEntityService` / `IEntityViewService` 这些通用接口已经默认标记了：
 
@@ -259,16 +259,32 @@ services.AddScoped<IServiceExceptionEvent>(sp => sp.GetRequiredService<MetricEve
 
 > `RemoteServiceInvokeInterceptor` 为远程服务保留了 `RemoteServiceInvokeInterceptor.ExceptionHandling` 事件，可直接把异常转成返回结果；本地 `ServiceInvokeInterceptor` 已改用上述注入式异常事件，异常不再支持通过 `.Handle()` 抑制。
 
-## 6. 慢查询与日志量控制
+## 6. 慢SQL与日志量控制
 
-`ServiceInvokeInterceptor` 还提供了两个常用静态参数：
+慢SQL阈值按数据源配置，默认 3 秒：
+
+```json
+{
+  "LiteOrm": {
+    "DataSources": [
+      {
+        "Name": "DefaultConnection",
+        "SlowQueryThreshold": "00:00:03"
+      }
+    ]
+  }
+}
+```
+
+`DbCommandProxy` 在命令执行前后计时，单条 SQL 耗时超过该值时会通过连接池日志器输出 `<SlowSQL>`（含 SQL 与耗时）。只读库未单独配置时继承主库阈值；配置为 `00:00:00` 时不捕获慢SQL。
+
+集合参数/结果的日志展开上限仍由服务拦截器控制：
 
 ```csharp
-ServiceInvokeInterceptor.SlowQueryThreshold = TimeSpan.FromSeconds(3);
 ServiceInvokeInterceptor.MaxExpandedLogLength = 10;
 ```
 
-- `SlowQueryThreshold`：超过阈值会额外输出 `<Slow>` 和 `<SlowSQL>` 日志。
+- `SlowQueryThreshold`：数据源级慢SQL阈值，可被 `DAOContextPool.SlowQueryThreshold`、`DAOContext.SlowQueryThreshold` 覆盖，最终可在 `DbCommandProxy.SlowQueryThreshold` 上按代理修改。
 - `MaxExpandedLogLength`：控制集合参数/结果的展开上限，避免日志过大。
 
 ## 7. 推荐实践

@@ -1,6 +1,6 @@
 # Logging and Diagnostics
 
-LiteOrm writes runtime logs through `Microsoft.Extensions.Logging`. If the host application already has logging providers configured, such as Console, Debug, or Serilog, LiteOrm service-call logs, exception logs, and slow-query logs flow through the same pipeline.
+LiteOrm writes runtime logs through `Microsoft.Extensions.Logging`. If the host application already has logging providers configured, such as Console, Debug, or Serilog, LiteOrm service-call logs, exception logs, and slow-SQL logs flow through the same pipeline.
 
 ## 1. What LiteOrm logs
 
@@ -9,7 +9,7 @@ Most built-in logging is centered around the service interceptor:
 - **invoke logs** for service name, method name, and arguments
 - **return logs** for return value and elapsed time
 - **exception logs** for arguments and exception details
-- **slow-query logs** for calls that exceed the configured threshold, including the SQL stack
+- **slow-SQL logs**: when a single SQL statement exceeds the configured data-source threshold, the data-access layer emits that statement and its elapsed time.
 
 The built-in generic service interfaces already opt in to service logging:
 
@@ -259,17 +259,33 @@ services.AddScoped<IServiceExceptionEvent>(sp => sp.GetRequiredService<MetricEve
 
 > `RemoteServiceInvokeInterceptor` still exposes `RemoteServiceInvokeInterceptor.ExceptionHandling` so a remote call can convert an exception into a result. The local `ServiceInvokeInterceptor` now uses the injected exception event above and no longer supports suppressing exceptions via `.Handle()`.
 
-## 6. Slow-query and volume controls
+## 6. Slow-SQL and volume controls
 
-`ServiceInvokeInterceptor` exposes two useful static knobs:
+The slow-SQL threshold is configured per data source and defaults to 3 seconds:
+
+```json
+{
+  "LiteOrm": {
+    "DataSources": [
+      {
+        "Name": "DefaultConnection",
+        "SlowQueryThreshold": "00:00:03"
+      }
+    ]
+  }
+}
+```
+
+`DbCommandProxy` times each command and emits a `<SlowSQL>` entry (statement plus elapsed time) through the connection pool logger when a single statement exceeds the threshold. Read-only replicas inherit the primary threshold unless configured separately; `00:00:00` disables slow-SQL logging.
+
+The log expansion limit for collection arguments/results is still controlled by the service interceptor:
 
 ```csharp
-ServiceInvokeInterceptor.SlowQueryThreshold = TimeSpan.FromSeconds(3);
 ServiceInvokeInterceptor.MaxExpandedLogLength = 10;
 ```
 
-- `SlowQueryThreshold`: emits extra `<Slow>` and `<SlowSQL>` entries when exceeded
-- `MaxExpandedLogLength`: limits collection expansion to keep logs from exploding in size
+- `SlowQueryThreshold`: data-source-level slow-SQL threshold; can be overridden via `DAOContextPool.SlowQueryThreshold` and `DAOContext.SlowQueryThreshold`, and adjusted per proxy via `DbCommandProxy.SlowQueryThreshold` after creation.
+- `MaxExpandedLogLength`: limits collection expansion to keep logs from exploding in size.
 
 ## 7. Recommended practice
 

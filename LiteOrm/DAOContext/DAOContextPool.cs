@@ -57,6 +57,11 @@ namespace LiteOrm
         /// 不再被连接池复用。0 表示不启用失效检测。
         /// </summary>
         public const int DefaultMaxFailureLimit = 3;
+
+        /// <summary>
+        /// 默认的慢SQL阈值（3 秒）。
+        /// </summary>
+        public static readonly TimeSpan DefaultSlowQueryThreshold = TimeSpan.FromSeconds(3);
         private SemaphoreSlim _semaphore = new SemaphoreSlim(100, 100);
         private readonly Queue<DAOContext> _pool = new Queue<DAOContext>();
         private readonly object _poolLock = new object();
@@ -152,6 +157,12 @@ namespace LiteOrm
         public int MaxFailureLimit { get; set; } = DefaultMaxFailureLimit;
 
         /// <summary>
+        /// 获取或设置慢SQL阈值。单条 SQL 执行耗时超过该值时输出慢SQL日志；为 0 时不捕获慢SQL。
+        /// 默认为 <see cref="DefaultSlowQueryThreshold"/>。
+        /// </summary>
+        public TimeSpan SlowQueryThreshold { get; set; } = DefaultSlowQueryThreshold;
+
+        /// <summary>
         /// 获取或设置该连接池是否为只读连接池。
         /// </summary>
         public bool IsReadOnlyPool { get; set; }
@@ -206,6 +217,7 @@ namespace LiteOrm
                 MaxPoolSize = config.MaxPoolSize ?? MaxPoolSize,
                 KeepAliveDuration = config.KeepAliveDuration ?? KeepAliveDuration,
                 ParamCountLimit = config.ParamCountLimit ?? ParamCountLimit,
+                SlowQueryThreshold = config.SlowQueryThreshold ?? SlowQueryThreshold,
                 FailureLimit = config.FailureLimit ?? 3,
                 Cooldown = config.Cooldown ?? TimeSpan.FromSeconds(30),
                 Logger = _logger
@@ -651,7 +663,9 @@ namespace LiteOrm
             {
                 IsReadOnly = IsReadOnlyPool,
                 KeepAliveDuration = KeepAliveDuration,
-                MaxFailureLimit = MaxFailureLimit
+                MaxFailureLimit = MaxFailureLimit,
+                SlowQueryThreshold = SlowQueryThreshold,
+                Logger = _logger
             };
             _logger?.LogDebug("Pool '{PoolName}': new connection created (ContextId: {ContextId}).", Name, context.Id);
             if (OnContextCreated != null) OnContextCreated(context);
