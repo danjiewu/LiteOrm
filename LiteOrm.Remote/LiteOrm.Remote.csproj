@@ -12,6 +12,7 @@
     <PackageReleaseNotes>
       8.2.6:
       - 同步 LiteOrm 8.2.6 版本。
+      - 异步调用统一使用 ConfigureAwait(false)，避免同步上下文死锁。
     </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
     <PackageIcon>icon.png</PackageIcon>

@@ -19,6 +19,7 @@
 <PackageReleaseNotes>
 	8.2.6:
 	- 慢SQL改为在 DbCommandProxy 内按单条 SQL 计时，通过数据源配置 SlowQueryThreshold，可在 DbCommandProxy 中修改。
+	- 异步调用统一使用 ConfigureAwait(false)，避免同步上下文死锁。
 </PackageReleaseNotes>
 		<Copyright>Copyright @ 2026 danjiewu</Copyright>
 		<RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>
