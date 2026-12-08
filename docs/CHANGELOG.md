@@ -6,6 +6,10 @@
 
 - **慢SQL改为按单条 SQL 计时**（`LiteOrm` / `LiteOrm.Common` / `LiteOrm.DependencyInjection`）：移除 `ServiceInvokeInterceptor.SlowQueryThreshold`，改用数据源配置项 `SlowQueryThreshold`（默认 3 秒，0 表示不捕获），并逐级传递到 `DAOContextPool`、`DAOContext` 和 `DbCommandProxy`（创建后可修改）；`<SlowSQL>` 日志改由 `DbCommandProxy` 输出，不再输出 `<Slow>` 与整条 SQL 栈。
 
+### 修复
+
+- **避免同步上下文死锁**（`LiteOrm` / `LiteOrm.DependencyInjection` / `LiteOrm.Remote` / `LiteOrm.Remote.Server`）：库内异步调用统一使用 `ConfigureAwait(false)`。
+
 ***
 
 ## v8.2.5 (2026-11-27)
