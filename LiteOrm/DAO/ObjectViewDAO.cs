@@ -324,7 +324,7 @@ namespace LiteOrm
             Expr query, [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             using var result = CreateQueryResult<TResult>(query);
-            await foreach (TResult item in result.WithCancellation(cancellationToken))
+            await foreach (TResult item in result.WithCancellation(cancellationToken).ConfigureAwait(false))
                 yield return item;
         }
 

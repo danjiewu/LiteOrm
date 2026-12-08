@@ -539,7 +539,7 @@ namespace LiteOrm
         {
             await DisposeAsyncCore().ConfigureAwait(false);
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_0_OR_GREATER || NET8_0_OR_GREATER || NET10_0_OR_GREATER
-            await base.DisposeAsync();
+            await base.DisposeAsync().ConfigureAwait(false);
 #else
             base.Dispose();
 #endif

@@ -217,7 +217,7 @@ namespace LiteOrm
         /// <returns>受影响的行数。</returns>
         public override async Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken = default)
         {
-            using var scope = await Context.AcquireScopeAsync(cancellationToken);
+            using var scope = await Context.AcquireScopeAsync(cancellationToken).ConfigureAwait(false);
             PreExcuteCommand(ExcuteType.ExecuteNonQuery);
             try
             {
@@ -260,7 +260,7 @@ namespace LiteOrm
         /// <returns>表示异步操作的任务，其结果为结果集中第一行的第一列。</returns>
         public override async Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken = default)
         {
-            using var scope = await Context.AcquireScopeAsync(cancellationToken);
+            using var scope = await Context.AcquireScopeAsync(cancellationToken).ConfigureAwait(false);
             PreExcuteCommand(ExcuteType.ExecuteScalar);
             try
             {

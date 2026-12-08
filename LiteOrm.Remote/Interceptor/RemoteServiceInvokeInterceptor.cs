@@ -170,7 +170,7 @@ namespace LiteOrm.Remote
                 var timer = Stopwatch.StartNew();
 
                 // 执行异步方法，远程调用
-                await InvokeCoreAsync(invocation);
+                await InvokeCoreAsync(invocation).ConfigureAwait(false);
 
                 timer.Stop();
                 LogAfterInvoke(invocation, null, timer.Elapsed);
@@ -198,7 +198,7 @@ namespace LiteOrm.Remote
                 LogBeforeInvoke(invocation);
                 var timer = Stopwatch.StartNew();
                 // 执行异步方法，远程调用
-                TResult result = await InvokeCoreAsync<TResult>(invocation);
+                TResult result = await InvokeCoreAsync<TResult>(invocation).ConfigureAwait(false);
                 timer.Stop();
                 LogAfterInvoke(invocation, result, timer.Elapsed);
                 return result;
@@ -223,7 +223,7 @@ namespace LiteOrm.Remote
         {
             // RemoteInvokeCore 会将 ReturnValue 设置为表示异步远程调用的 Task
             RemoteInvokeCore(invocation);
-            await (Task)invocation.ReturnValue!;
+            await ((Task)invocation.ReturnValue!).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -234,7 +234,7 @@ namespace LiteOrm.Remote
         private async Task<TResult> InvokeCoreAsync<TResult>(IInvocation invocation)
         {
             RemoteInvokeCore(invocation);
-            return await (Task<TResult>)invocation.ReturnValue!;
+            return await ((Task<TResult>)invocation.ReturnValue!).ConfigureAwait(false);
         }
 
 

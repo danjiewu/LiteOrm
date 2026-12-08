@@ -212,17 +212,17 @@ namespace LiteOrm.Service
 
         async Task<object> IEntityViewServiceAsync.GetObjectAsync(object id, string[]? tableArgs, CancellationToken cancellationToken)
         {
-            return (await ObjectViewDAO.WithArgs(tableArgs).GetObject([id]).FirstOrDefaultAsync(cancellationToken))!;
+            return (await ObjectViewDAO.WithArgs(tableArgs).GetObject([id]).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false))!;
         }
 
         async Task<object> IEntityViewServiceAsync.SearchOneAsync(Expr? expr, string[]? tableArgs, CancellationToken cancellationToken)
         {
-            return (await ObjectViewDAO.WithArgs(tableArgs).Search(expr!).FirstOrDefaultAsync(cancellationToken))!;
+            return (await ObjectViewDAO.WithArgs(tableArgs).Search(expr!).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false))!;
         }
 
         async Task<IList> IEntityViewServiceAsync.SearchAsync(Expr? expr, string[]? tableArgs, CancellationToken cancellationToken)
         {
-            return await ObjectViewDAO.WithArgs(tableArgs).Search(expr!).GetResultAsync(cancellationToken);
+            return await ObjectViewDAO.WithArgs(tableArgs).Search(expr!).GetResultAsync(cancellationToken).ConfigureAwait(false);
         }
         #endregion
 
@@ -237,7 +237,7 @@ namespace LiteOrm.Service
         /// <returns>视图对象，若不存在则返回null</returns>
         public async virtual Task<TView> GetObjectAsync(object id, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
-            return await ObjectViewDAO.WithArgs(tableArgs).GetObject(new object[] { id }).FirstOrDefaultAsync(cancellationToken);
+            return await ObjectViewDAO.WithArgs(tableArgs).GetObject(new object[] { id }).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -249,7 +249,7 @@ namespace LiteOrm.Service
         /// <returns>是否存在</returns>
         public async virtual Task<bool> ExistsIDAsync(object id, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
-            return await ObjectViewDAO.WithArgs(tableArgs).ExistsKey(id).GetResultAsync(cancellationToken);
+            return await ObjectViewDAO.WithArgs(tableArgs).ExistsKey(id).GetResultAsync(cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -261,7 +261,7 @@ namespace LiteOrm.Service
         /// <returns>是否存在</returns>
         public async virtual Task<bool> ExistsAsync(Expr? expr, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
-            return await ObjectViewDAO.WithArgs(tableArgs).Exists(expr!).GetResultAsync(cancellationToken);
+            return await ObjectViewDAO.WithArgs(tableArgs).Exists(expr!).GetResultAsync(cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -273,7 +273,7 @@ namespace LiteOrm.Service
         /// <returns>是否存在</returns>
         public async virtual Task<bool> ExistsAsync(Expression<Func<TView, bool>> expression, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
-            return await ObjectViewDAO.WithArgs(tableArgs).Exists(expression).GetResultAsync(cancellationToken);
+            return await ObjectViewDAO.WithArgs(tableArgs).Exists(expression).GetResultAsync(cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -285,7 +285,7 @@ namespace LiteOrm.Service
         /// <returns>符合条件的对象个数</returns>
         public async virtual Task<int> CountAsync(Expr? expr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
-            return await ObjectViewDAO.WithArgs(tableArgs).Count(expr!).GetResultAsync(cancellationToken);
+            return await ObjectViewDAO.WithArgs(tableArgs).Count(expr!).GetResultAsync(cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -298,7 +298,7 @@ namespace LiteOrm.Service
         /// <returns>返回异步操作任务。</returns>
         public async virtual Task ForEachAsync(Expr expr, Func<TView, Task> func, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
-            await ObjectViewDAO.WithArgs(tableArgs).Search(expr).ForEachAsync(async item => await func(item), cancellationToken);
+            await ObjectViewDAO.WithArgs(tableArgs).Search(expr).ForEachAsync(async item => await func(item).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -310,7 +310,7 @@ namespace LiteOrm.Service
         /// <returns>第一个符合条件的视图对象，若不存在则返回null</returns>
         public async virtual Task<TView> SearchOneAsync(Expr? expr, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
-            return await ObjectViewDAO.WithArgs(tableArgs).Search(expr).FirstOrDefaultAsync(cancellationToken)!;
+            return await ObjectViewDAO.WithArgs(tableArgs).Search(expr).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false)!;
         }
 
         /// <summary>
@@ -322,7 +322,7 @@ namespace LiteOrm.Service
         /// <returns>实体列表结果。</returns>
         public async virtual Task<List<TView>> SearchAsync(Expr? expr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
-            return await ObjectViewDAO.WithArgs(tableArgs).Search(expr!).GetResultAsync(cancellationToken);
+            return await ObjectViewDAO.WithArgs(tableArgs).Search(expr!).GetResultAsync(cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -335,7 +335,7 @@ namespace LiteOrm.Service
         /// <returns>结果列表</returns>
         public async virtual Task<List<TResult>> SearchAsAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(SelectExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
-            return await ObjectViewDAO.WithArgs(tableArgs).SearchAs<TResult>(selectExpr!).ToListAsync(cancellationToken);
+            return await ObjectViewDAO.WithArgs(tableArgs).SearchAs<TResult>(selectExpr!).ToListAsync(cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -348,7 +348,7 @@ namespace LiteOrm.Service
         /// <returns>结果对象</returns>
         public async virtual Task<TResult> SearchOneAsAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(SelectExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
-            return await ObjectViewDAO.WithArgs(tableArgs).SearchAs<TResult>(selectExpr!).FirstOrDefaultAsync(cancellationToken);
+            return await ObjectViewDAO.WithArgs(tableArgs).SearchAs<TResult>(selectExpr!).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
         #endregion

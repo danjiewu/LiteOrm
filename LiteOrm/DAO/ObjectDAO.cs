@@ -1009,7 +1009,7 @@ namespace LiteOrm
                     {
                         if (!idExists && IdentityColumn is not null && !SqlBuilder.SupportBatchInsertWithIdentity)
                         {
-                            var res = await InsertAsync(item, cancellationToken);
+                            var res = await InsertAsync(item, cancellationToken).ConfigureAwait(false);
                             if (res)
                             {
                                 nextManualId = Convert.ToInt64(IdentityColumn.GetValue(item)!) + 1;
@@ -1026,7 +1026,7 @@ namespace LiteOrm
 
                             if (IdentityColumn is not null && SqlBuilder.SupportBatchInsertWithIdentity)
                             {
-                                object? res = await batchCommand.ExecuteScalarAsync(cancellationToken);
+                                object? res = await batchCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
                                 if (res != null && res != DBNull.Value)
                                 {
                                     nextManualId = Convert.ToInt64(res);
@@ -1035,7 +1035,7 @@ namespace LiteOrm
                             }
                             else
                             {
-                                await batchCommand.ExecuteNonQueryAsync(cancellationToken);
+                                await batchCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
                             }
                             if (idExists) UpdateBatchIds(batch, ref nextManualId);
                             batch.Clear();
@@ -1331,7 +1331,7 @@ namespace LiteOrm
         public async virtual Task<int> DeleteAsync(LogicExpr? expr, CancellationToken cancellationToken = default)
         {
             var deleteExpr = new DeleteExpr(new TableExpr(ObjectType), expr);
-            using var command = await MakeExprCommandAsync(deleteExpr, false, cancellationToken);
+            using var command = await MakeExprCommandAsync(deleteExpr, false, cancellationToken).ConfigureAwait(false);
             return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 

@@ -228,7 +228,7 @@ namespace LiteOrm.Service
             // 检查是否已经在处理中
             if (_inProcess)
             {
-                await InvokeWithTransactionAsync(invocation);
+                await InvokeWithTransactionAsync(invocation).ConfigureAwait(false);
             }
             else
             {
@@ -243,7 +243,7 @@ namespace LiteOrm.Service
                     var timer = Stopwatch.StartNew();
 
                     // 执行异步方法，处理事务
-                    await InvokeWithTransactionAsync(invocation);
+                    await InvokeWithTransactionAsync(invocation).ConfigureAwait(false);
 
                     timer.Stop();
                     invokeContext.Duration = timer.Elapsed;
@@ -275,7 +275,7 @@ namespace LiteOrm.Service
         {
             if (_inProcess)
             {
-                return await InvokeWithTransactionAsync<TResult>(invocation);
+                return await InvokeWithTransactionAsync<TResult>(invocation).ConfigureAwait(false);
             }
             else
             {
@@ -289,7 +289,7 @@ namespace LiteOrm.Service
                     LogBeforeInvoke(invocation);
                     var timer = Stopwatch.StartNew();
                     // 执行异步方法，处理事务
-                    TResult result = await InvokeWithTransactionAsync<TResult>(invocation);
+                    TResult result = await InvokeWithTransactionAsync<TResult>(invocation).ConfigureAwait(false);
                     timer.Stop();
                     invokeContext.Duration = timer.Elapsed;
                     invokeContext.Result = result;
@@ -327,13 +327,13 @@ namespace LiteOrm.Service
                 await _sessionManager.ExecuteInTransactionAsync(async sm =>
                 {
                     invocation.Proceed();
-                    await (Task)invocation.ReturnValue!;
-                }, serviceDesc.IsolationLevel);
+                    await ((Task)invocation.ReturnValue!).ConfigureAwait(false);
+                }, serviceDesc.IsolationLevel).ConfigureAwait(false);
             }
             else
             {
                 invocation.Proceed();
-                await (Task)invocation.ReturnValue!;
+                await ((Task)invocation.ReturnValue!).ConfigureAwait(false);
             }
         }
 
@@ -351,13 +351,13 @@ namespace LiteOrm.Service
                 return await _sessionManager.ExecuteInTransactionAsync(async sm =>
                 {
                     invocation.Proceed();
-                    return await (Task<TResult>)invocation.ReturnValue!;
-                }, serviceDesc.IsolationLevel);
+                    return await ((Task<TResult>)invocation.ReturnValue!).ConfigureAwait(false);
+                }, serviceDesc.IsolationLevel).ConfigureAwait(false);
             }
             else
             {
                 invocation.Proceed();
-                return await (Task<TResult>)invocation.ReturnValue!;
+                return await ((Task<TResult>)invocation.ReturnValue!).ConfigureAwait(false);
             }
         }
 

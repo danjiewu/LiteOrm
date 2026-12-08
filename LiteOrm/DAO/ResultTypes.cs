@@ -127,7 +127,7 @@ namespace LiteOrm.Common
         /// <returns>表示异步操作的任务，结果为命令代理实例。</returns>
         internal protected async Task<DbCommandProxy> GetCommandAsync(CancellationToken cancellationToken = default)
         {
-            return _executedCommand ??= _preparedCommand ?? await _dao!.MakeNamedParamCommandAsync(_sql!, cancellationToken);
+            return _executedCommand ??= _preparedCommand ?? await _dao!.MakeNamedParamCommandAsync(_sql!, cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -170,7 +170,7 @@ namespace LiteOrm.Common
         /// <returns>表示异步操作的任务。</returns>
         public async ValueTask DisposeAsync()
         {
-            await DisposeAsyncCore();
+            await DisposeAsyncCore().ConfigureAwait(false);
             Dispose(false);
             GC.SuppressFinalize(this);
         }
@@ -313,7 +313,7 @@ namespace LiteOrm.Common
         public async Task<List<TResult>> ToListAsync(CancellationToken cancellationToken = default)
         {
             var list = new List<TResult>();
-            await foreach (var item in this.WithCancellation(cancellationToken))
+            await foreach (var item in this.WithCancellation(cancellationToken).ConfigureAwait(false))
             {
                 list.Add(item);
             }
@@ -336,7 +336,7 @@ namespace LiteOrm.Common
         /// <returns>表示异步操作的任务，包含所有元素的列表。</returns>
         public override async Task<List<TResult>> GetResultAsync(CancellationToken cancellationToken = default)
         {
-            return await this.ToListAsync(cancellationToken);
+            return await this.ToListAsync(cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -364,7 +364,7 @@ namespace LiteOrm.Common
             if (action == null)
                 throw new ArgumentNullException(nameof(action));
 
-            await foreach (var item in this.WithCancellation(cancellationToken))
+            await foreach (var item in this.WithCancellation(cancellationToken).ConfigureAwait(false))
             {
                 action(item);
             }
@@ -402,7 +402,7 @@ namespace LiteOrm.Common
                 if (_reader != null)
                 {
                     _reader.Dispose();
-                    await Task.CompletedTask;
+                    await Task.CompletedTask.ConfigureAwait(false);
                 }
             }
 
@@ -436,7 +436,7 @@ namespace LiteOrm.Common
 
         async ValueTask<object> IEnumerableResult.FirstOrDefaultAsync(CancellationToken cancellationToken)
         {
-            return (await FirstOrDefaultAsync(cancellationToken))!;
+            return (await FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false))!;
         }
 
         IList IEnumerableResult.GetResult()
@@ -446,7 +446,7 @@ namespace LiteOrm.Common
 
         async Task<IList> IEnumerableResult.GetResultAsync(CancellationToken cancellationToken)
         {
-            return await GetResultAsync(cancellationToken);
+            return await GetResultAsync(cancellationToken).ConfigureAwait(false);
         }
 
         void IEnumerableResult.ForEach(Action<object> action)
@@ -456,7 +456,7 @@ namespace LiteOrm.Common
 
         async Task IEnumerableResult.ForEachAsync(Action<object> action, CancellationToken cancellationToken)
         {
-            await ForEachAsync(item => action(item!), cancellationToken);
+            await ForEachAsync(item => action(item!), cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -626,7 +626,7 @@ namespace LiteOrm.Common
         {
             if (_dataTable == null)
             {
-                await LoadDataAsync(cancellationToken);
+                await LoadDataAsync(cancellationToken).ConfigureAwait(false);
             }
             return _dataTable!;
         }
@@ -673,7 +673,7 @@ namespace LiteOrm.Common
         {
             _dataTable = new DataTable();
             var command = await GetCommandAsync(cancellationToken).ConfigureAwait(false);
-            using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+            using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
             {
                 if (_dataTable.Columns.Count == 0)
                 {
@@ -684,7 +684,7 @@ namespace LiteOrm.Common
                 }
 
                 _dataTable.BeginLoadData();
-                while (await reader.ReadAsync(cancellationToken))
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
                     DataRow row = _dataTable.NewRow();
                     for (int i = 0; i < reader.FieldCount; i++)

@@ -147,7 +147,7 @@ namespace LiteOrm
         /// <param name="cancellationToken">取消令牌</param>
         public virtual async Task<DAOContext> GetDaoContextAsync(CancellationToken cancellationToken = default)
         {
-            var daoContext = await Session.GetDaoContextAsync(DataSource, IsView, cancellationToken);
+            var daoContext = await Session.GetDaoContextAsync(DataSource, IsView, cancellationToken).ConfigureAwait(false);
             if (!IsView)
             {
                 await daoContext.EnsureTableAsync(ObjectType, TableArgs).ConfigureAwait(false);

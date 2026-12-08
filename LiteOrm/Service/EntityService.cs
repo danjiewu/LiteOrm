@@ -224,13 +224,13 @@ namespace LiteOrm.Service
                 switch (group.Key)
                 {
                     case OpDef.Insert:
-                        await BatchInsertAsync(items, cancellationToken);
+                        await BatchInsertAsync(items, cancellationToken).ConfigureAwait(false);
                         break;
                     case OpDef.Update:
-                        await BatchUpdateAsync(items, cancellationToken);
+                        await BatchUpdateAsync(items, cancellationToken).ConfigureAwait(false);
                         break;
                     case OpDef.Delete:
-                        await BatchDeleteAsync(items, cancellationToken);
+                        await BatchDeleteAsync(items, cancellationToken).ConfigureAwait(false);
                         break;
                 }
             }
@@ -261,11 +261,11 @@ namespace LiteOrm.Service
                 var groups = remaining.ToLookup(t => ((IArged)t!).TableArgs!, StringArrayEqualityComparer.Instance);
                 foreach (var group in groups)
                 {
-                    await ObjectDAO.WithArgs(group.Key).BatchInsertAsync(group, cancellationToken);
+                    await ObjectDAO.WithArgs(group.Key).BatchInsertAsync(group, cancellationToken).ConfigureAwait(false);
                 }
             }
             else
-                await ObjectDAO.BatchInsertAsync(remaining, cancellationToken);
+                await ObjectDAO.BatchInsertAsync(remaining, cancellationToken).ConfigureAwait(false);
             foreach (var item in remaining)
             {
                 Notify(l => l.OnInserted(item));
@@ -297,11 +297,11 @@ namespace LiteOrm.Service
                 var groups = remaining.ToLookup(t => ((IArged)t!).TableArgs!, StringArrayEqualityComparer.Instance);
                 foreach (var group in groups)
                 {
-                    await ObjectDAO.WithArgs(group.Key).BatchUpdateAsync(group, cancellationToken);
+                    await ObjectDAO.WithArgs(group.Key).BatchUpdateAsync(group, cancellationToken).ConfigureAwait(false);
                 }
             }
             else
-                await ObjectDAO.BatchUpdateAsync(remaining, cancellationToken);
+                await ObjectDAO.BatchUpdateAsync(remaining, cancellationToken).ConfigureAwait(false);
             foreach (var item in remaining)
             {
                 Notify(l => l.OnUpdated(item));
@@ -334,11 +334,11 @@ namespace LiteOrm.Service
                 var groups = remaining.ToLookup(t => ((IArged)t!).TableArgs!, StringArrayEqualityComparer.Instance);
                 foreach (var group in groups)
                 {
-                    await ObjectDAO.WithArgs(group.Key).BatchUpdateOrInsertAsync(group, cancellationToken);
+                    await ObjectDAO.WithArgs(group.Key).BatchUpdateOrInsertAsync(group, cancellationToken).ConfigureAwait(false);
                 }
             }
             else
-                await ObjectDAO.BatchUpdateOrInsertAsync(remaining, cancellationToken);
+                await ObjectDAO.BatchUpdateOrInsertAsync(remaining, cancellationToken).ConfigureAwait(false);
             foreach (var item in remaining)
             {
                 Notify(l => l.OnUpdatedOrInserted(item));
@@ -370,11 +370,11 @@ namespace LiteOrm.Service
                 var groups = remaining.ToLookup(t => ((IArged)t!).TableArgs!, StringArrayEqualityComparer.Instance);
                 foreach (var group in groups)
                 {
-                    await ObjectDAO.WithArgs(group.Key).BatchDeleteAsync(group, cancellationToken);
+                    await ObjectDAO.WithArgs(group.Key).BatchDeleteAsync(group, cancellationToken).ConfigureAwait(false);
                 }
             }
             else
-                await ObjectDAO.BatchDeleteAsync(remaining, cancellationToken);
+                await ObjectDAO.BatchDeleteAsync(remaining, cancellationToken).ConfigureAwait(false);
             foreach (var item in remaining)
             {
                 Notify(l => l.OnDeleted(item));
@@ -416,9 +416,9 @@ namespace LiteOrm.Service
                 return false;
             bool result;
             if (entity is IArged arg)
-                result = await ObjectDAO.WithArgs(arg.TableArgs).InsertAsync(entity, cancellationToken);
+                result = await ObjectDAO.WithArgs(arg.TableArgs).InsertAsync(entity, cancellationToken).ConfigureAwait(false);
             else
-                result = await ObjectDAO.InsertAsync(entity, cancellationToken);
+                result = await ObjectDAO.InsertAsync(entity, cancellationToken).ConfigureAwait(false);
             if (result)
                 Notify(l => l.OnInserted(entity));
             return result;
@@ -440,9 +440,9 @@ namespace LiteOrm.Service
                 return false;
             bool result;
             if (entity is IArged arg)
-                result = await ObjectDAO.WithArgs(arg.TableArgs).UpdateAsync(entity, null, cancellationToken);
+                result = await ObjectDAO.WithArgs(arg.TableArgs).UpdateAsync(entity, null, cancellationToken).ConfigureAwait(false);
             else
-                result = await ObjectDAO.UpdateAsync(entity, null, cancellationToken);
+                result = await ObjectDAO.UpdateAsync(entity, null, cancellationToken).ConfigureAwait(false);
             if (result)
                 Notify(l => l.OnUpdated(entity));
             return result;
@@ -464,7 +464,7 @@ namespace LiteOrm.Service
             var dao = ObjectDAO;
             if (entity is IArged arg)
                 dao = dao.WithArgs(arg.TableArgs);
-            switch (await dao.UpdateOrInsertAsync(entity, cancellationToken))
+            switch (await dao.UpdateOrInsertAsync(entity, cancellationToken).ConfigureAwait(false))
             {
                 case UpdateOrInsertResult.Inserted:
                     Notify(l => l.OnUpdatedOrInserted(entity));
@@ -866,7 +866,7 @@ namespace LiteOrm.Service
         /// <returns>表示异步操作的任务，任务结果为是否插入成功。</returns>
         async Task<bool> IEntityServiceAsync.InsertAsync(object entity, CancellationToken cancellationToken)
         {
-            return await InsertAsync((T)entity, cancellationToken);
+            return await InsertAsync((T)entity, cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -877,7 +877,7 @@ namespace LiteOrm.Service
         /// <returns>表示异步操作的任务，任务结果为是否更新成功。</returns>
         async Task<bool> IEntityServiceAsync.UpdateAsync(object entity, CancellationToken cancellationToken)
         {
-            return await UpdateAsync((T)entity, cancellationToken);
+            return await UpdateAsync((T)entity, cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -888,7 +888,7 @@ namespace LiteOrm.Service
         /// <returns>表示异步操作的任务，任务结果为是否操作成功。</returns>
         async Task<bool> IEntityServiceAsync.UpdateOrInsertAsync(object entity, CancellationToken cancellationToken)
         {
-            return await UpdateOrInsertAsync((T)entity, cancellationToken);
+            return await UpdateOrInsertAsync((T)entity, cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -900,7 +900,7 @@ namespace LiteOrm.Service
         async Task IEntityServiceAsync.BatchInsertAsync(IEnumerable entities, CancellationToken cancellationToken)
         {
             if (entities is IEnumerable<T> typed)
-                await BatchInsertAsync(typed, cancellationToken);
+                await BatchInsertAsync(typed, cancellationToken).ConfigureAwait(false);
             else
             {
                 var list = new List<T>();
@@ -908,7 +908,7 @@ namespace LiteOrm.Service
                 {
                     list.Add((T)entity);
                 }
-                await BatchInsertAsync(list, cancellationToken);
+                await BatchInsertAsync(list, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -921,7 +921,7 @@ namespace LiteOrm.Service
         async Task IEntityServiceAsync.BatchUpdateAsync(IEnumerable entities, CancellationToken cancellationToken)
         {
             if (entities is IEnumerable<T> typed)
-                await BatchUpdateAsync(typed, cancellationToken);
+                await BatchUpdateAsync(typed, cancellationToken).ConfigureAwait(false);
             else
             {
                 var list = new List<T>();
@@ -929,7 +929,7 @@ namespace LiteOrm.Service
                 {
                     list.Add((T)entity);
                 }
-                await BatchUpdateAsync(list, cancellationToken);
+                await BatchUpdateAsync(list, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -942,7 +942,7 @@ namespace LiteOrm.Service
         async Task IEntityServiceAsync.BatchUpdateOrInsertAsync(IEnumerable entities, CancellationToken cancellationToken)
         {
             if (entities is IEnumerable<T> typed)
-                await BatchUpdateOrInsertAsync(typed, cancellationToken);
+                await BatchUpdateOrInsertAsync(typed, cancellationToken).ConfigureAwait(false);
             else
             {
                 var list = new List<T>();
@@ -950,7 +950,7 @@ namespace LiteOrm.Service
                 {
                     list.Add((T)entity);
                 }
-                await BatchUpdateOrInsertAsync(list, cancellationToken);
+                await BatchUpdateOrInsertAsync(list, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -963,7 +963,7 @@ namespace LiteOrm.Service
         async Task IEntityServiceAsync.BatchDeleteAsync(IEnumerable entities, CancellationToken cancellationToken)
         {
             if (entities is IEnumerable<T> typed)
-                await BatchDeleteAsync(typed, cancellationToken);
+                await BatchDeleteAsync(typed, cancellationToken).ConfigureAwait(false);
             else
             {
                 var list = new List<T>();
@@ -971,7 +971,7 @@ namespace LiteOrm.Service
                 {
                     list.Add((T)entity);
                 }
-                await BatchDeleteAsync(list, cancellationToken);
+                await BatchDeleteAsync(list, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -991,7 +991,7 @@ namespace LiteOrm.Service
             var args = tableArgs ?? Array.Empty<string>();
             if (!Notify(l => l.OnDeleteAlling(expr, args)))
                 return 0;
-            var count = await ObjectDAO.WithArgs(tableArgs).DeleteAsync(expr, cancellationToken);
+            var count = await ObjectDAO.WithArgs(tableArgs).DeleteAsync(expr, cancellationToken).ConfigureAwait(false);
             if (count > 0)
                 Notify(l => l.OnDeleteAlled(count, expr, args));
             return count;
@@ -1009,7 +1009,7 @@ namespace LiteOrm.Service
             var args = tableArgs ?? Array.Empty<string>();
             if (!Notify(l => l.OnUpdateAlling(expr, args)))
                 return 0;
-            var count = await ObjectDAO.WithArgs(tableArgs).UpdateAsync(expr, cancellationToken);
+            var count = await ObjectDAO.WithArgs(tableArgs).UpdateAsync(expr, cancellationToken).ConfigureAwait(false);
             if (count > 0)
                 Notify(l => l.OnUpdateAlled(count, expr, args));
             return count;
@@ -1027,7 +1027,7 @@ namespace LiteOrm.Service
             var args = tableArgs ?? Array.Empty<string>();
             if (!Notify(l => l.OnDeleteIDing(id, args)))
                 return false;
-            var result = await ObjectDAO.WithArgs(tableArgs).DeleteByKeysAsync(new object[] { id }, cancellationToken);
+            var result = await ObjectDAO.WithArgs(tableArgs).DeleteByKeysAsync(new object[] { id }, cancellationToken).ConfigureAwait(false);
             if (result)
                 Notify(l => l.OnDeleteIDed(id, args));
             return result;
@@ -1045,9 +1045,9 @@ namespace LiteOrm.Service
                 return false;
             bool result;
             if (entity is IArged arg)
-                result = await ObjectDAO.WithArgs(arg.TableArgs).DeleteAsync(entity, cancellationToken);
+                result = await ObjectDAO.WithArgs(arg.TableArgs).DeleteAsync(entity, cancellationToken).ConfigureAwait(false);
             else
-                result = await ObjectDAO.DeleteAsync(entity, cancellationToken);
+                result = await ObjectDAO.DeleteAsync(entity, cancellationToken).ConfigureAwait(false);
             if (result)
                 Notify(l => l.OnDeleted(entity));
             return result;

@@ -104,7 +104,7 @@ namespace LiteOrm.Remote.Server
                 var result = method.Invoke(serviceInstance, arguments);
 
                 // 6. 处理返回值
-                await ProcessReturnValue(result, response, method);
+                await ProcessReturnValue(result, response, method).ConfigureAwait(false);
 
                 // 7. 回写标记的参数（从 MethodInfo 推算回写索引）
                 BuildWriteBackResponse(response, method, arguments);
