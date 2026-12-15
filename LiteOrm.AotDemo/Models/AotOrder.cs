@@ -57,8 +57,12 @@ namespace LiteOrm.AotDemo.Models
         [ForeignColumn("User", Property = nameof(AotUser.UserName))]
         public string? UserName { get; set; }
 
-        /// <summary>下单用户所属部门名，靠 <c>AutoExpand</c> 展开出的第二级关联。</summary>
-        [ForeignColumn(typeof(AotDepartment), Property = nameof(AotDepartment.Name))]
+        /// <summary>
+        /// 下单用户所属部门名，靠 <c>AutoExpand</c> 展开出的第二级关联。
+        /// 用别名 <c>Dept</c> 定位：部门类型上还有 <c>Parent</c> 自关联，按类型解析会出现两个
+        /// <see cref="AotDepartment"/> 关联表而抛 <c>Undeterminate table</c>。
+        /// </summary>
+        [ForeignColumn("Dept", Property = nameof(AotDepartment.Name))]
         public string? DeptName { get; set; }
     }
 
