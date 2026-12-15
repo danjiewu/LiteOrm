@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging;
 //   - 用户 Service 由 [AutoRegister] 在编译期生成 MS DI 注册代码
 //
 // 场景划分：
+//   0. 启动自检：运行期特性元数据与编译期元数据的列序列一致性
 //   1. 单表 CRUD（同步/异步、单条/批量、条件更新、三种删除）
 //   2. 实体关联（ForeignColumn 投影、关联列过滤/排序/分页、TableJoin 自关联）
 //   3. 自定义投影与聚合（SearchAs / GroupBy / SearchOneAs）
@@ -46,6 +47,8 @@ Console.WriteLine("LiteOrm AOT 演示（元数据全部在编译期生成，运�
 
 try
 {
+    MetadataParityScenario.Run();
+
     DemoData.Reset(sp);
 
     await CrudScenario.RunAsync(sp);
