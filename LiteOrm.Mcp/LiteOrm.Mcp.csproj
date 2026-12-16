@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net10.0;net8.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>14.0</LangVersion>
+    <VersionPrefix>8.2.6</VersionPrefix>
+    <Description>LiteOrm MCP service extension: MCP tools based on LiteOrm metadata, Expr validation, and Common service interfaces</Description>
+    <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageTags>orm;mcp;sql;ai</PackageTags>
+    <Copyright>Copyright @ 2026 danjiewu</Copyright>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LiteOrm.Common\LiteOrm.Common.csproj" />
+  </ItemGroup>
+
+</Project>
