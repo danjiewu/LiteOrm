@@ -21,7 +21,6 @@
 		<PackageReleaseNotes>
       8.2.7:
       - 同步 LiteOrm 8.2.7 版本。
-      - 包含 LiteOrm.Common 的 Expr JSON 极简序列化变更。
     </PackageReleaseNotes>
 	</PropertyGroup>
 	<PropertyGroup>

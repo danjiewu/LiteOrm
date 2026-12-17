@@ -11,10 +11,12 @@
 - **MCP 服务**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：支持 stdio 与 Streamable HTTP，提供元数据、Expr 校验、数据访问工具、`liteorm://` 资源及实体/服务/方法筛选。
 - **CLI 工具**（`LiteOrm.Cli`）：新增 `liteorm-cli`，支持 `entity` / `service` / `expr` / `data` / `mcp serve` 命令及 NativeAOT 发布（`net11.0`）。
 - **统一鉴权**（`LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`）：支持用户名密码与 API Key（请求头直接携带或登录换取 Bearer 票据）。
+- **联合索引**（`LiteOrm.Common` / `LiteOrm` / `LiteOrm.Generators`）：新增 `[TableIndex]` 与 `IndexDefinition` / `IndexInfo` 元数据，支持源生成与 AOT；建表及表结构同步时自动创建联合/唯一索引。
 
 ### 改进
 
 - **Expr JSON 极简序列化**（`LiteOrm.Common`）：默认输出改为极简格式（`{"<op>":[L,R]}`、`&`/`|`、`$fn`/`$agg`、字典常量 `$const`），变量仍用 `@`，修复 `IsConst` 往返；反序列化兼容历史版本，文档同步更新。
+- **主键排序**（`LiteOrm.Common` / `LiteOrm`）：主键先按 `PropertyOrder` 排序，再按属性名排序。
 
 ***
 

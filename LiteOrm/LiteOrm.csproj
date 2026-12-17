@@ -18,8 +18,8 @@
 		<PackageTags>orm;sql;oracle;mysql;sql server;sqlite</PackageTags>
 <PackageReleaseNotes>
 	8.2.7:
-	- Expr JSON 序列化改为极简格式（二元运算、逻辑与/或、函数/聚合函数、$const 字典常量）。
-	- 反序列化兼容历史格式；修复 ValueExpr.IsConst 往返丢失。
+	- 支持联合索引：新增 [TableIndex] 与 IndexDefinition，建表/同步自动创建索引。
+	- 主键先按 PropertyOrder 再按属性名排序；Expr JSON 改为极简序列化并兼容历史格式。
 </PackageReleaseNotes>
 		<Copyright>Copyright @ 2026 danjiewu</Copyright>
 		<RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>
