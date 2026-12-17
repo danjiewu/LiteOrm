@@ -290,6 +290,43 @@ namespace LiteOrm.Tests.Mcp
             Assert.Contains("Invalid filter Expr JSON", text);
         }
 
+        [Fact]
+        public async Task FilterOptions_ShouldRestrictEntitiesServicesAndMethods()
+        {
+            await using (var entityHost = await McpTestHost.CreateAsync(configure: options =>
+                options.EntityFilter = type => type != typeof(Models.SqliteTestUser)))
+            {
+                var list = await entityHost.CallToolSuccessAsync("liteorm_list_entities", Args(("keyword", SqliteTestUser)));
+                Assert.Empty(list["entities"]!.AsArray());
+
+                var (isError, _, text) = await entityHost.CallToolAsync("liteorm_describe_entity", Args(("entity", SqliteTestUser)));
+                Assert.True(isError);
+                Assert.Contains(SqliteTestUser, text);
+            }
+
+            await using (var serviceHost = await McpTestHost.CreateAsync(configure: options =>
+                options.ServiceFilter = type => type.Name != "IMcpSampleService"))
+            {
+                var list = await serviceHost.CallToolSuccessAsync("liteorm_list_services", Args(("keyword", "McpSampleService")));
+                Assert.Empty(list["services"]!.AsArray());
+
+                var (isError, _, _) = await serviceHost.CallToolAsync("liteorm_describe_service", Args(("service", "McpSampleService")));
+                Assert.True(isError);
+            }
+
+            await using (var methodHost = await McpTestHost.CreateAsync(configure: options =>
+                options.MethodFilter = method => method.Name == "ExistsID"))
+            {
+                var schema = await methodHost.CallToolSuccessAsync("liteorm_describe_service", Args(("service", $"IEntityViewService<{SqliteTestUser}>")));
+                var method = Assert.Single(schema["methods"]!.AsArray());
+                Assert.Equal("ExistsID", method!["declaredName"]!.GetValue<string>());
+
+                var list = await methodHost.CallToolSuccessAsync("liteorm_list_services", Args(("keyword", "McpSampleService")));
+                var summary = Assert.Single(list["services"]!.AsArray(), s => s!["name"]!.GetValue<string>() == "McpSampleService");
+                Assert.Equal(0, summary!["methodCount"]!.GetValue<int>());
+            }
+        }
+
         private static JsonObject Args(params (string Name, object? Value)[] pairs)
         {
             var obj = new JsonObject();

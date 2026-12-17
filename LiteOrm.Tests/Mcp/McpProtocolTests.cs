@@ -1,3 +1,4 @@
+using LiteOrm.Mcp;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -14,7 +15,8 @@ namespace LiteOrm.Tests.Mcp
             await using var host = await McpTestHost.CreateAsync(configure: options => options.Instructions = "test instructions");
 
             Assert.Equal("liteorm-mcp", host.Client.ServerInfo?.Name);
-            Assert.Equal("8.2.6", host.Client.ServerInfo?.Version);
+            var serverVersion = typeof(LiteOrmMcpOptions).Assembly.GetName().Version!;
+            Assert.Equal($"{serverVersion.Major}.{serverVersion.Minor}.{serverVersion.Build}", host.Client.ServerInfo?.Version);
             Assert.Equal("test instructions", host.Client.ServerInstructions);
             Assert.NotNull(host.Client.ServerCapabilities.Tools);
             Assert.NotNull(host.Client.ServerCapabilities.Resources);

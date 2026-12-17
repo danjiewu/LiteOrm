@@ -6,14 +6,35 @@
     <Nullable>enable</Nullable>
     <LangVersion>14.0</LangVersion>
     <IsAotCompatible>true</IsAotCompatible>
-    <VersionPrefix>8.2.6</VersionPrefix>
+    <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
+    <AssemblyVersion>8.2.7.0</AssemblyVersion>
+    <FileVersion>8.2.7.0</FileVersion>
+    <VersionPrefix>8.2.7</VersionPrefix>
     <Description>LiteOrm MCP contracts, tool/resource adapters and options built on the official Model Context Protocol SDK</Description>
+    <PackageReleaseNotes>
+      8.2.7:
+      - 基于 ModelContextProtocol.Core 2.4.1 提供 LiteOrm MCP 契约、工具/资源适配与 Options。
+      - 新增源生成 LiteOrmMcpJsonContext，支持 NativeAOT 与裁剪友好序列化。
+    </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
+    <PackageIcon>icon.png</PackageIcon>
     <RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.Mcp.nuget.md</PackageReadmeFile>
     <PackageTags>orm;mcp;sql;ai</PackageTags>
     <Copyright>Copyright @ 2026 danjiewu</Copyright>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\README.Mcp.nuget.md">
+      <Pack>True</Pack>
+      <PackagePath>\</PackagePath>
+    </None>
+    <None Include="..\icon.png">
+      <Pack>True</Pack>
+      <PackagePath>\</PackagePath>
+    </None>
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\LiteOrm.Common\LiteOrm.Common.csproj" />

@@ -161,7 +161,7 @@ namespace LiteOrm.Remote.Server
                 {
                     Name = !string.IsNullOrEmpty(attr?.Name) ? attr!.Name! : TypeResolverHelper.GetName(type),
                     FullName = type.FullName ?? type.Name,
-                    MethodCount = LiteOrmMcpCatalog.GetServiceMethods(type).Count,
+                    MethodCount = _catalog.GetServiceMethods(type).Count,
                     AllowAnonymous = perm?.AllowAnonymous ?? false,
                     AllowRoles = perm?.AllowRoles,
                 });
@@ -187,7 +187,7 @@ namespace LiteOrm.Remote.Server
                 AllowRoles = perm?.AllowRoles,
             };
 
-            foreach (var method in LiteOrmMcpCatalog.GetServiceMethods(type))
+            foreach (var method in _catalog.GetServiceMethods(type))
             {
                 var methodSchema = new ServiceMethodSchemaDto
                 {

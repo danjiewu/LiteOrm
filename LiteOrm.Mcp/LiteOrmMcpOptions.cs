@@ -22,9 +22,18 @@ namespace LiteOrm.Mcp
         public string ServerName { get; set; } = DefaultServerName;
 
         /// <summary>
-        /// MCP 服务端版本（<c>serverInfo.version</c>）。
+        /// MCP 服务端版本（<c>serverInfo.version</c>），默认取当前程序集版本。
         /// </summary>
-        public string ServerVersion { get; set; } = "8.2.6";
+        public string ServerVersion { get; set; } = GetAssemblyVersion();
+
+        private static string GetAssemblyVersion()
+        {
+            var version = typeof(LiteOrmMcpOptions).Assembly.GetName().Version;
+            if (version is null) return "0.0.0";
+            return version.Build >= 0
+                ? $"{version.Major}.{version.Minor}.{version.Build}"
+                : $"{version.Major}.{version.Minor}";
+        }
 
         /// <summary>
         /// 返回给客户端的引导说明（<c>initialize.instructions</c>）。
@@ -41,6 +50,24 @@ namespace LiteOrm.Mcp
         /// 额外显式加入目录的实体类型（不会影响程序集扫描结果）。
         /// </summary>
         public Type[]? EntityTypes { get; set; }
+
+        /// <summary>
+        /// 实体筛选委托：返回 <c>true</c> 的实体才会进入 MCP 目录、元数据与数据访问。为 <c>null</c> 时不筛选。
+        /// 同时作用于程序集扫描、<see cref="EntityTypes"/> 与名称解析回退结果。
+        /// </summary>
+        public Func<Type, bool>? EntityFilter { get; set; }
+
+        /// <summary>
+        /// 服务接口筛选委托：返回 <c>true</c> 的服务接口才会进入 MCP 目录并可按名称解析。为 <c>null</c> 时不筛选。
+        /// 泛型服务接口以泛型类型定义传入筛选委托。
+        /// </summary>
+        public Func<Type, bool>? ServiceFilter { get; set; }
+
+        /// <summary>
+        /// 服务方法筛选委托：返回 <c>true</c> 的方法才会被枚举为 MCP 服务方法。为 <c>null</c> 时不筛选。
+        /// 在 <c>[ServiceMethod(IsService = false)]</c> 排除规则之后应用。
+        /// </summary>
+        public Func<MethodInfo, bool>? MethodFilter { get; set; }
 
         /// <summary>
         /// 是否启用写操作（insert / update / delete / update-where）。
@@ -83,6 +110,9 @@ namespace LiteOrm.Mcp
                 Instructions = Instructions,
                 Assemblies = Assemblies,
                 EntityTypes = EntityTypes,
+                EntityFilter = EntityFilter,
+                ServiceFilter = ServiceFilter,
+                MethodFilter = MethodFilter,
                 EnableWriteOperations = EnableWriteOperations,
                 MaxRows = MaxRows,
                 JsonSerializerOptions = JsonSerializerOptions,

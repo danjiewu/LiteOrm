@@ -6,13 +6,13 @@
     <Nullable>enable</Nullable>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
     <Description>LiteOrm 远程调用服务端</Description>
-    <AssemblyVersion>8.2.6.0</AssemblyVersion>
-    <FileVersion>8.2.6.0</FileVersion>
-    <VersionPrefix>8.2.6</VersionPrefix>
+    <AssemblyVersion>8.2.7.0</AssemblyVersion>
+    <FileVersion>8.2.7.0</FileVersion>
+    <VersionPrefix>8.2.7</VersionPrefix>
     <PackageReleaseNotes>
-      8.2.6:
-      - 同步 LiteOrm 8.2.6 版本。
-      - 异步调用统一使用 ConfigureAwait(false)，避免同步上下文死锁。
+      8.2.7:
+      - 新增可选统一鉴权（API Key / 用户名密码），支持直接请求头与 SignIn 票据两种方式。
+      - 集成标准 MCP 服务端宿主（ModelContextProtocol.AspNetCore 2.4.1），提供 Streamable HTTP、stdio 与进程内网关。
     </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
     <PackageIcon>icon.png</PackageIcon>

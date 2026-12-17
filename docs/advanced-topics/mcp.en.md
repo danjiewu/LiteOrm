@@ -311,15 +311,32 @@ Main `LiteOrmMcpOptions` settings:
 | Option | Default | Description |
 |-|-|-|
 | `ServerName` | `liteorm-mcp` | MCP `serverInfo.name` |
-| `ServerVersion` | `8.2.6` | MCP `serverInfo.version` |
+| `ServerVersion` | Assembly version (e.g. `8.2.7`) | MCP `serverInfo.version` |
 | `Instructions` | Built-in guidance | `initialize.instructions` returned to clients |
 | `Assemblies` | Caller assemblies | Assemblies scanned for `[Table]` / `[Service]` |
 | `EntityTypes` | none | Explicit entity types to avoid full assembly scanning |
+| `EntityFilter` | none | `Func<Type, bool>` entity filter; only types returning `true` are exposed; applies to assembly scanning, `EntityTypes`, and name resolution |
+| `ServiceFilter` | none | `Func<Type, bool>` service interface filter (generic interfaces are passed as their generic type definition); only types returning `true` are exposed and resolvable |
+| `MethodFilter` | none | `Func<MethodInfo, bool>` service method filter, applied after the `[ServiceMethod(IsService = false)]` exclusion rule |
 | `EnableWriteOperations` | `false` | Whether to expose and allow the four write tools |
 | `MaxRows` | `200` | Maximum rows returned per query |
 | `JsonSerializerOptions` | Web/camelCase + `LiteOrmMcpJsonContext` | Entity/result JSON options; the default also keeps the JIT reflection resolver to support arbitrary entity types |
 
 For NativeAOT scenarios with custom `JsonSerializerOptions`, provide a custom `TypeInfoResolver` / source-generated context; the default options are bound to `LiteOrmMcpJsonContext` and do not rely on reflection serialization under AOT.
+
+Filtering is useful when you do not want to add extra markers to entities/services, or need to control exposure per deployment environment:
+
+```csharp
+builder.Services.AddLiteOrmMcp(options =>
+{
+    options.Assemblies = new[] { typeof(Order).Assembly };
+    options.EntityFilter = type => type == typeof(Order) || type == typeof(OrderNote);
+    options.ServiceFilter = type => type.Namespace == "Support.Services";
+    options.MethodFilter = method => method.Name is "GetOrder" or "ListOrders";
+});
+```
+
+Entities, services, or methods rejected by the filters are absent from `liteorm_list_*` / `liteorm_describe_*` and cannot be accessed through data tools. When a filter is `null`, no filtering is applied, preserving the default behavior.
 
 ## 6. Security Recommendations and Troubleshooting
 
@@ -331,6 +348,7 @@ For NativeAOT scenarios with custom `JsonSerializerOptions`, provide a custom `T
 | HTTP 403 | Authenticated but missing role or denied by policy | Configure roles in the `ClaimsPrincipal` returned by `ValidateApiKey` / `ValidateCredentials`, or authorize in host middleware |
 | Tool call returns `isError = true` with insufficient permission | `IUserContext` is registered but the principal is unauthenticated, or a service declares `[ServicePermission]` role restrictions | Confirm `ClaimsPrincipal.Identity.IsAuthenticated` is true, `HttpUserContext` is registered, and AOP (`RegisterLiteOrm()`) is active |
 | Write tools missing from `tools/list` | Write capability is not enabled | Set server `EnableWriteOperations = true`; append `--allow-write` to CLI (controls tool exposure only, not authentication) |
+| Entity / service / method missing from catalog | Excluded by a filter delegate or declaration rule | Check `LiteOrmMcpOptions.EntityFilter` / `ServiceFilter` / `MethodFilter`; confirm the service method is not excluded by `[ServiceMethod(IsService = false)]` |
 | Sign-in endpoint returns 400 | Authentication is not enabled (both `ValidateApiKey` and `ValidateCredentials` are unset) | Configure `options.Authentication.ValidateApiKey` / `ValidateCredentials` in `AddRemoteServer` |
 | Authentication enabled but requests pass anonymously | `app.UseRemoteAuthentication()` was not called, or clients send no credentials and `AllowAnonymous = true` | Call `app.UseRemoteAuthentication()` before mapping endpoints; verify `AllowAnonymous` |
 | `LiteOrm.Remote` still gets 401 after sign-in | Server ticket expired, or client overrode `TicketHeaderName/TicketFormat` | Sign in again; defaults should be `Authorization` + `Bearer {0}` |
@@ -418,7 +436,7 @@ Dual transport semantics:
 
 | File | Responsibility |
 |-|-|
-| `LiteOrmMcpOptions.cs` | Options: `ServerName`, `ServerVersion`, `Instructions`, `Assemblies`, `EntityTypes`, `EnableWriteOperations`, `MaxRows`, `JsonSerializerOptions` |
+| `LiteOrmMcpOptions.cs` | Options: `ServerName`, `ServerVersion`, `Instructions`, `Assemblies`, `EntityTypes`, `EntityFilter`, `ServiceFilter`, `MethodFilter`, `EnableWriteOperations`, `MaxRows`, `JsonSerializerOptions` |
 | `LiteOrmMcpServerBuilder.cs` | DI-free assembly helper: `Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions)` sets server info and registers tool/resource handlers, shared by Server host and CLI |
 | `Gateway/McpContracts.cs` | `ILiteOrmMcpGateway` contract and all request/response DTOs (`[Service(Name = nameof(ILiteOrmMcpGateway))]`, `[ServicePermission(false)]`) |
 | `Serialization/LiteOrmMcpJsonContext.cs` | Source-generated `JsonSerializerContext` for contract DTOs (all request/response/nested DTOs), used by tools, resources, CLI remote calls, and output serialization under NativeAOT |
@@ -430,7 +448,7 @@ Dual transport semantics:
 
 | File | Responsibility |
 |-|-|
-| `Gateway/LiteOrmMcpCatalog.cs` | Scans assemblies for entities (`[Table]`) and service interfaces (`[Service]`); name resolution (short/full/property/generic service names); service method enumeration matching dispatcher rules |
+| `Gateway/LiteOrmMcpCatalog.cs` | Scans assemblies for entities (`[Table]`) and service interfaces (`[Service]`); name resolution (short/full/property/generic service names); service method enumeration matching dispatcher rules; applies `EntityFilter` / `ServiceFilter` / `MethodFilter` |
 | `Gateway/LiteOrmMcpService.cs` | In-process gateway implementation: metadata, Expr validation, data access via Common `IEntityViewService<T>` / `IEntityService<T>`, write gating |
 | `LiteOrmMcpExtensions.cs` | `AddLiteOrmMcp` (`AddMcpServer().WithHttpTransport(Stateless=true)`), `AddLiteOrmMcpGateway`, `MapLiteOrmMcp` (delegates to `MapMcp`), `RunStdioAsync` (SDK `StdioServerTransport`) |
 | `RemoteAuthentication.cs` | Optional unified authentication; `RemoteAuthenticationOptions` and `UseRemoteAuthentication` (see [Remote Service](./remote-service.en.md)) |
@@ -488,7 +506,7 @@ Tests live in `LiteOrm.Tests/Mcp`:
 |-|-|
 | `McpTestHost.cs` | Isolated temporary SQLite file database, `AddLiteOrm` + `AddLiteOrmMcp` host; in-process sessions and tool call helpers using SDK `StreamServerTransport` / `StreamClientTransport` + `McpClient` |
 | `McpProtocolTests.cs` | serverInfo/instructions/capabilities after SDK client initialize, current `2026-07-28` and legacy `2025-06-18` compatibility, tools/list write filtering and schemas, unknown tool argument errors, missing-argument `isError`, resources list/templates/read |
-| `McpToolTests.cs` | Entity listing/filtering, entity schema (columns/keys/identity/writable columns), service listing/schema (`[ServiceMethod]` aliases/hidden methods/generic service names), Expr validation, insert → query/count/get → update → update-where → delete flow, write-disabled and argument errors, `LiteOrm.Mcp` minimal-dependency assembly boundary assertions |
+| `McpToolTests.cs` | Entity listing/filtering, entity schema (columns/keys/identity/writable columns), service listing/schema (`[ServiceMethod]` aliases/hidden methods/generic service names), `EntityFilter` / `ServiceFilter` / `MethodFilter` filtering, Expr validation, insert → query/count/get → update → update-where → delete flow, write-disabled and argument errors, `LiteOrm.Mcp` minimal-dependency assembly boundary assertions |
 | `McpRemoteGatewayTests.cs` | In-process `HttpMessageHandler` through `RemoteServiceDispatcher` validating metadata/Expr validation/CRUD/error propagation JSON round-trips; `RemoteLiteOrmMcpGateway` driving tools/resources through SDK server/client; remote vs in-process result consistency |
 | `McpHttpTestServer.cs` + `McpHttpEndpointTests.cs` | Kestrel ephemeral port hosting `MapLiteOrmMcp` (SDK `MapMcp`) and `MapRemoteInvokeEndpoint`; end-to-end Streamable HTTP initialize/tools/resources via SDK `HttpClientTransport` + `McpClient` |
 | `McpCliTests.cs` + `McpApiKeyAuthTests.cs` | `--help`/`--version`, missing `--remote`, write command without `--allow-write`; CLI `entity list` and `data insert/query/get/delete` over real HTTP; stdio MCP end-to-end via `StdioClientTransport` launching `liteorm-cli mcp serve`; API key direct/ticket sign-in, username/password sign-in, and CLI dependency boundary assertions |

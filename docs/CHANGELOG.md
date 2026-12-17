@@ -1,5 +1,19 @@
 # 变更日志 (Changelog)
 
+## v8.2.7 (2026-12-17)
+
+### 破坏性变更
+
+- **鉴权模型调整**（`LiteOrm.Common` / `LiteOrm.Remote.Server`）：`RemoteCredentials` 移除 `ClientId` / `ClientSecret` 并新增 `ApiKey`，`AuthGrantType` 仅保留 `Password` 与 `ApiKey`；服务端鉴权统一改用 `RemoteAuthenticationOptions` 委托配置与 `UseRemoteAuthentication()`，移除旧的 `IRemoteAuthenticationHandler` 鉴权处理器。
+
+### 新特性
+
+- **MCP 服务**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：新增基于官方 Model Context Protocol SDK 的 MCP 服务，支持 stdio 与 Streamable HTTP，提供实体/服务元数据、Expr 校验、数据访问工具及 `liteorm://` 资源；`LiteOrmMcpOptions` 支持 `EntityFilter` / `ServiceFilter` / `MethodFilter` 筛选暴露范围。
+- **CLI 工具**（`LiteOrm.Cli`）：新增 `liteorm-cli`，支持 `entity` / `service` / `expr` / `data` / `mcp serve` 命令，面向 `net10.0` 并支持 NativeAOT 发布。
+- **统一鉴权**（`LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`）：支持用户名密码与 API Key（请求头直接携带或登录换取 Bearer 票据），Server、Remote 客户端与 CLI 共用同一协议。
+
+***
+
 ## v8.2.6 (2026-12-08)
 
 ### 破坏性变更

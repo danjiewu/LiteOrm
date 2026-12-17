@@ -21,12 +21,12 @@ namespace LiteOrm.Remote.Server
         }
 
         /// <summary>
-        /// 获取所有实体类型（带 <see cref="TableAttribute"/> 的类）。
+        /// 获取所有实体类型（带 <see cref="TableAttribute"/> 的类与 <c>EntityTypes</c> 显式类型，并经 <c>EntityFilter</c> 筛选）。
         /// </summary>
         public IReadOnlyList<Type> GetEntityTypes() => _entityTypes.Value;
 
         /// <summary>
-        /// 获取所有服务接口（带 <see cref="ServiceAttribute"/> 且 <c>IsService = true</c> 的非泛型定义接口）。
+        /// 获取所有服务接口（带 <see cref="ServiceAttribute"/> 且 <c>IsService = true</c> 的非泛型定义接口，并经 <c>ServiceFilter</c> 筛选）。
         /// </summary>
         public IReadOnlyList<Type> GetServiceTypes() => _serviceTypes.Value;
 
@@ -43,7 +43,7 @@ namespace LiteOrm.Remote.Server
             if (entity is not null) return entity;
 
             var found = TypeResolverHelper.FindType(normalized);
-            if (found is not null && !found.IsInterface && TableInfoProvider.Instance.GetTableDefinition(found) is not null)
+            if (found is not null && !found.IsInterface && IsEntityAllowed(found) && TableInfoProvider.Instance.GetTableDefinition(found) is not null)
                 return found;
 
             throw new KeyNotFoundException($"Entity '{name}' was not found. Use liteorm_list_entities to discover available entities.");
@@ -62,17 +62,17 @@ namespace LiteOrm.Remote.Server
                 ?? TryResolveGenericService(normalized)
                 ?? TypeResolverHelper.FindType(normalized);
 
-            if (service is null || !service.IsInterface)
+            if (service is null || !service.IsInterface || !IsServiceAllowed(service))
                 throw new KeyNotFoundException($"Service '{name}' was not found. Use liteorm_list_services to discover available services.");
 
             return service;
         }
 
         /// <summary>
-        /// 获取服务接口的服务方法（含别名解析与 <see cref="ServiceMethodAttribute.IsService"/> 过滤）。
+        /// 获取服务接口的服务方法（含别名解析、<see cref="ServiceMethodAttribute.IsService"/> 过滤与 <c>MethodFilter</c> 筛选）。
         /// 与远程服务分发器保持相同的查找规则。
         /// </summary>
-        public static IReadOnlyList<McpServiceMethod> GetServiceMethods(Type serviceType)
+        public IReadOnlyList<McpServiceMethod> GetServiceMethods(Type serviceType)
         {
             var methods = new List<McpServiceMethod>();
             var seen = new HashSet<MethodInfo>();
@@ -85,6 +85,7 @@ namespace LiteOrm.Remote.Server
 
                     var attr = method.GetCustomAttribute<ServiceMethodAttribute>(true);
                     if (attr is { IsService: false }) continue;
+                    if (_options.MethodFilter is { } methodFilter && !methodFilter(method)) continue;
 
                     var wireName = !string.IsNullOrEmpty(attr?.MethodName) ? attr!.MethodName! : method.Name;
                     methods.Add(new McpServiceMethod(method, wireName));
@@ -150,13 +151,14 @@ namespace LiteOrm.Remote.Server
         private Type? FindOpenGenericInterface(string baseName, int arity)
         {
             var direct = TypeResolverHelper.FindType($"{baseName}`{arity}") ?? TypeResolverHelper.FindType(baseName);
-            if (direct is { IsGenericTypeDefinition: true }) return direct;
+            if (direct is { IsGenericTypeDefinition: true } && IsServiceAllowed(direct)) return direct;
 
             var assemblies = GetAssemblies().Concat(new[] { typeof(ServiceAttribute).Assembly }).Distinct();
             foreach (var type in ScanTypes(assemblies))
             {
                 if (!type.IsInterface || !type.IsGenericTypeDefinition) continue;
                 if (type.GetGenericArguments().Length != arity) continue;
+                if (!IsServiceAllowed(type)) continue;
                 var name = type.Name;
                 var tick = name.IndexOf('`');
                 if (tick > 0) name = name.Substring(0, tick);
@@ -214,7 +216,7 @@ namespace LiteOrm.Remote.Server
             {
                 foreach (var type in _options.EntityTypes)
                 {
-                    if (type is not null && seen.Add(type)) result.Add(type);
+                    if (type is not null && IsEntityAllowed(type) && seen.Add(type)) result.Add(type);
                 }
             }
 
@@ -222,6 +224,7 @@ namespace LiteOrm.Remote.Server
             {
                 if (type.IsClass && !type.IsGenericTypeDefinition &&
                     type.GetCustomAttribute<TableAttribute>(true) is not null &&
+                    IsEntityAllowed(type) &&
                     seen.Add(type))
                 {
                     result.Add(type);
@@ -242,11 +245,25 @@ namespace LiteOrm.Remote.Server
 
                 var attr = type.GetCustomAttribute<ServiceAttribute>(true);
                 if (attr is null || !attr.IsService) continue;
+                if (!IsServiceAllowed(type)) continue;
 
                 if (seen.Add(type)) result.Add(type);
             }
 
             return result.OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private bool IsEntityAllowed(Type type)
+        {
+            return _options.EntityFilter?.Invoke(type) ?? true;
+        }
+
+        private bool IsServiceAllowed(Type type)
+        {
+            if (_options.ServiceFilter is null) return true;
+            if (type.IsGenericType && !type.IsGenericTypeDefinition)
+                type = type.GetGenericTypeDefinition();
+            return _options.ServiceFilter(type);
         }
 
         private IEnumerable<Assembly> GetAssemblies()

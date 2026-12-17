@@ -311,15 +311,32 @@ var query = await client.CallToolAsync(new CallToolRequestParams
 | 选项 | 默认值 | 说明 |
 |-|-|-|
 | `ServerName` | `liteorm-mcp` | MCP `serverInfo.name` |
-| `ServerVersion` | `8.2.6` | MCP `serverInfo.version` |
+| `ServerVersion` | 程序集版本（如 `8.2.7`） | MCP `serverInfo.version` |
 | `Instructions` | 内置引导说明 | 返回给客户端的 `initialize.instructions` |
 | `Assemblies` | 调用方程序集 | 扫描 `[Table]` / `[Service]` 的程序集 |
 | `EntityTypes` | 无 | 显式指定实体类型，避免全程序集扫描 |
+| `EntityFilter` | 无 | `Func<Type, bool>` 实体筛选委托，返回 `true` 才暴露；作用于程序集扫描、`EntityTypes` 与名称解析 |
+| `ServiceFilter` | 无 | `Func<Type, bool>` 服务接口筛选委托（泛型接口以泛型类型定义传入），返回 `true` 才暴露并可解析 |
+| `MethodFilter` | 无 | `Func<MethodInfo, bool>` 服务方法筛选委托，在 `[ServiceMethod(IsService = false)]` 排除规则之后应用 |
 | `EnableWriteOperations` | `false` | 是否暴露并允许 4 个写工具 |
 | `MaxRows` | `200` | 单次查询最大返回行数上限 |
 | `JsonSerializerOptions` | Web/camelCase + `LiteOrmMcpJsonContext` | 实体与结果 JSON 序列化选项；默认同时保留 JIT 反射解析器以支持任意实体类型 |
 
 NativeAOT 场景如自定义 `JsonSerializerOptions`，请提供自定义 `TypeInfoResolver`/源生成上下文；默认选项已绑定 `LiteOrmMcpJsonContext`，AOT 下不依赖反射序列化。
+
+筛选机制适用于不想在实体/服务上添加额外标记、或需要按部署环境控制暴露范围的场景：
+
+```csharp
+builder.Services.AddLiteOrmMcp(options =>
+{
+    options.Assemblies = new[] { typeof(Order).Assembly };
+    options.EntityFilter = type => type == typeof(Order) || type == typeof(OrderNote);
+    options.ServiceFilter = type => type.Namespace == "Support.Services";
+    options.MethodFilter = method => method.Name is "GetOrder" or "ListOrders";
+});
+```
+
+未通过筛选的实体/服务/方法不会出现在 `liteorm_list_*` / `liteorm_describe_*` 中，也无法通过数据工具访问；筛选委托为 `null` 时不过滤，保持原有行为。
 
 ## 六、安全建议与故障排查
 
@@ -331,6 +348,7 @@ NativeAOT 场景如自定义 `JsonSerializerOptions`，请提供自定义 `TypeI
 | HTTP 403 | 已认证但缺少授权角色或策略拒绝 | 在 `ValidateApiKey` / `ValidateCredentials` 返回的 `ClaimsPrincipal` 中配置角色，或在宿主中间件中授权 |
 | 工具调用 `isError = true` 且提示权限不足 | 已注册 `IUserContext` 但主体未认证，或服务声明了 `[ServicePermission]` 角色限制 | 确认 `ClaimsPrincipal.Identity.IsAuthenticated` 为 true、`HttpUserContext` 已注册且 AOP（`RegisterLiteOrm()`）生效 |
 | 写工具不在 `tools/list` 中 | 未开启写能力 | 服务端 `EnableWriteOperations = true`；CLI 追加 `--allow-write`（仅控制工具暴露，不是鉴权） |
+| 实体/服务/方法不在目录中 | 被筛选委托或声明规则排除 | 检查 `LiteOrmMcpOptions.EntityFilter` / `ServiceFilter` / `MethodFilter`；确认服务方法未被 `[ServiceMethod(IsService = false)]` 排除 |
 | 登录接口返回 400 | 未启用鉴权（`ValidateApiKey` 与 `ValidateCredentials` 均为空） | 在 `AddRemoteServer` 中配置 `options.Authentication.ValidateApiKey` 和/或 `ValidateCredentials` |
 | 配置了鉴权但请求全部匿名通过 | 未调用 `app.UseRemoteAuthentication()` 或客户端未携带凭据且 `AllowAnonymous = true` | 在端点映射前调用 `app.UseRemoteAuthentication()`；确认 `AllowAnonymous` 配置 |
 | `LiteOrm.Remote` 登录后仍 401 | 服务端票据过期，或客户端覆盖了 `TicketHeaderName/TicketFormat` | 重新登录；默认应为 `Authorization` + `Bearer {0}` |
@@ -418,7 +436,7 @@ NativeAOT 场景如自定义 `JsonSerializerOptions`，请提供自定义 `TypeI
 
 | 文件 | 职责 |
 |-|-|
-| `LiteOrmMcpOptions.cs` | 选项：`ServerName`、`ServerVersion`、`Instructions`、`Assemblies`、`EntityTypes`、`EnableWriteOperations`、`MaxRows`、`JsonSerializerOptions` |
+| `LiteOrmMcpOptions.cs` | 选项：`ServerName`、`ServerVersion`、`Instructions`、`Assemblies`、`EntityTypes`、`EntityFilter`、`ServiceFilter`、`MethodFilter`、`EnableWriteOperations`、`MaxRows`、`JsonSerializerOptions` |
 | `LiteOrmMcpServerBuilder.cs` | 不依赖 DI 的装配辅助：`Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions)` 设置服务信息并注册工具/资源处理器，供 Server 宿主与 CLI 共用 |
 | `Gateway/McpContracts.cs` | `ILiteOrmMcpGateway` 契约与全部请求/响应 DTO（`[Service(Name = nameof(ILiteOrmMcpGateway))]`、`[ServicePermission(false)]`） |
 | `Serialization/LiteOrmMcpJsonContext.cs` | 契约 DTO 的源生成 `JsonSerializerContext`（覆盖全部请求/响应/嵌套 DTO），供工具、资源、CLI 远程调用与输出序列化在 NativeAOT 下使用 |
@@ -430,7 +448,7 @@ NativeAOT 场景如自定义 `JsonSerializerOptions`，请提供自定义 `TypeI
 
 | 文件 | 职责 |
 |-|-|
-| `Gateway/LiteOrmMcpCatalog.cs` | 程序集扫描实体（`[Table]`）与服务接口（`[Service]`）；名称解析（短名/全名/属性名/泛型服务名）；服务方法枚举（与分发器一致规则） |
+| `Gateway/LiteOrmMcpCatalog.cs` | 程序集扫描实体（`[Table]`）与服务接口（`[Service]`）；名称解析（短名/全名/属性名/泛型服务名）；服务方法枚举（与分发器一致规则）；应用 `EntityFilter` / `ServiceFilter` / `MethodFilter` 筛选 |
 | `Gateway/LiteOrmMcpService.cs` | 进程内网关实现：元数据、Expr 校验、通过 Common `IEntityViewService<T>` / `IEntityService<T>` 的数据访问、写门控 |
 | `LiteOrmMcpExtensions.cs` | `AddLiteOrmMcp`（`AddMcpServer().WithHttpTransport(Stateless=true)`）、`AddLiteOrmMcpGateway`、`MapLiteOrmMcp`（委托 `MapMcp`）、`RunStdioAsync`（SDK `StdioServerTransport`） |
 | `RemoteAuthentication.cs` | 可选统一鉴权；`RemoteAuthenticationOptions` 与 `UseRemoteAuthentication`（详见 [远程服务](./remote-service.md)） |
@@ -488,7 +506,7 @@ await provider.RunStdioAsync();
 |-|-|
 | `McpTestHost.cs` | 隔离的临时 SQLite 文件数据库、`AddLiteOrm` + `AddLiteOrmMcp` 宿主；基于 SDK `StreamServerTransport` / `StreamClientTransport` 与 `McpClient` 的进程内会话与工具调用辅助 |
 | `McpProtocolTests.cs` | SDK 客户端 initialize 后的 serverInfo/指令/能力、当前规范 `2026-07-28` 与旧版 `2025-06-18` 兼容、tools/list 写工具过滤与 schema、未知工具参数错误、工具缺参 `isError`、resources 列表/模板/读取 |
-| `McpToolTests.cs` | 实体列表与过滤、实体结构（列/主键/自增/可写列）、服务列表与结构（含 `[ServiceMethod]` 别名/隐藏方法/泛型服务名）、Expr 校验、insert → query/count/get → update → update-where → delete 全流程、写禁用与参数错误处理、`LiteOrm.Mcp` 最小依赖程序集边界断言 |
+| `McpToolTests.cs` | 实体列表与过滤、实体结构（列/主键/自增/可写列）、服务列表与结构（含 `[ServiceMethod]` 别名/隐藏方法/泛型服务名）、`EntityFilter` / `ServiceFilter` / `MethodFilter` 筛选、Expr 校验、insert → query/count/get → update → update-where → delete 全流程、写禁用与参数错误处理、`LiteOrm.Mcp` 最小依赖程序集边界断言 |
 | `McpRemoteGatewayTests.cs` | 进程内 `HttpMessageHandler` 经 `RemoteServiceDispatcher` 验证元数据/Expr 校验/数据 CRUD/错误传播的 JSON 协议往返；`RemoteLiteOrmMcpGateway` 经 SDK 服务端/客户端驱动工具与资源；远程与进程内结果一致性 |
 | `McpHttpTestServer.cs` + `McpHttpEndpointTests.cs` | Kestrel 临时端口挂载 `MapLiteOrmMcp`（SDK `MapMcp`）与 `MapRemoteInvokeEndpoint`；通过 SDK `HttpClientTransport` + `McpClient` 验证 Streamable HTTP 端到端 initialize、工具列表/调用、资源读取 |
 | `McpCliTests.cs` + `McpApiKeyAuthTests.cs` | `--help` / `--version`、缺少 `--remote`、写命令缺少 `--allow-write`；经真实 HTTP 调用远程网关验证 CLI `entity list`、`data insert/query/get/delete`；经 `StdioClientTransport` 启动 `liteorm-cli mcp serve` 验证 stdio MCP 端到端；API Key 直接携带/登录换取票据、用户名密码登录与 CLI 依赖边界断言 |

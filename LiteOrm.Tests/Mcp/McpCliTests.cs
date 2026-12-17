@@ -37,7 +37,8 @@ namespace LiteOrm.Tests.Mcp
             var exitCode = await CliApplication.RunAsync(new[] { "--version" }, stdout, stderr, TestContext.Current.CancellationToken);
 
             Assert.Equal(0, exitCode);
-            Assert.Contains("8.2.6", stdout.ToString());
+            var version = typeof(CliApplication).Assembly.GetName().Version!;
+            Assert.Contains($"liteorm-cli {version.Major}.{version.Minor}.{version.Build}", stdout.ToString());
         }
 
         [Fact]

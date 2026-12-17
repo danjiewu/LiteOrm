@@ -55,7 +55,7 @@ namespace LiteOrm.Cli
             var positional = parsed.Positional;
             if (parsed.HasFlag("version") || (positional.Count == 1 && positional[0] is "version" or "--version" or "-v"))
             {
-                await stdout.WriteLineAsync("liteorm-cli 8.2.6").ConfigureAwait(false);
+                await stdout.WriteLineAsync($"liteorm-cli {GetAssemblyVersion()}").ConfigureAwait(false);
                 return 0;
             }
 
@@ -265,6 +265,15 @@ namespace LiteOrm.Cli
             var server = ModelContextProtocol.Server.McpServer.Create(transport, serverOptions, loggerFactory: null, serviceProvider: null);
             await server.RunAsync(cancellationToken).ConfigureAwait(false);
             return 0;
+        }
+
+        private static string GetAssemblyVersion()
+        {
+            var version = typeof(CliApplication).Assembly.GetName().Version;
+            if (version is null) return "0.0.0";
+            return version.Build >= 0
+                ? $"{version.Major}.{version.Minor}.{version.Build}"
+                : $"{version.Major}.{version.Minor}";
         }
 
         private static async Task<GatewayHandle> CreateGatewayAsync(ParsedArgs parsed, CancellationToken cancellationToken)
