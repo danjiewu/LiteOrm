@@ -4,13 +4,17 @@
 
 ### Breaking Changes
 
-- **Authentication model changes** (`LiteOrm.Common` / `LiteOrm.Remote.Server`): `RemoteCredentials` removes `ClientId` / `ClientSecret` and adds `ApiKey`; `AuthGrantType` now only includes `Password` and `ApiKey`; server authentication is unified on `RemoteAuthenticationOptions` delegates and `UseRemoteAuthentication()`, replacing the legacy `IRemoteAuthenticationHandler` handlers.
+- **Authentication model changes** (`LiteOrm.Common` / `LiteOrm.Remote.Server`): `RemoteCredentials` drops `ClientId` / `ClientSecret` and adds `ApiKey`; `AuthGrantType` keeps only `Password` and `ApiKey`; server authentication now uses `RemoteAuthenticationOptions` and `UseRemoteAuthentication()`, removing `IRemoteAuthenticationHandler`.
 
 ### New Features
 
-- **MCP service** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server`): adds an MCP service based on the official Model Context Protocol SDK, supporting stdio and Streamable HTTP, entity/service metadata, Expr validation, data access tools, and `liteorm://` resources; `LiteOrmMcpOptions` provides `EntityFilter` / `ServiceFilter` / `MethodFilter` to filter the exposure scope.
-- **Unified authentication** (`LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`): supports username/password and API keys (sent directly in a request header or exchanged for a Bearer ticket via sign-in), shared by the server, Remote client, and CLI.
-- **CLI tool** (`LiteOrm.Cli`): adds `liteorm-cli` with `entity` / `service` / `expr` / `data` / `mcp serve` commands, targeting `net10.0` with NativeAOT publishing support.
+- **MCP service** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server`): supports stdio and Streamable HTTP, with metadata, Expr validation, data access tools, `liteorm://` resources, and entity/service/method filtering.
+- **Unified authentication** (`LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`): supports username/password and API Key (direct header or sign-in for a Bearer ticket).
+- **CLI tool** (`LiteOrm.Cli`): adds `liteorm-cli` with `entity` / `service` / `expr` / `data` / `mcp serve` commands and NativeAOT publishing (`net11.0`).
+
+### Improvements
+
+- **Minimal Expr JSON serialization** (`LiteOrm.Common`): default output now uses the minimal format (`{"<op>":[L,R]}`, `&`/`|`, `$fn`/`$agg`, dictionary constants via `$const`), variables stay `@`, `IsConst` round-tripping fixed; deserialization remains compatible with historical versions, docs updated.
 
 ***
 
