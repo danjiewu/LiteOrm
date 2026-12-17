@@ -176,7 +176,7 @@ namespace LiteOrm
                 if (_createdTables.ContainsKey(tableTypeKey))
                     return new List<string>();
 
-                var statements = ResolveEnsureTableDdlCore(daoContext, tableName, tableDefinition.Columns);
+                var statements = ResolveEnsureTableDdlCore(daoContext, tableName, tableDefinition);
                 _createdTables.TryAdd(tableTypeKey, 0);
                 return statements;
 
@@ -208,7 +208,7 @@ namespace LiteOrm
             {
                 if (_createdTables.ContainsKey(tableTypeKey))
                     return new List<string>();
-                var statements = await ResolveEnsureTableDdlCoreAsync(daoContext, tableName, tableDefinition.Columns).ConfigureAwait(false);
+                var statements = await ResolveEnsureTableDdlCoreAsync(daoContext, tableName, tableDefinition).ConfigureAwait(false);
                 _createdTables.TryAdd(tableTypeKey, 0);
                 return statements;
 
@@ -226,10 +226,10 @@ namespace LiteOrm
         }
 
         private List<string> ResolveEnsureTableDdlCore(
-            DAOContext daoContext, string tableName, IReadOnlyList<ColumnDefinition> cols)
+            DAOContext daoContext, string tableName, TableDefinition tableDefinition)
         {
             // 计算列（非实际列）不参与建表/补列 DDL
-            cols = cols.Where(c => !c.IsComputed).ToList();
+            var cols = tableDefinition.Columns.Where(c => !c.IsComputed).ToList();
             var statements = new List<string>();
 
             if (!_tableColumns.ContainsKey(tableName))
@@ -239,8 +239,7 @@ namespace LiteOrm
                 {
                     // 表不存在，生成建表语句
                     statements.Add(sqlBuilder.BuildCreateTableSql(tableName, cols));
-                    foreach (var col in cols.Where(c => c.IsIndex || c.IsUnique))
-                        statements.Add(sqlBuilder.BuildCreateIndexSql(tableName, col));
+                    statements.AddRange(BuildIndexStatements(tableName, cols, tableDefinition.Indexes));
                     _tableColumns[tableName] = new HashSet<string>(cols.Select(c => c.Name!), StringComparer.OrdinalIgnoreCase);
                 }
                 else
@@ -253,11 +252,11 @@ namespace LiteOrm
                         statements.Add(sqlBuilder.BuildAddColumnsSql(tableName, missing));
                         var updateSql = BuildMissingColumnsDefaultUpdateSql(tableName, missing);
                         if (updateSql != null) statements.Add(updateSql);
-                        foreach (var col in missing.Where(c => c.IsIndex || c.IsUnique))
-                            statements.Add(sqlBuilder.BuildCreateIndexSql(tableName, col));
+                        statements.AddRange(BuildIndexStatements(tableName, missing, null));
                         foreach (var c in missing) existingCols.Add(c.Name!);
                     }
                     foreach (var c in cols) existingCols.Add(c.Name!);
+                    statements.AddRange(BuildIndexStatements(tableName, Enumerable.Empty<ColumnDefinition>(), tableDefinition.Indexes));
                     _tableColumns[tableName] = existingCols;
                 }
             }
@@ -275,9 +274,9 @@ namespace LiteOrm
                         statements.Add(sqlBuilder.BuildAddColumnsSql(tableName, actualMissing));
                         var updateSql = BuildMissingColumnsDefaultUpdateSql(tableName, actualMissing);
                         if (updateSql != null) statements.Add(updateSql);
-                        foreach (var col in actualMissing.Where(c => c.IsIndex || c.IsUnique))
-                            statements.Add(sqlBuilder.BuildCreateIndexSql(tableName, col));
+                        statements.AddRange(BuildIndexStatements(tableName, actualMissing, null));
                     }
+                    statements.AddRange(BuildIndexStatements(tableName, Enumerable.Empty<ColumnDefinition>(), tableDefinition.Indexes));
                     var newCols = new HashSet<string>(knownCols, StringComparer.OrdinalIgnoreCase);
                     foreach (var c in missing) newCols.Add(c.Name!);
                     _tableColumns[tableName] = newCols;
@@ -288,10 +287,10 @@ namespace LiteOrm
         }
 
         private async Task<List<string>> ResolveEnsureTableDdlCoreAsync(
-            DAOContext daoContext, string tableName, IReadOnlyList<ColumnDefinition> cols)
+            DAOContext daoContext, string tableName, TableDefinition tableDefinition)
         {
             // 计算列（非实际列）不参与建表/补列 DDL
-            cols = cols.Where(c => !c.IsComputed).ToList();
+            var cols = tableDefinition.Columns.Where(c => !c.IsComputed).ToList();
             var statements = new List<string>();
 
             if (!_tableColumns.ContainsKey(tableName))
@@ -301,8 +300,7 @@ namespace LiteOrm
                 {
                     // 表不存在，生成建表语句
                     statements.Add(sqlBuilder.BuildCreateTableSql(tableName, cols));
-                    foreach (var col in cols.Where(c => c.IsIndex || c.IsUnique))
-                        statements.Add(sqlBuilder.BuildCreateIndexSql(tableName, col));
+                    statements.AddRange(BuildIndexStatements(tableName, cols, tableDefinition.Indexes));
                     _tableColumns[tableName] = new HashSet<string>(cols.Select(c => c.Name!), StringComparer.OrdinalIgnoreCase);
                 }
                 else
@@ -315,11 +313,11 @@ namespace LiteOrm
                         statements.Add(sqlBuilder.BuildAddColumnsSql(tableName, missing));
                         var updateSql = BuildMissingColumnsDefaultUpdateSql(tableName, missing);
                         if (updateSql != null) statements.Add(updateSql);
-                        foreach (var col in missing.Where(c => c.IsIndex || c.IsUnique))
-                            statements.Add(sqlBuilder.BuildCreateIndexSql(tableName, col));
+                        statements.AddRange(BuildIndexStatements(tableName, missing, null));
                         foreach (var c in missing) existingCols.Add(c.Name!);
                     }
                     foreach (var c in cols) existingCols.Add(c.Name!);
+                    statements.AddRange(BuildIndexStatements(tableName, Enumerable.Empty<ColumnDefinition>(), tableDefinition.Indexes));
                     _tableColumns[tableName] = existingCols;
                 }
             }
@@ -337,15 +335,33 @@ namespace LiteOrm
                         statements.Add(sqlBuilder.BuildAddColumnsSql(tableName, actualMissing));
                         var updateSql = BuildMissingColumnsDefaultUpdateSql(tableName, actualMissing);
                         if (updateSql != null) statements.Add(updateSql);
-                        foreach (var col in actualMissing.Where(c => c.IsIndex || c.IsUnique))
-                            statements.Add(sqlBuilder.BuildCreateIndexSql(tableName, col));
+                        statements.AddRange(BuildIndexStatements(tableName, actualMissing, null));
                     }
+                    statements.AddRange(BuildIndexStatements(tableName, Enumerable.Empty<ColumnDefinition>(), tableDefinition.Indexes));
                     var newCols = new HashSet<string>(knownCols, StringComparer.OrdinalIgnoreCase);
                     foreach (var c in missing) newCols.Add(c.Name!);
                     _tableColumns[tableName] = newCols;
                 }
             }
 
+            return statements;
+        }
+
+        /// <summary>
+        /// 生成列级索引（<see cref="ColumnDefinition.IsIndex"/> / <see cref="ColumnDefinition.IsUnique"/>）
+        /// 与表级联合索引（<see cref="TableDefinition.Indexes"/>）的创建语句。
+        /// </summary>
+        private List<string> BuildIndexStatements(
+            string tableName, IEnumerable<ColumnDefinition> columns, IEnumerable<IndexDefinition>? indexes)
+        {
+            var statements = new List<string>();
+            foreach (var col in columns.Where(c => c.IsIndex || c.IsUnique))
+                statements.Add(sqlBuilder.BuildCreateIndexSql(tableName, col));
+            if (indexes is not null)
+            {
+                foreach (var index in indexes)
+                    statements.Add(sqlBuilder.BuildCreateIndexSql(tableName, index));
+            }
             return statements;
         }
 

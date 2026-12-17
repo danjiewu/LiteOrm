@@ -61,7 +61,7 @@ namespace LiteOrm.Common
         }
 
         /// <summary>
-        /// 主键列，按属性名称的顺序排列
+        /// 主键列，先按 <see cref="PropertyOrderAttribute.Order"/> 升序排列，再按属性名排列
         /// </summary>
         public ReadOnlyCollection<ColumnDefinition> Keys
         {
@@ -74,7 +74,7 @@ namespace LiteOrm.Common
                     {
                         if (column is ColumnDefinition columnDef && columnDef.IsPrimaryKey) keyList.Add(columnDef);
                     }
-                    keyList.Sort(delegate (ColumnDefinition column1, ColumnDefinition column2) { return String.Compare(column1.PropertyName, column2.PropertyName); });
+                    keyList.Sort(ColumnDefinitionExtensions.CompareKeyOrder);
                     field = keyList.AsReadOnly();
                 }
                 return field;

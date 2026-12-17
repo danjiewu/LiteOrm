@@ -146,12 +146,23 @@ namespace LiteOrm
                     columns.Add(column);
                 }
             }
+            var indexInfos = new List<IndexInfo>();
+            foreach (TableIndexAttribute indexAttribute in objectType.GetCustomAttributes(typeof(TableIndexAttribute), true))
+            {
+                indexInfos.Add(new IndexInfo
+                {
+                    Name = indexAttribute.Name,
+                    PropertyNames = indexAttribute.PropertyNames,
+                    IsUnique = indexAttribute.IsUnique
+                });
+            }
             return new TableDefinition(objectType, columns)
             {
                 Name = tableName ?? objectType.Name,
                 DataSource = tableAttribute.DataSource,
                 SyncTable = tableAttribute.SyncTable,
-                ConstFilter = MetaDataHelper.BuildConstFilter(columns)
+                ConstFilter = MetaDataHelper.BuildConstFilter(columns),
+                Indexes = MetaDataHelper.BuildIndexDefinitions(columns, indexInfos, tableName ?? objectType.Name)
             };
         }
 

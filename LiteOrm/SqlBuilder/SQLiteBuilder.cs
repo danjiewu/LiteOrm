@@ -284,6 +284,7 @@ namespace LiteOrm
             // 计算列（非实际列）不生成物理列
             var columnList = columns.Where(c => !c.IsComputed).ToList();
             var keyColumns = columnList.Where(c => c.IsPrimaryKey).ToList();
+            keyColumns.Sort(ColumnDefinitionExtensions.CompareKeyOrder);
             bool hasCompositeKeys = keyColumns.Count > 1;
             var sb = ValueStringBuilder.Create(512);
             sb.Append("CREATE TABLE ");

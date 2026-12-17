@@ -175,6 +175,8 @@ namespace LiteOrm.CodeGen
                                 statements.Add(pool.SqlBuilder.BuildCreateTableSql(tableName, tableDef.Columns));
                                 foreach (var col in tableDef.Columns.Where(c => c.IsIndex || c.IsUnique))
                                     statements.Add(pool.SqlBuilder.BuildCreateIndexSql(tableName, col));
+                                foreach (var index in tableDef.Indexes)
+                                    statements.Add(pool.SqlBuilder.BuildCreateIndexSql(tableName, index));
                             }
                             else
                                 statements = pool.DatabaseSync.ResolveEnsureTableDdl(context, type);

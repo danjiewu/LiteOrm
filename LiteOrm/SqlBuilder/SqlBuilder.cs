@@ -625,6 +625,7 @@ namespace LiteOrm
             // 计算列（非实际列）不生成物理列
             var columnList = columns.Where(c => !c.IsComputed).ToList();
             var keyColumns = columnList.Where(c => c.IsPrimaryKey).ToList();
+            keyColumns.Sort(ColumnDefinitionExtensions.CompareKeyOrder);
             bool hasCompositeKeys = keyColumns.Count > 1;
             var sb = ValueStringBuilder.Create(512);
             sb.Append("CREATE TABLE ");
@@ -806,16 +807,34 @@ namespace LiteOrm
         }
 
         /// <summary>
-        /// 生成创建索引的 SQL 语句。
+        /// 生成创建单列索引的 SQL 语句。
         /// </summary>
         /// <param name="tableName">表名。</param>
         /// <param name="column">列定义。</param>
         /// <returns>返回创建索引的 SQL 字符串。</returns>
         public virtual string BuildCreateIndexSql(string tableName, ColumnDefinition column)
         {
-            string indexName = $"IX_{tableName}_{column.Name}";
-            string unique = column.IsUnique ? "UNIQUE " : "";
-            return $"CREATE {unique}INDEX {ToSqlName(indexName)} ON {ToSqlName(tableName)} ({ToSqlName(column.Name!)})";
+            return BuildCreateIndexSql(tableName, new IndexDefinition($"IX_{tableName}_{column.Name}", new[] { column.Name! }, column.IsUnique));
+        }
+
+        /// <summary>
+        /// 生成创建联合索引（或多列索引）的 SQL 语句。
+        /// </summary>
+        /// <param name="tableName">表名。</param>
+        /// <param name="index">索引定义；<see cref="IndexDefinition.Name"/> 为空时按 <c>IX_{表名}_{列名...}</c> 命名。</param>
+        /// <returns>返回创建索引的 SQL 字符串。</returns>
+        public virtual string BuildCreateIndexSql(string tableName, IndexDefinition index)
+        {
+            if (index is null) throw new ArgumentNullException(nameof(index));
+            if (index.Columns is null || index.Columns.Count == 0)
+                throw new ArgumentException("Index must contain at least one column.", nameof(index));
+
+            string indexName = String.IsNullOrWhiteSpace(index.Name)
+                ? $"IX_{tableName}_{String.Join("_", index.Columns)}"
+                : index.Name!;
+            string unique = index.IsUnique ? "UNIQUE " : "";
+            string columns = String.Join(", ", index.Columns.Select(c => ToSqlName(c)));
+            return $"CREATE {unique}INDEX {ToSqlName(indexName)} ON {ToSqlName(tableName)} ({columns})";
         }
 
         /// <summary>

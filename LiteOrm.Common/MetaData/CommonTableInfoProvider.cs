@@ -208,7 +208,8 @@ namespace LiteOrm.Common
                 Name = tableInfo.Name,
                 DataSource = tableInfo.DataSource,
                 SyncTable = tableInfo.SyncTable,
-                ConstFilter = MetaDataHelper.BuildConstFilter(columns)
+                ConstFilter = MetaDataHelper.BuildConstFilter(columns),
+                Indexes = MetaDataHelper.BuildIndexDefinitions(columns, tableInfo.Indexes, tableInfo.Name)
             };
         }
 

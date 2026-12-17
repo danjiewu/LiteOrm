@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 
 using LiteOrm.Common;
@@ -53,6 +54,20 @@ namespace LiteOrm.Common.UnitTests
             Assert.Equal(2, keys.Count);
             Assert.Equal(nameof(TestEntity.Id), keys[0].PropertyName);
             Assert.Equal(nameof(TestEntity.Name), keys[1].PropertyName);
+        }
+
+        [Fact]
+        public void Keys_OrdersByPropertyOrderThenPropertyName()
+        {
+            var beta = CreateColumn(typeof(OrderedKeyEntity), nameof(OrderedKeyEntity.Beta), isPrimaryKey: true);
+            var alpha = CreateColumn(typeof(OrderedKeyEntity), nameof(OrderedKeyEntity.Alpha), isPrimaryKey: true);
+            var zeta = CreateColumn(typeof(OrderedKeyEntity), nameof(OrderedKeyEntity.Zeta), isPrimaryKey: true);
+            var defaultOrder = CreateColumn(typeof(OrderedKeyEntity), nameof(OrderedKeyEntity.DefaultOrder), isPrimaryKey: true);
+            var table = CreateTable(new SqlColumn[] { beta, zeta, alpha, defaultOrder });
+
+            var keys = table.Keys;
+
+            Assert.Equal(new[] { "DefaultOrder", "Alpha", "Zeta", "Beta" }, keys.Select(k => k.PropertyName).ToArray());
         }
 
         [Fact]
@@ -109,8 +124,11 @@ namespace LiteOrm.Common.UnitTests
         }
 
         private static ColumnDefinition CreateColumn(string propertyName, bool isPrimaryKey = false, ColumnMode mode = ColumnMode.Full)
+            => CreateColumn(typeof(TestEntity), propertyName, isPrimaryKey, mode);
+
+        private static ColumnDefinition CreateColumn(Type entityType, string propertyName, bool isPrimaryKey = false, ColumnMode mode = ColumnMode.Full)
         {
-            var property = typeof(TestEntity).GetProperty(propertyName)!;
+            var property = entityType.GetProperty(propertyName)!;
             var column = (ColumnDefinition)Activator.CreateInstance(
                 typeof(ColumnDefinition),
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
@@ -124,6 +142,20 @@ namespace LiteOrm.Common.UnitTests
                 .SetValue(column, mode);
 
             return column;
+        }
+
+        private class OrderedKeyEntity
+        {
+            [PropertyOrder(2)]
+            public int Beta { get; set; }
+
+            [PropertyOrder(1)]
+            public int Zeta { get; set; }
+
+            public int DefaultOrder { get; set; }
+
+            [PropertyOrder(1)]
+            public int Alpha { get; set; }
         }
 
         private static ConcurrentDictionary<string, SqlColumn> GetNamedColumnCache(SqlTable table)

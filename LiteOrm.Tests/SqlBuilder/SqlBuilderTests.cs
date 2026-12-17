@@ -257,6 +257,41 @@ namespace LiteOrm.Tests
             return new AttributeTableInfoProvider();
         }
 
+        [Fact]
+        public void SQLiteBuildCreateTableSql_CompositePrimaryKey_OrdersByPropertyOrderThenName()
+        {
+            var table = CreateProvider(SQLiteBuilder.Instance).GetTableDefinition(typeof(OrderedCompositeKeyModel))!;
+
+            var sql = SQLiteBuilder.Instance.BuildCreateTableSql(table.Name!, table.Columns);
+
+            Assert.Contains("PRIMARY KEY (\"Alpha\", \"Beta\", \"Zeta\")", sql);
+        }
+
+        [Fact]
+        public void MySqlBuildCreateTableSql_CompositePrimaryKey_OrdersByPropertyOrderThenName()
+        {
+            var table = CreateProvider(MySqlBuilder.Instance).GetTableDefinition(typeof(OrderedCompositeKeyModel))!;
+
+            var sql = MySqlBuilder.Instance.BuildCreateTableSql(table.Name!, table.Columns);
+
+            Assert.Contains("PRIMARY KEY (`Alpha`, `Beta`, `Zeta`)", sql);
+        }
+
+        [Table("OrderedCompositeKeyModels", SyncTable = SyncTableMode.Never)]
+        private class OrderedCompositeKeyModel
+        {
+            [Column("Zeta", IsPrimaryKey = true)]
+            [PropertyOrder(1)]
+            public int Zeta { get; set; }
+
+            [Column("Alpha", IsPrimaryKey = true)]
+            public int Alpha { get; set; }
+
+            [Column("Beta", IsPrimaryKey = true)]
+            [PropertyOrder(1)]
+            public int Beta { get; set; }
+        }
+
         [Table("SqlBuilderDefaultValueModels")]
         private class SqlBuilderDefaultValueModel
         {

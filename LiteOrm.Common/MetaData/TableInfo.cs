@@ -188,6 +188,28 @@ namespace LiteOrm.Common
     }
 
     /// <summary>
+    /// 源生成器在编译期收集的索引信息（对应 <see cref="TableIndexAttribute"/>）。
+    /// 由 <see cref="CommonTableInfoProvider"/> 在构建 <see cref="TableDefinition"/> 时还原为 <see cref="IndexDefinition"/>。
+    /// </summary>
+    public sealed class IndexInfo
+    {
+        /// <summary>
+        /// 索引名称；为 null 或空时使用默认命名规则。
+        /// </summary>
+        public string? Name { get; set; }
+
+        /// <summary>
+        /// 参与索引的实体属性名（或数据库列名），按索引列顺序排列。
+        /// </summary>
+        public string[] PropertyNames { get; set; } = Array.Empty<string>();
+
+        /// <summary>
+        /// 是否为唯一索引。
+        /// </summary>
+        public bool IsUnique { get; set; }
+    }
+
+    /// <summary>
     /// 源生成器在编译期收集的表信息，用于动态注册到 <see cref="CommonTableInfoProvider"/>。
     /// </summary>
     public sealed class TableInfo
@@ -247,5 +269,11 @@ namespace LiteOrm.Common
         /// 为 null 或空表示该类型没有预声明的关联表。
         /// </summary>
         public IReadOnlyList<JoinedTableInfo>? JoinedTables { get; set; }
+
+        /// <summary>
+        /// 类级索引定义（对应 <see cref="TableIndexAttribute"/>）。
+        /// 为 null 或空表示该类型没有预声明的联合索引。
+        /// </summary>
+        public IReadOnlyList<IndexInfo>? Indexes { get; set; }
     }
 }
