@@ -77,6 +77,17 @@ namespace LiteOrm.Remote
         public Action<HttpClient>? ConfigureHttpClient { get; set; }
 
         /// <summary>
+        /// API Key 鉴权值。设置后在默认传输层的每个请求中写入 <see cref="ApiKeyHeader"/> 请求头；
+        /// 与用户名/密码登录（<see cref="StaticCredentialsResolver"/>）可二选一。
+        /// </summary>
+        public string? ApiKey { get; set; }
+
+        /// <summary>
+        /// API Key 请求头名称，默认为 <c>X-Api-Key</c>。
+        /// </summary>
+        public string ApiKeyHeader { get; set; } = RemoteAuthDefaults.ApiKeyHeader;
+
+        /// <summary>
         /// 凭据解析器实例。设置后将在每次 <c>InvokeAsync</c> 时通过该解析器获取身份认证票据并写入 HTTP 请求头。
         /// <para>
         /// 若同时设置了 <see cref="CredentialsResolverFactory"/>，则工厂优先。
@@ -222,6 +233,8 @@ namespace LiteOrm.Remote
 #endif
                     var httpClient = new HttpClient(handler) { BaseAddress = opts.RemoteServiceUri };
                     opts.ConfigureHttpClient?.Invoke(httpClient);
+                    if (!string.IsNullOrWhiteSpace(opts.ApiKey))
+                        RemoteAuthProtocol.SetApiKey(httpClient.DefaultRequestHeaders, opts.ApiKey!, opts.ApiKeyHeader);
 
                     // 解析 ICredentialsResolver：若 DI 中已注册则使用，否则匿名连接
                     var resolver = sp.GetService<ICredentialsResolver>();

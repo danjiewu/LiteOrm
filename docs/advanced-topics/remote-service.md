@@ -209,7 +209,7 @@ int deleted = await userService.DeleteAsync(u => u.UserName == "alice");
 | ---------------------------- | -------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------- |
 | `InvokePath`                 | `string`                                     | `"api/remote/invoke"`                | 远程调用 HTTP 端点路径                                                                                           |
 | `SignInPath`                 | `string`                                     | `"api/remote/signin"`                | 登录（签发身份票据）的 HTTP 端点路径                                                                                    |
-| `EnableAuthentication`       | `bool`                                       | `false`                              | 是否启用 Cookie 身份认证。需在 `AddRemoteServer` 的 `configure` 回调中开启，框架在注册阶段据此注册 Cookie 认证方案 |
+| `Authentication`             | `RemoteAuthenticationOptions`               | 空（匿名）                            | 可选统一鉴权配置：`ValidateApiKey` / `ValidateCredentials` 委托、`ApiKeyHeader`、`TicketLifetime`、`AllowAnonymous`；配合 `app.UseRemoteAuthentication()` 使用 |
 | `JsonSerializerOptions`      | `JsonSerializerOptions`                      | `UnsafeRelaxedJsonEscaping` + 大小写不敏感 | JSON 序列化选项                                                                                               |
 | `ServiceTypeResolver`        | `ITypeNameResolver`                          | `DefaultTypeResolver.Instance`| 服务类型解析器实例                                                                                                |
 | `TypeNameResolverFactory`    | `Func<IServiceProvider, ITypeNameResolver>?` | `null`                               | 类型名称解析器工厂，优先级高于 `ServiceTypeResolver`，便于在解析器中注入其他 DI 服务                                                  |
@@ -219,7 +219,7 @@ int deleted = await userService.DeleteAsync(u => u.UserName == "alice");
 
 #### 通过 `AddRemoteServer(configure)` 读取配置
 
-服务端选项统一通过 `AddRemoteServer()` 的 `configure` 回调配置（`EnableAuthentication` 等开关在此设置即生效）。可结合 `IConfiguration` 读取配置节点，未提供的属性保持默认值：
+服务端选项统一通过 `AddRemoteServer()` 的 `configure` 回调配置。可结合 `IConfiguration` 读取配置节点，未提供的属性保持默认值：
 
 ```csharp
 var serverSection = builder.Configuration.GetSection("LiteOrm:RemoteServer");
@@ -228,7 +228,6 @@ builder.Services.AddRemoteServer(options =>
 {
     options.InvokePath = serverSection["InvokePath"] ?? options.InvokePath;
     options.SignInPath = serverSection["SignInPath"] ?? options.SignInPath;
-    options.EnableAuthentication = serverSection.GetValue("EnableAuthentication", options.EnableAuthentication);
     options.LogJsonPayloads = serverSection.GetValue("LogJsonPayloads", options.LogJsonPayloads);
     options.AutoRegisterEntityServices = serverSection.GetValue("AutoRegisterEntityServices", options.AutoRegisterEntityServices);
 
@@ -237,7 +236,7 @@ builder.Services.AddRemoteServer(options =>
 });
 ```
 
-> **提示**：`EnableAuthentication` 会在 `AddRemoteServer` 注册阶段（若开启）注册 Cookie 认证方案，因此必须在 `configure` 回调中设置，不存在其它延迟注入方式。
+> **提示**：鉴权校验委托（`ValidateApiKey` / `ValidateCredentials`）只能在 `configure` 回调或代码中设置，无法从 JSON 配置直接绑定；相关属性需手动赋值。
 
 ### 4.2 客户端配置（`LiteOrmRemoteOptions`）
 
@@ -248,6 +247,8 @@ builder.Services.AddRemoteServer(options =>
 | `RemoteSignInPath`           | `string`                                        | 相对于 `RemoteServiceUri` 的登录路径，默认 `api/remote/signin`（仅在使用内置 `StaticCredentialsResolver` 时生效）              |
 | `CredentialsResolver`        | `ICredentialsResolver?`                         | 凭据解析器实例。每次 `InvokeAsync` 时通过该解析器获取身份票据并写入 HTTP 请求头；为 `null` 表示匿名连接                                       |
 | `CredentialsResolverFactory` | `Func<IServiceProvider, ICredentialsResolver>?` | 凭据解析器工厂，接收 `IServiceProvider`，返回 `ICredentialsResolver` 实例。优先级高于 `CredentialsResolver`，便于在解析器中注入其他 DI 服务 |
+| `ApiKey`                     | `string?`                                       | API Key 鉴权值；设置后在默认传输层的每个请求写入 `ApiKeyHeader` 请求头                                                        |
+| `ApiKeyHeader`               | `string`                                        | API Key 请求头名称，默认 `X-Api-Key`                                                                              |
 | `ConfigureHttpClient`        | `Action<HttpClient>?`                           | 配置内部 `HttpClient`（超时、默认请求头等）                                                                             |
 | `Transport`                  | `IRemoteServiceTransport?`                      | 自定义传输层实例。设置后优先于 `RemoteServiceUri`                                                                       |
 | `LogJsonPayloads`            | `bool`                                          | 是否在日志中记录远程调用的请求/响应 JSON 报文（Debug 级别，需开启对应日志提供程序的低级别过滤），默认 `false`                                        |
@@ -281,7 +282,7 @@ var host = builder.Build();
 
 > **提示**：`.Get<T>()` 只绑定字符串/值类型等可由配置转换的属性；`CredentialsResolver`、`CredentialsResolverFactory`、`Transport`、`ConfigureHttpClient` 等接口/委托属性无法从配置构造实例（.NET 8+ 会跳过绑定），必须在绑定后手动赋值。使用 `.Get<T>()` 需要 `Microsoft.Extensions.Configuration.Binder` 包。
 
-自定义传输层同样通过工厂返回 `Transport` 实例注入（见 [5.2](#52-服务端实现-iremoteauthenticationhandler) 的 JWT 示例）。
+自定义传输层同样通过工厂返回 `Transport` 实例注入（见 [AI 助手数据访问（MCP 与 CLI）](../typical-applications/mcp-ai-data-access.md)）。
 
 #### HTTP 客户端调优示例
 
@@ -348,530 +349,121 @@ var user = await factory.DemoUserService.GetByUserNameAsync("alice");
 
 ***
 
-## 五、身份认证
+## 五、统一鉴权（可选）
 
-LiteOrm.Remote 使用 **`ICredentialsResolver`** **+** **`IRemoteAuthenticationHandler`** 双端协作的票据机制标识用户身份，替代传统的 SessionID/Connect 流程。客户端通过 `ICredentialsResolver` 获取身份票据，每次 `InvokeAsync` 时将票据写入 HTTP 请求头；服务端通过 `IRemoteAuthenticationHandler` 在 SignIn 端点签发票据，由 ASP.NET Core 认证中间件在 Invoke 端点恢复 `HttpContext.User`。框架不提供登出（SignOut）端点与接口方法，票据过期与清除由调用方自行处理。
+`LiteOrm.Remote.Server` 提供可选、轻量的统一鉴权机制，`LiteOrm.Remote` 客户端、`liteorm-cli` 与 MCP 客户端共用同一协议：
 
-支持两种授权模式：
+- **API Key**：请求头携带（默认 `X-Api-Key`），服务端通过委托绑定到 `ClaimsPrincipal` 用户身份。
+- **用户名/密码**：客户端 POST `api/remote/signin` 提交 `RemoteCredentials`，服务端校验后签发基于 ASP.NET Core Data Protection 的 Bearer 票据，后续请求携带 `Authorization: Bearer <ticket>`。
+- **可选**：`ValidateApiKey` 与 `ValidateCredentials` 均未配置时不启用鉴权（匿名访问，兼容旧行为）；配置任意一个即启用，默认拒绝未认证请求，设置 `AllowAnonymous = true` 可允许匿名访问并在携带凭据时填充用户。
 
-| 授权模式    | `AuthGrantType`     | 必填字段                        | 适用场景                     |
-| ------- | ------------------- | --------------------------- | ------------------------ |
-| 密码模式    | `Password`（默认）      | `Username` + `Password`     | 认证用户身份，有明确的用户名/密码        |
-| 客户端凭据模式 | `ClientCredentials` | `ClientId` + `ClientSecret` | 认证客户端/应用身份，无具体用户（如服务间调用） |
-
-> 服务间调用如果只需要一个约定的静态 Key，可跳过 SignIn 流程，直接通过服务端请求拦截器校验，见 [5.9 静态 Key 认证](#59-静态-key-认证)。
-
-### 5.1 工作原理
-
-```mermaid
-sequenceDiagram
-    participant Client as 客户端
-    participant Resolver as ICredentialsResolver
-    participant Server as 服务端
-    participant Handler as IRemoteAuthenticationHandler
-
-    Note over Client,Resolver: 1. 登录阶段（一次性）
-    Client->>Server: POST /api/remote/signin {GrantType, Username/ClientId, Password/ClientSecret, Extensions}
-    Server->>Server: 按 GrantType 校验必填字段是否完整
-    alt 字段缺失
-        Server-->>Client: 401 Unauthorized（提示缺失字段）
-    else 字段完整
-        Server->>Handler: SignInAsync(credentials)
-        Handler->>Handler: SignInManager.PasswordSignInAsync → Set-Cookie
-        alt 验证失败
-            Handler-->>Server: null
-            Server-->>Client: 401 Unauthorized
-        else 验证通过
-            Handler-->>Server: 票据字符串（Cookie 串）
-            Server-->>Client: 200 OK { Ticket: "..." }
-        end
-    end
-    Client->>Resolver: 保存票据到本地
-
-    Note over Client,Server: 2. 调用阶段（每次 InvokeAsync）
-    Client->>Resolver: GetTicketAsync()
-    Resolver-->>Client: 票据字符串
-    Client->>Server: POST /api/remote/invoke（Cookie 头携带票据）
-    Server->>Server: 认证中间件恢复 HttpContext.User
-    Server->>Server: 执行远程调用
-    Server-->>Client: RemoteInvocationResponse
-```
-
-### 5.2 服务端实现 `IRemoteAuthenticationHandler`
-
-服务端通过 `IRemoteAuthenticationHandler` 处理登录。框架不自动注册 handler，调用方需手动注册，通常使用内置的 `IdentityRemoteAuthenticationHandler<TUser>`，也可直接实现接口自定义认证流程。
+### 5.1 服务端配置
 
 ```csharp
-public interface IRemoteAuthenticationHandler
-{
-    // 校验凭据并签发票据；返回 null 表示校验失败
-    Task<string?> SignInAsync(RemoteCredentials credentials, CancellationToken cancellationToken = default);
-}
-```
-
-#### 方式一：使用 `IdentityRemoteAuthenticationHandler<TUser>`（基于 ASP.NET Core Identity）
-
-若服务端已配置 ASP.NET Core Identity，可直接使用框架提供的 `IdentityRemoteAuthenticationHandler<TUser>`。该实现从 DI 获取 `SignInManager<TUser>` 服务，在 `SignInAsync` 中调用 `PasswordSignInAsync` 校验用户名/密码，登录成功后从 `Set-Cookie` 响应头提取票据返回。
-
-```csharp
-using LiteOrm.Remote.Server;
-
-// 1. 配置 ASP.NET Core Identity
-builder.Services.AddIdentity<MyUser, MyRole>()
-    .AddEntityFrameworkStores<MyDbContext>();
-
-// 2. 注册 IdentityRemoteAuthenticationHandler<TUser>
-builder.Services.AddSingleton<IRemoteAuthenticationHandler, IdentityRemoteAuthenticationHandler<MyUser>>();
-
-// 3. 注册远程服务端（EnableAuthentication 设为 false，由 Identity 管理 Cookie 认证）
-builder.Services.AddRemoteServer(options =>
-{
-    options.EnableAuthentication = false;
-});
-```
-
-> `IdentityRemoteAuthenticationHandler<TUser>` 默认仅处理 `AuthGrantType.Password` 模式。如需支持 `ClientCredentials` 或自定义票据提取逻辑，继承该类重写 `SignInAsync` 即可。
-
-#### 方式二：直接实现 `IRemoteAuthenticationHandler`（JWT 方案）
-
-不使用 ASP.NET Core Identity 时，可直接实现接口完全自定义认证流程。下面以 **JWT** 方案为例：服务端校验凭据后签发 JWT token 返回客户端，客户端在 `InvokeAsync` 时将 token 写入 `Authorization: Bearer` 头，服务端通过 JWT Bearer 认证中间件恢复 `HttpContext.User`。
-
-**服务端配置与实现：**
-
-```csharp
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using System.Text;
 using LiteOrm.Common;
 using LiteOrm.Remote.Server;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.IdentityModel.Tokens;
+using System.Security.Claims;
 
-// 1. 配置 JWT Bearer 认证（替代默认 Cookie 认证）
-var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes("Your-Secret-Key-At-Least-32-Chars!!"));
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidIssuer = "LiteOrm.Remote",
-            ValidateAudience = true,
-            ValidAudience = "LiteOrm.Clients",
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = signingKey,
-        };
-    });
-
-// 2. 注册基于 JWT 的 IRemoteAuthenticationHandler
-builder.Services.AddSingleton<IRemoteAuthenticationHandler>(new JwtAuthHandler(signingKey));
-
-// 3. 注册远程服务端（关闭默认 Cookie 认证，由 JWT Bearer 接管）
 builder.Services.AddRemoteServer(options =>
 {
-    options.EnableAuthentication = false;
+    options.Assemblies = new[] { typeof(ILiteOrmMcpGateway).Assembly };
+
+    // API Key 校验：返回绑定用户的 ClaimsPrincipal，返回 null 表示无效
+    options.Authentication.ValidateApiKey = (apiKey, ct) =>
+        ValueTask.FromResult(apiKey == "alice-key"
+            ? CreateUserPrincipal("alice", "LiteOrmUser")
+            : null);
+
+    // 用户名/密码校验（API Key 登录换取票据复用 ValidateApiKey）
+    options.Authentication.ValidateCredentials = (credentials, ct) =>
+        ValueTask.FromResult(
+            credentials.GrantType == AuthGrantType.Password &&
+            credentials.Username == "alice" &&
+            credentials.Password == "demo-password"
+                ? CreateUserPrincipal("alice", "LiteOrmUser")
+                : null);
+
+    // 可选配置
+    // options.Authentication.ApiKeyHeader = "X-Api-Key";            // 默认
+    // options.Authentication.TicketLifetime = TimeSpan.FromHours(2); // 默认 2 小时
+    // options.Authentication.AllowAnonymous = true;                 // 允许匿名访问
 });
+
+var app = builder.Build();
+app.UseRemoteAuthentication(); // 校验 API Key / Bearer 票据并写入 HttpContext.User（SignIn 端点除外）
+app.MapRemoteInvokeEndpoint(); // 同时映射 api/remote/signin 与 api/remote/invoke
+app.Run();
+
+static ClaimsPrincipal CreateUserPrincipal(string userName, string role)
+    => new(new ClaimsIdentity(new[]
+    {
+        new Claim(ClaimTypes.Name, userName),
+        new Claim(ClaimTypes.Role, role),
+    }, "LiteOrm"));
 ```
 
-```csharp
-/// <summary>
-/// 基于 JWT 的 IRemoteAuthenticationHandler 实现：校验凭据后签发 JWT token 返回。
-/// </summary>
-public class JwtAuthHandler : IRemoteAuthenticationHandler
-{
-    private const string Issuer = "LiteOrm.Remote";
-    private const string Audience = "LiteOrm.Clients";
-    private const int ExpiresMinutes = 60;
+- `app.UseRemoteAuthentication()` 必须在受保护端点映射之前调用；未配置鉴权委托时直接跳过。
+- `ValidateApiKey` / `ValidateCredentials` 返回的 `ClaimsPrincipal` 写入 `HttpContext.User`；角色授权可在业务层用 `[ServicePermission(AllowRoles = "...")]` 或宿主中间件完成。
+- 用户名/密码登录返回的票据由 Data Protection 保护（自包含 Claims 与过期时间），适用于单实例或共享 Data Protection 密钥环的多实例部署；如需外部 JWT/OIDC，可在宿主中自行验证并写入 `HttpContext.User`（不配置内置鉴权委托即可）。
+- 框架不提供 SignOut 端点；清除客户端缓存票据或缩短 `TicketLifetime` 控制有效期。
 
-    private readonly SigningCredentials _signingCredentials;
-    private readonly JwtSecurityTokenHandler _tokenHandler = new();
+### 5.2 客户端鉴权
 
-    public JwtAuthHandler(SecurityKey signingKey)
-    {
-        _signingCredentials = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
-    }
-
-    public Task<string?> SignInAsync(RemoteCredentials credentials, CancellationToken cancellationToken = default)
-    {
-        // 自定义凭据校验逻辑（示例：固定用户名/密码，实际应查数据库）
-        if (credentials.GrantType != AuthGrantType.Password
-            || credentials.Username != "admin"
-            || credentials.Password != "pass")
-        {
-            return Task.FromResult<string?>(null);
-        }
-
-        var claims = new[]
-        {
-            new Claim(ClaimTypes.Name, credentials.Username!),
-            new Claim(ClaimTypes.Role, "Admin"),
-        };
-        var token = new JwtSecurityToken(
-            issuer: Issuer,
-            audience: Audience,
-            claims: claims,
-            expires: DateTime.UtcNow.AddMinutes(ExpiresMinutes),
-            signingCredentials: _signingCredentials);
-        return Task.FromResult<string?>(_tokenHandler.WriteToken(token));
-    }
-}
-```
-
-**客户端配置（JWT 写入** **`Authorization`** **头）：**
+**`LiteOrm.Remote`（用户名/密码）**
 
 ```csharp
-var builder = Host.CreateApplicationBuilder(args);
-builder.Services.AddLiteOrmRemote(sp =>
+builder.Services.AddLiteOrmRemote(options =>
 {
-    var opts = new LiteOrmRemoteOptions
-    {
-        RemoteServiceUri = new Uri("http://localhost:5000"),
-    };
-
-    // 使用 CredentialsResolverFactory 注册 StaticCredentialsResolver
-    opts.CredentialsResolverFactory = sp2 =>
-    {
-        var httpClient = new HttpClient { BaseAddress = opts.RemoteServiceUri };
-        opts.ConfigureHttpClient?.Invoke(httpClient);
-        return new StaticCredentialsResolver(httpClient, opts.RemoteSignInPath);
-    };
-
-    // 通过 Transport 注入传输层，从 DI 解析 ICredentialsResolver（由上面的工厂提供）
-    var resolver = sp.GetRequiredService<ICredentialsResolver>();
-    var httpClient = new HttpClient { BaseAddress = opts.RemoteServiceUri };
-    opts.ConfigureHttpClient?.Invoke(httpClient);
-    opts.Transport = new HttpRemoteServiceTransport(httpClient, resolver)
-    {
-        TicketHeaderName = "Authorization",  // 默认 Cookie，JWT 改为 Authorization
-        TicketFormat = "Bearer {0}",         // 拼接为 "Bearer <token>"
-    };
-    return opts;
+    options.RemoteServiceUri = new Uri("http://localhost:5000");
 });
-var host = builder.Build();
 
-// 启动时登录一次，获取 JWT token
-using var scope = host.Services.CreateScope();
-var resolver = scope.ServiceProvider.GetRequiredService<ICredentialsResolver>();
+using var host = builder.Build();
+var resolver = host.Services.GetRequiredService<ICredentialsResolver>();
 await ((StaticCredentialsResolver)resolver).LoginAsync(new RemoteCredentials
 {
     GrantType = AuthGrantType.Password,
-    Username = "admin",
-    Password = "pass",
+    Username = "alice",
+    Password = "demo-password",
 });
 ```
 
-> 框架不提供登出端点。JWT 方案下，调用方仅需在客户端清除缓存的 token 即可；服务端可通过缩短 `ExpiresMinutes` 或维护 token 黑名单控制有效期。
+`StaticCredentialsResolver` 使用共用登录协议 `RemoteAuthProtocol.SignInAsync`；`HttpRemoteServiceTransport` 默认把票据写入 `Authorization: Bearer {0}`。多用户场景实现自定义 `ICredentialsResolver` 并通过 `CredentialsResolverFactory` 注册。
 
-### 5.3 注册服务端
-
-```csharp
-// 注册 IRemoteAuthenticationHandler（在 AddRemoteServer 之前或之后均可）
-// 使用内置 IdentityRemoteAuthenticationHandler<TUser>：
-builder.Services.AddSingleton<IRemoteAuthenticationHandler, IdentityRemoteAuthenticationHandler<MyUser>>();
-// 或使用 JWT 自定义实现：
-// builder.Services.AddSingleton<IRemoteAuthenticationHandler>(new JwtAuthHandler(signingKey));
-builder.Services.AddRemoteServer();
-```
-
-> **框架不自动注册** **`IRemoteAuthenticationHandler`**，调用方必须手动注册。未注册时 SignIn 端点返回 500 错误提示注册 handler。推荐使用内置的 `IdentityRemoteAuthenticationHandler<TUser>`，或直接实现接口自定义认证流程。
-
-### 5.4 客户端实现 `ICredentialsResolver`
-
-客户端通过 `ICredentialsResolver` 为每次 `InvokeAsync` 提供身份票据：
+**`LiteOrm.Remote`（API Key）**
 
 ```csharp
-public interface ICredentialsResolver
+// 方式一：每次请求头直接携带 API Key
+builder.Services.AddLiteOrmRemote(options =>
 {
-    // 返回身份票据字符串；返回 null 表示匿名调用（不带票据）
-    Task<string?> GetTicketAsync(CancellationToken cancellationToken = default);
-}
-```
-
-框架内置 `StaticCredentialsResolver`，适用于单用户场景（后台服务、桌面客户端）：通过 `LoginAsync` 向服务端 SignIn 端点提交凭据，登录成功后服务端返回的票据被保存到本地，后续 `GetTicketAsync` 直接返回该票据。
-
-#### 通过 `LiteOrmRemoteOptions` 注册
-
-使用 `CredentialsResolverFactory` 工厂注册 `StaticCredentialsResolver`，由 DI 容器统一管理生命周期，便于在传输层中通过 `ICredentialsResolver` 接口解析注入：
-
-```csharp
-var builder = Host.CreateApplicationBuilder(args);
-builder.Services.AddLiteOrmRemote(opts =>
-{
-    opts.RemoteServiceUri = new Uri("http://localhost:5000");
-
-    // 使用 CredentialsResolverFactory 注册 StaticCredentialsResolver
-    opts.CredentialsResolverFactory = sp =>
-    {
-        var httpClient = new HttpClient { BaseAddress = opts.RemoteServiceUri };
-        opts.ConfigureHttpClient?.Invoke(httpClient);
-        return new StaticCredentialsResolver(httpClient, opts.RemoteSignInPath);
-    };
-});
-var host = builder.Build();
-
-// 启动时登录一次（从 DI 容器解析出 resolver 实例）
-using (var scope = host.Services.CreateScope())
-{
-    var resolver = scope.ServiceProvider.GetRequiredService<ICredentialsResolver>();
-    await ((StaticCredentialsResolver)resolver).LoginAsync(new RemoteCredentials
-    {
-        GrantType = AuthGrantType.Password,
-        Username = "admin",
-        Password = "pass",
-    });
-}
-// 后续业务调用中，HttpRemoteServiceTransport 在每次 InvokeAsync 时自动通过 ICredentialsResolver 取出票据写入请求头
-```
-
-> - `CredentialsResolver` 与 `CredentialsResolverFactory` 同时设置时，工厂优先
->
-> - 不设置（`null`）表示匿名连接，`HttpRemoteServiceTransport` 不写入票据请求头
->
-> - `StaticCredentialsResolver` 内部使用 `SemaphoreSlim` 串行化登录，是线程安全的；`GetTicketAsync` 读取缓存的票据引用，可并发调用
-
-### 5.5 多用户场景：自定义 `ICredentialsResolver`
-
-`StaticCredentialsResolver` 整个进程共享一份票据，无法区分多用户。当 Web 后端需要以「当前请求所属终端用户」的身份调用远程数据服务时（BFF / 网关转发场景），实现自定义的 `ICredentialsResolver`，从 `IHttpContextAccessor` 解析当前用户票据：
-
-```mermaid
-graph LR
-    Browser["浏览器（保存登录票据）"] -->|HTTP 请求带 Cookie| Web["Web 后端（BFF）"]
-    Web -->|HttpContext 解析当前用户| Resolver["自定义 ICredentialsResolver"]
-    Web -->|业务调用| Transport["HttpRemoteServiceTransport（Singleton）"]
-    Resolver -->|GetTicketAsync 返回当前用户票据| Transport
-    Transport -->|InvokeAsync 写入 Cookie 头| Remote["远程数据服务"]
-```
-
-#### 配置
-
-```csharp
-builder.Services.AddHttpContextAccessor(); // 必须注册
-
-builder.Host.ConfigureServices((_, services) => services.AddLiteOrmRemote(sp =>
-{
-    var opts = new LiteOrmRemoteOptions
-    {
-        RemoteServiceUri = new Uri("http://localhost:5000"),
-    };
-
-    opts.CredentialsResolverFactory = sp2 =>
-    {
-        var httpCtxAccessor = sp2.GetRequiredService<IHttpContextAccessor>();
-        return new HttpContextTicketResolver(httpCtxAccessor);
-    };
-
-    // 通过 Transport 注入传输层，注入 ICredentialsResolver 并设置票据头
-    var resolver = sp.GetRequiredService<ICredentialsResolver>();
-    var httpClient = new HttpClient { BaseAddress = opts.RemoteServiceUri };
-    opts.ConfigureHttpClient?.Invoke(httpClient);
-    opts.Transport = new HttpRemoteServiceTransport(httpClient, resolver)
-    {
-        TicketHeaderName = "Cookie",   // 转发浏览器 Cookie 到远程服务
-        TicketFormat = "{0}",
-    };
-    return opts;
-}));
-
-// 自定义 ICredentialsResolver：从 HttpContext 读取当前用户的票据
-public class HttpContextTicketResolver : ICredentialsResolver
-{
-    private readonly IHttpContextAccessor _accessor;
-    public HttpContextTicketResolver(IHttpContextAccessor accessor) => _accessor = accessor;
-
-    public Task<string?> GetTicketAsync(CancellationToken cancellationToken = default)
-    {
-        var request = _accessor.HttpContext?.Request;
-        // 从浏览器 Cookie 中取出名为 RemoteTicket 的远程服务票据
-        if (request is null || !request.Cookies.TryGetValue("RemoteTicket", out var ticket))
-            return Task.FromResult<string?>(null);
-        return Task.FromResult<string?>(ticket);
-    }
-}
-```
-
-#### Web 应用完整示例：BFF 转发浏览器 Cookie 到远程服务
-
-```csharp
-// 1. 登录端点：BFF 转发用户凭据到远程 SignIn，返回的票据写入浏览器 Cookie
-app.MapPost("/api/login", async (HttpContext ctx, LoginDto dto, IHttpClientFactory httpFactory) =>
-{
-    var client = httpFactory.CreateClient("Remote");
-    var json = JsonSerializer.Serialize(new RemoteCredentials
-    {
-        GrantType = AuthGrantType.Password,
-        Username = dto.Username,
-        Password = dto.Password,
-    });
-    var resp = await client.PostAsync("api/remote/signin",
-        new StringContent(json, Encoding.UTF8, "application/json"));
-    if (!resp.IsSuccessStatusCode)
-    {
-        ctx.Response.StatusCode = 401;
-        return;
-    }
-    var body = await resp.Content.ReadAsStringAsync();
-    using var doc = JsonDocument.Parse(body);
-    var ticket = doc.RootElement.GetProperty("Ticket").GetString();
-
-    // 将远程服务签发的票据写入浏览器 Cookie
-    ctx.Response.Cookies.Append("RemoteTicket", ticket!, new CookieOptions
-    {
-        HttpOnly = true,
-        MaxAge = TimeSpan.FromHours(2),
-    });
+    options.RemoteServiceUri = new Uri("http://localhost:5000");
+    options.ApiKey = "alice-key"; // 默认请求头 X-Api-Key，可用 ApiKeyHeader 修改
 });
 
-// 2. BFF 业务接口通过 LiteOrm 远程代理调用，票据自动转发
-app.MapGet("/api/me", async (HttpContext httpContext, IDemoUserService userService) =>
+// 方式二：先用 API Key 登录换取 Bearer 票据
+await ((StaticCredentialsResolver)resolver).LoginAsync(new RemoteCredentials
 {
-    // HttpContextTicketResolver 从 HttpContext.Request.Cookies["RemoteTicket"]
-    // 取出票据写入 Invoke 请求头，远程服务通过 Cookie 中间件恢复用户上下文
-    var user = await userService.GetByUserNameAsync("alice");
-    return Results.Ok(user);
+    GrantType = AuthGrantType.ApiKey,
+    ApiKey = "alice-key",
 });
 ```
 
-> **生产环境注意事项**：
->
-> - Cookie 中直接存票据不安全，建议加密存储或使用短时令牌
->
-> - 远程服务使用 JWT 等无状态认证时，自定义 `ICredentialsResolver` 返回 JWT，并设置 `HttpRemoteServiceTransport.TicketHeaderName = "Authorization"`、`TicketFormat = "Bearer {0}"`
->
-> - 票据过期导致远程服务返回 401 时，调用方需重新登录刷新票据
+**`liteorm-cli` / MCP**
 
-### 5.6 服务端获取当前用户
-
-`Invoke` 端点通过 ASP.NET Core 认证中间件自动恢复 `HttpContext.User`。若需在业务代码中访问当前用户，通过 `IHttpContextAccessor` 获取：
-
-```csharp
-public class MyService
-{
-    private readonly IHttpContextAccessor _httpContextAccessor;
-    public MyService(IHttpContextAccessor httpContextAccessor)
-    {
-        _httpContextAccessor = httpContextAccessor;
-    }
-
-    public Task DoSomethingAsync()
-    {
-        var user = _httpContextAccessor.HttpContext?.User;
-        var userName = user?.Identity?.Name ?? "anonymous";
-        // ...
-    }
-}
+```bash
+liteorm-cli entity list --remote http://localhost:5000 --api-key "alice-key"
+liteorm-cli entity list --remote http://localhost:5000 --username alice --password demo-password
+liteorm-cli mcp serve --remote http://localhost:5000 --api-key "alice-key"
+# 或任意鉴权头（如已有 Bearer Token）
+liteorm-cli entity list --remote http://localhost:5000 --header "Authorization: Bearer <token>"
 ```
 
-### 5.7 禁用内置认证
+详见 [AI 助手数据访问（MCP 与 CLI）](../typical-applications/mcp-ai-data-access.md)。
 
-若需使用 JWT 或其他自定义认证方案，设置 `EnableAuthentication = false`：
+### 5.3 原始协议
 
-```csharp
-builder.Services.AddRemoteServer(options =>
-{
-    options.EnableAuthentication = false;
-});
-// 自行配置认证中间件
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(...);
-```
-
-### 5.8 请求拦截器（`IRemoteInvocationInterceptor`）
-
-除 ASP.NET Core 中间件外，服务端还支持在**远程调用分发前**插入拦截逻辑。将 `IRemoteInvocationInterceptor` 注册到 DI 即可，框架在每个 Invoke 请求中按注册顺序执行所有拦截器：
-
-```csharp
-public interface IRemoteInvocationInterceptor
-{
-    // 调用 next 继续后续拦截器与最终分发；不调用即短路本次请求
-    Task InvokeAsync(RemoteInvocationContext context, Func<Task> next);
-}
-```
-
-`RemoteInvocationContext` 提供：
-
-| 成员 | 说明 |
-| ---- | ---- |
-| `HttpContext` | 当前 HTTP 请求上下文，可读取请求头、查询串等 |
-| `Request` | 已解析的 `RemoteInvocationRequest`（服务名、方法、参数） |
-| `Response` | 远程调用响应，可在 `next` 之后读取或替换 |
-| `StatusCode` | 返回给客户端的 HTTP 状态码，默认 200 |
-| `Reject(statusCode, message, errorType?)` | 设置失败响应与状态码，配合直接 `return` 短路请求 |
-
-```csharp
-/// <summary>审计日志拦截器：记录每次远程调用的服务与方法。</summary>
-public sealed class AuditInterceptor : IRemoteInvocationInterceptor
-{
-    private readonly ILogger<AuditInterceptor> _logger;
-
-    public AuditInterceptor(ILogger<AuditInterceptor> logger) => _logger = logger;
-
-    public async Task InvokeAsync(RemoteInvocationContext context, Func<Task> next)
-    {
-        _logger.LogInformation("Remote call: {Service}.{Method}",
-            context.Request.ServiceName, context.Request.Method?.Name);
-        await next();
-    }
-}
-
-// 注册（Singleton / Scoped / Transient 均可）
-builder.Services.AddSingleton<IRemoteInvocationInterceptor, AuditInterceptor>();
-```
-
-> 拦截器在请求解析成功后执行，因此可直接读取 `ServiceName`、`Method` 与 `Arguments`；JSON 解析失败的请求不会进入拦截器。多个拦截器按 DI 注册顺序执行。
-
-### 5.9 静态 Key 认证
-
-服务间调用通常只需要一个共享的静态 Key，无需用户登录与票据签发。此时可跳过 `IRemoteAuthenticationHandler`，在请求拦截器中校验约定请求头（如 `X-Api-Key`）。
-
-**服务端：实现并注册拦截器**
-
-```csharp
-using LiteOrm.Remote.Server;
-using Microsoft.AspNetCore.Http;
-
-/// <summary>静态 Key 认证拦截器：校验请求头 X-Api-Key。</summary>
-public sealed class ApiKeyInterceptor : IRemoteInvocationInterceptor
-{
-    private readonly string _apiKey;
-
-    public ApiKeyInterceptor(IConfiguration configuration)
-    {
-        _apiKey = configuration["LiteOrm:RemoteServer:ApiKey"]
-            ?? throw new InvalidOperationException("Missing LiteOrm:RemoteServer:ApiKey configuration.");
-    }
-
-    public async Task InvokeAsync(RemoteInvocationContext context, Func<Task> next)
-    {
-        if (!context.HttpContext.Request.Headers.TryGetValue("X-Api-Key", out var key)
-            || !string.Equals(key, _apiKey, StringComparison.Ordinal))
-        {
-            context.Reject(StatusCodes.Status401Unauthorized, "Invalid or missing API key.");
-            return;
-        }
-
-        await next();
-    }
-}
-
-builder.Services.AddSingleton<IRemoteInvocationInterceptor, ApiKeyInterceptor>();
-builder.Services.AddRemoteServer();
-```
-
-**客户端：附加静态 Key 请求头**
-
-```csharp
-builder.Services.AddLiteOrmRemote(opts =>
-{
-    opts.RemoteServiceUri = new Uri("http://localhost:5000");
-    opts.ConfigureHttpClient = client =>
-        client.DefaultRequestHeaders.Add("X-Api-Key", "your-static-key"); // 与服务端一致
-});
-```
-
-无需注册 `ICredentialsResolver` 与 `IRemoteAuthenticationHandler`，客户端每次调用都会携带该请求头。生产环境建议配合 HTTPS 使用，避免静态 Key 在传输中泄露；需要更细粒度权限时，可在同一拦截器中结合 `context.Request.ServiceName` / `Method` 做服务级或方法级校验。
-
-***
+- 登录：`POST api/remote/signin`，请求体为 `RemoteCredentials`（`grantType` 数字：0=Password 对应 `username`/`password`，1=ApiKey 对应 `apiKey`），成功返回 `{"Success":true,"Ticket":"..."}`，失败返回 401。
+- 调用：请求头 `Authorization: Bearer <Ticket>` 或直接携带 `X-Api-Key: <key>`；API Key 登录模式复用 `ValidateApiKey` 校验。
+- 业务侧获取当前用户：注册 `IUserContext` 实现读取 `IHttpContextAccessor.HttpContext?.User`（`RegisterLiteOrm(options => options.RegisterUserContext<HttpUserContext>())`）。
 
 ## 六、类型解析与服务名
 
@@ -1094,7 +686,7 @@ opts.Transport = new NamedPipeTransport("liteorm-remote");
 
 `JsonRemoteServiceTransport` 的内置子类，基于 `HttpClient`。通过 `RemoteServiceUri` + `ConfigureHttpClient` 即可配置（详见 [4.2 节](#42-客户端配置liteormremoteoptions)）。
 
-构造函数接收 `ICredentialsResolver?`，在 `GetResponseJsonAsync` 中通过 `GetTicketAsync` 获取票据，按 `TicketHeaderName`（默认 `Cookie`）和 `TicketFormat`（默认 `{0}`）写入 HTTP 请求头：
+构造函数接收 `ICredentialsResolver?`，在 `GetResponseJsonAsync` 中通过 `GetTicketAsync` 获取票据，按 `TicketHeaderName`（默认 `Authorization`）和 `TicketFormat`（默认 `Bearer {0}`）写入 HTTP 请求头：
 
 ```csharp
 public sealed class HttpRemoteServiceTransport : JsonRemoteServiceTransport

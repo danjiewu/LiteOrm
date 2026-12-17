@@ -6,9 +6,9 @@ namespace LiteOrm.Remote
     /// <summary>
     /// 远程调用凭据解析器接口。负责为远程服务调用提供身份认证票据。
     /// <para>
-    /// 实现方根据当前调用上下文返回已认证的票据字符串（如 Cookie 串、JWT token 等），
-    /// 传输层在 <c>InvokeAsync</c> 时将票据写入 HTTP 请求头（默认为 <c>Cookie</c> 头），
-    /// 服务端通过认证中间件或自定义逻辑恢复用户上下文。
+    /// 实现方根据当前调用上下文返回已认证的票据字符串（如服务端签发的 Bearer 票据），
+    /// 传输层在 <c>InvokeAsync</c> 时将票据写入 HTTP 请求头（默认为 <c>Authorization: Bearer {0}</c>），
+    /// 服务端通过 <c>UseRemoteAuthentication()</c> 恢复用户上下文。
     /// </para>
     /// <para>
     /// 返回 <c>null</c> 表示匿名连接（不带票据发起请求）。

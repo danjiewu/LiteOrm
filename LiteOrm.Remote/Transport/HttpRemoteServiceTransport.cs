@@ -7,8 +7,8 @@ namespace LiteOrm.Remote
     /// 基于 <see cref="HttpClient"/> + System.Text.Json 的远程服务调用传输实现。
     /// <para>
     /// 通过 <see cref="ICredentialsResolver"/> 获取身份认证票据，
-    /// 在每次 <see cref="InvokeAsync"/> 时将票据写入 HTTP 请求头（默认为 <c>Cookie</c> 头），
-    /// 服务端通过认证中间件或自定义逻辑恢复用户上下文。
+    /// 在每次 <see cref="InvokeAsync"/> 时将票据写入 HTTP 请求头（默认为 <c>Authorization: Bearer {0}</c>），
+    /// 服务端通过 <c>UseRemoteAuthentication()</c> 恢复用户上下文。
     /// </para>
     /// <para>
     /// 该实现不使用 <see cref="HttpClientHandler"/>/<see cref="SocketsHttpHandler"/> 的
@@ -23,22 +23,14 @@ namespace LiteOrm.Remote
         private readonly ICredentialsResolver? _credentialsResolver;
 
         /// <summary>
-        /// 票据写入的 HTTP 请求头名称。默认为 <c>Cookie</c>。
-        /// <para>
-        /// 服务端默认使用 ASP.NET Core Cookie 认证，从 <c>Cookie</c> 头读取身份票据。
-        /// 若使用 JWT 等方案，可改为 <c>Authorization</c> 并在 <see cref="TicketFormat"/>
-        /// 中指定前缀（如 <c>Bearer </c>）。
-        /// </para>
+        /// 票据写入的 HTTP 请求头名称。默认为 <c>Authorization</c>。
         /// </summary>
-        public string TicketHeaderName { get; set; } = "Cookie";
+        public string TicketHeaderName { get; set; } = RemoteAuthDefaults.AuthorizationHeader;
 
         /// <summary>
-        /// 票据写入请求头时的格式化模板。默认为 <c>{0}</c>（直接写入票据原值）。
-        /// <para>
-        /// 例如 JWT Bearer 模式可设置为 <c>Bearer {0}</c>，票据会被拼接到 <c>Bearer </c> 之后写入 <c>Authorization</c> 头。
-        /// </para>
+        /// 票据写入请求头时的格式化模板。默认为 <c>Bearer {0}</c>。
         /// </summary>
-        public string TicketFormat { get; set; } = "{0}";
+        public string TicketFormat { get; set; } = RemoteAuthDefaults.BearerFormat;
 
         /// <summary>
         /// 初始化 <see cref="HttpRemoteServiceTransport"/> 类的新实例。

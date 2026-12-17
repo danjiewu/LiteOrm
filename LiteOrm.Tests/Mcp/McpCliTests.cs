@@ -178,7 +178,6 @@ namespace LiteOrm.Tests.Mcp
         private static string FindCliAssemblyPath()
         {
             var baseDir = new DirectoryInfo(AppContext.BaseDirectory);
-            var tfm = baseDir.Name;
             var config = baseDir.Parent?.Name ?? "Debug";
 
             var dir = baseDir;
@@ -187,7 +186,7 @@ namespace LiteOrm.Tests.Mcp
                 var projectDir = Path.Combine(dir.FullName, "LiteOrm.Cli");
                 if (File.Exists(Path.Combine(projectDir, "LiteOrm.Cli.csproj")))
                 {
-                    var candidate = Path.Combine(projectDir, "bin", config, tfm, "liteorm-cli.dll");
+                    var candidate = Path.Combine(projectDir, "bin", config, "net10.0", "liteorm-cli.dll");
                     if (File.Exists(candidate)) return candidate;
                 }
                 dir = dir.Parent;

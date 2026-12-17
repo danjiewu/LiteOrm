@@ -207,7 +207,7 @@ int deleted = await userService.DeleteAsync(u => u.UserName == "alice");
 |----------|------|---------|-------------|
 | `InvokePath` | `string` | `"api/remote/invoke"` | Remote invocation HTTP endpoint path |
 | `SignInPath` | `string` | `"api/remote/signin"` | HTTP endpoint path for signing in (issuing identity tickets) |
-| `EnableAuthentication` | `bool` | `false` | Enables Cookie authentication. Must be turned on in the `AddRemoteServer` `configure` callback; the framework registers the Cookie authentication scheme at registration time based on it |
+| `Authentication` | `RemoteAuthenticationOptions` | empty (anonymous) | Optional unified authentication: `ValidateApiKey` / `ValidateCredentials` delegates, `ApiKeyHeader`, `TicketLifetime`, `AllowAnonymous`; used with `app.UseRemoteAuthentication()` |
 | `JsonSerializerOptions` | `JsonSerializerOptions` | `UnsafeRelaxedJsonEscaping` + case-insensitive | JSON serialization options |
 | `ServiceTypeResolver` | `ITypeNameResolver` | `DefaultTypeResolver.Instance` | Service type resolver instance |
 | `TypeNameResolverFactory` | `Func<IServiceProvider, ITypeNameResolver>?` | `null` | Type name resolver factory, takes precedence over `ServiceTypeResolver`; allows injecting DI services into the resolver |
@@ -217,7 +217,7 @@ int deleted = await userService.DeleteAsync(u => u.UserName == "alice");
 
 #### Read configuration via the `AddRemoteServer(configure)` callback
 
-Server options are configured through the `configure` callback of `AddRemoteServer()` (switches such as `EnableAuthentication` take effect here). Combine it with `IConfiguration` to read a configuration section; properties not present keep their defaults:
+Server options are configured through the `configure` callback of `AddRemoteServer()`. Combine it with `IConfiguration` to read a configuration section; properties not present keep their defaults:
 
 ```csharp
 var serverSection = builder.Configuration.GetSection("LiteOrm:RemoteServer");
@@ -226,7 +226,6 @@ builder.Services.AddRemoteServer(options =>
 {
     options.InvokePath = serverSection["InvokePath"] ?? options.InvokePath;
     options.SignInPath = serverSection["SignInPath"] ?? options.SignInPath;
-    options.EnableAuthentication = serverSection.GetValue("EnableAuthentication", options.EnableAuthentication);
     options.LogJsonPayloads = serverSection.GetValue("LogJsonPayloads", options.LogJsonPayloads);
     options.AutoRegisterEntityServices = serverSection.GetValue("AutoRegisterEntityServices", options.AutoRegisterEntityServices);
 
@@ -235,7 +234,7 @@ builder.Services.AddRemoteServer(options =>
 });
 ```
 
-> **Note**: `EnableAuthentication` registers the Cookie authentication scheme at `AddRemoteServer` registration time (when enabled), so it must be set in the `configure` callback — there is no other deferred injection path.
+> **Note**: Authentication delegates (`ValidateApiKey` / `ValidateCredentials`) cannot be bound from JSON configuration; assign them in the `configure` callback or in code.
 
 ### 4.2 Client Configuration (`LiteOrmRemoteOptions`)
 
@@ -246,6 +245,8 @@ builder.Services.AddRemoteServer(options =>
 | `RemoteSignInPath` | `string` | Sign-in path relative to `RemoteServiceUri`, default `api/remote/signin` (only used with built-in `StaticCredentialsResolver`) |
 | `CredentialsResolver` | `ICredentialsResolver?` | Credentials resolver instance. On each `InvokeAsync`, the resolver provides an identity ticket written to the HTTP request header; `null` means anonymous connection |
 | `CredentialsResolverFactory` | `Func<IServiceProvider, ICredentialsResolver>?` | Credentials resolver factory. Receives `IServiceProvider`, returns `ICredentialsResolver` instance. Takes precedence over `CredentialsResolver`, allowing DI service injection in the resolver |
+| `ApiKey` | `string?` | API Key value; when set, sent in `ApiKeyHeader` on every request of the default transport |
+| `ApiKeyHeader` | `string` | API Key header name, default `X-Api-Key` |
 | `ConfigureHttpClient` | `Action<HttpClient>?` | Configure the internal `HttpClient` (timeout, default headers, etc.) |
 | `Transport` | `IRemoteServiceTransport?` | Custom transport layer instance. Takes precedence over `RemoteServiceUri` |
 | `LogJsonPayloads` | `bool` | Whether to log request/response JSON payloads of remote calls (Debug level; requires enabling low-level filtering on the corresponding logging provider), default `false` |
@@ -341,527 +342,121 @@ var user = await factory.DemoUserService.GetByUserNameAsync("alice");
 
 ---
 
-## 5. Authentication
+## 5. Unified Authentication (Optional)
 
-LiteOrm.Remote uses a **`ICredentialsResolver` + `IRemoteAuthenticationHandler`** ticket-based mechanism for user identity, replacing the traditional SessionID/Connect flow. The client obtains an identity ticket via `ICredentialsResolver` and writes it to the HTTP request header on each `InvokeAsync`; the server issues the ticket through `IRemoteAuthenticationHandler` at the SignIn endpoint, and the ASP.NET Core authentication middleware restores `HttpContext.User` at the Invoke endpoint. The framework does not provide a sign-out (SignOut) endpoint or interface method — ticket expiry and cleanup are handled by the caller.
+`LiteOrm.Remote.Server` provides an optional lightweight authentication mechanism shared by `LiteOrm.Remote`, `liteorm-cli`, and MCP clients:
 
-Two grant types are supported:
+- **API Key**: sent in a request header (`X-Api-Key` by default); the server maps it to a `ClaimsPrincipal` user identity through a delegate.
+- **Username/password**: the client POSTs `RemoteCredentials` to `api/remote/signin`; the server validates them and issues a Data Protection protected Bearer ticket, sent as `Authorization: Bearer <ticket>` on subsequent requests.
+- **Optional**: when neither `ValidateApiKey` nor `ValidateCredentials` is configured, authentication is disabled (anonymous access, backward compatible). Configuring either enables it and rejects unauthenticated requests by default; set `AllowAnonymous = true` to allow anonymous requests while still populating the user when credentials are present.
 
-| Grant Type | `AuthGrantType` | Required Fields | Use Case |
-|------------|----------------|-----------------|----------|
-| Password | `Password` (default) | `Username` + `Password` | Authenticating user identity with explicit credentials |
-| Client Credentials | `ClientCredentials` | `ClientId` + `ClientSecret` | Authenticating client/application identity without a specific user (e.g., service-to-service calls) |
-
-> If service-to-service calls only need a shared static key, you can skip the SignIn flow and validate it with a server-side request interceptor — see [5.9 Static Key Authentication](#59-static-key-authentication).
-
-### 5.1 How It Works
-
-```mermaid
-sequenceDiagram
-    participant Client as Client
-    participant Resolver as ICredentialsResolver
-    participant Server as Server
-    participant Handler as IRemoteAuthenticationHandler
-
-    Note over Client,Resolver: 1. Login phase (one-time)
-    Client->>Server: POST /api/remote/signin {GrantType, Username/ClientId, Password/ClientSecret, Extensions}
-    Server->>Server: Validate required fields by GrantType
-    alt Missing fields
-        Server-->>Client: 401 Unauthorized (indicates missing field)
-    else Fields complete
-        Server->>Handler: SignInAsync(credentials)
-        Handler->>Handler: SignInManager.PasswordSignInAsync → Set-Cookie
-        alt Validation failed
-            Handler-->>Server: null
-            Server-->>Client: 401 Unauthorized
-        else Validation passed
-            Handler-->>Server: ticket string (Cookie string)
-            Server-->>Client: 200 OK { Ticket: "..." }
-        end
-    end
-    Client->>Resolver: save ticket locally
-
-    Note over Client,Server: 2. Invocation phase (each InvokeAsync)
-    Client->>Resolver: GetTicketAsync()
-    Resolver-->>Client: ticket string
-    Client->>Server: POST /api/remote/invoke (Cookie header carries ticket)
-    Server->>Server: Auth middleware restores HttpContext.User
-    Server->>Server: Execute remote invocation
-    Server-->>Client: RemoteInvocationResponse
-```
-
-### 5.2 Implementing `IRemoteAuthenticationHandler` on the Server
-
-The server handles sign-in through `IRemoteAuthenticationHandler`. The framework does not register a handler automatically — you must register one manually, typically the built-in `IdentityRemoteAuthenticationHandler<TUser>`, or implement the interface directly for a custom auth flow.
+### 5.1 Server Configuration
 
 ```csharp
-public interface IRemoteAuthenticationHandler
-{
-    // Validate credentials and issue a ticket; return null on validation failure
-    Task<string?> SignInAsync(RemoteCredentials credentials, CancellationToken cancellationToken = default);
-}
-```
-
-#### Option 1: Use `IdentityRemoteAuthenticationHandler<TUser>` (based on ASP.NET Core Identity)
-
-If the server has ASP.NET Core Identity configured, you can use the framework-provided `IdentityRemoteAuthenticationHandler<TUser>` directly. It obtains the `SignInManager<TUser>` service from DI, calls `PasswordSignInAsync` in `SignInAsync` to validate username/password, and extracts the ticket from the `Set-Cookie` response header on success.
-
-```csharp
-using LiteOrm.Remote.Server;
-
-// 1. Configure ASP.NET Core Identity
-builder.Services.AddIdentity<MyUser, MyRole>()
-    .AddEntityFrameworkStores<MyDbContext>();
-
-// 2. Register IdentityRemoteAuthenticationHandler<TUser>
-builder.Services.AddSingleton<IRemoteAuthenticationHandler, IdentityRemoteAuthenticationHandler<MyUser>>();
-
-// 3. Register the remote server (set EnableAuthentication to false — Identity manages Cookie auth)
-builder.Services.AddRemoteServer(options =>
-{
-    options.EnableAuthentication = false;
-});
-```
-
-> `IdentityRemoteAuthenticationHandler<TUser>` only handles `AuthGrantType.Password` by default. To support `ClientCredentials` or custom ticket extraction, inherit and override `SignInAsync`.
-
-#### Option 2: Implement `IRemoteAuthenticationHandler` directly (JWT example)
-
-When not using ASP.NET Core Identity, implement the interface directly for full control over the auth flow. The following **JWT** example shows the server validating credentials and issuing a JWT token; the client writes the token to the `Authorization: Bearer` header on each `InvokeAsync`, and the server's JWT Bearer authentication middleware restores `HttpContext.User`.
-
-**Server configuration and implementation:**
-
-```csharp
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using System.Text;
 using LiteOrm.Common;
 using LiteOrm.Remote.Server;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.IdentityModel.Tokens;
+using System.Security.Claims;
 
-// 1. Configure JWT Bearer authentication (replaces the default Cookie auth)
-var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes("Your-Secret-Key-At-Least-32-Chars!!"));
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidIssuer = "LiteOrm.Remote",
-            ValidateAudience = true,
-            ValidAudience = "LiteOrm.Clients",
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = signingKey,
-        };
-    });
-
-// 2. Register the JWT-based IRemoteAuthenticationHandler
-builder.Services.AddSingleton<IRemoteAuthenticationHandler>(new JwtAuthHandler(signingKey));
-
-// 3. Register the remote server (disable default Cookie auth — JWT Bearer takes over)
 builder.Services.AddRemoteServer(options =>
 {
-    options.EnableAuthentication = false;
+    options.Assemblies = new[] { typeof(ILiteOrmMcpGateway).Assembly };
+
+    // API Key validation: return a ClaimsPrincipal bound to a user, or null if invalid
+    options.Authentication.ValidateApiKey = (apiKey, ct) =>
+        ValueTask.FromResult(apiKey == "alice-key"
+            ? CreateUserPrincipal("alice", "LiteOrmUser")
+            : null);
+
+    // Username/password validation (API key login reuses ValidateApiKey)
+    options.Authentication.ValidateCredentials = (credentials, ct) =>
+        ValueTask.FromResult(
+            credentials.GrantType == AuthGrantType.Password &&
+            credentials.Username == "alice" &&
+            credentials.Password == "demo-password"
+                ? CreateUserPrincipal("alice", "LiteOrmUser")
+                : null);
+
+    // Optional settings
+    // options.Authentication.ApiKeyHeader = "X-Api-Key";             // default
+    // options.Authentication.TicketLifetime = TimeSpan.FromHours(2);  // default 2 hours
+    // options.Authentication.AllowAnonymous = true;                  // allow anonymous requests
 });
+
+var app = builder.Build();
+app.UseRemoteAuthentication(); // validates API Key / Bearer ticket and populates HttpContext.User (except SignIn)
+app.MapRemoteInvokeEndpoint(); // maps api/remote/signin and api/remote/invoke
+app.Run();
+
+static ClaimsPrincipal CreateUserPrincipal(string userName, string role)
+    => new(new ClaimsIdentity(new[]
+    {
+        new Claim(ClaimTypes.Name, userName),
+        new Claim(ClaimTypes.Role, role),
+    }, "LiteOrm"));
 ```
 
-```csharp
-/// <summary>
-/// JWT-based IRemoteAuthenticationHandler: validates credentials and issues a JWT token.
-/// </summary>
-public class JwtAuthHandler : IRemoteAuthenticationHandler
-{
-    private const string Issuer = "LiteOrm.Remote";
-    private const string Audience = "LiteOrm.Clients";
-    private const int ExpiresMinutes = 60;
+- Call `app.UseRemoteAuthentication()` before mapping protected endpoints; it is a no-op when no authentication delegate is configured.
+- The `ClaimsPrincipal` returned by the validators is written to `HttpContext.User`; role authorization can be enforced via `[ServicePermission(AllowRoles = "...")]` in services or host middleware.
+- Sign-in tickets are protected with ASP.NET Core Data Protection (self-contained claims + expiry), suitable for single-instance or shared data-protection key rings. For external JWT/OIDC, validate it in your own middleware and set `HttpContext.User` without configuring the built-in validators.
+- No SignOut endpoint is provided; clear the cached client ticket or shorten `TicketLifetime`.
 
-    private readonly SigningCredentials _signingCredentials;
-    private readonly JwtSecurityTokenHandler _tokenHandler = new();
+### 5.2 Client Authentication
 
-    public JwtAuthHandler(SecurityKey signingKey)
-    {
-        _signingCredentials = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
-    }
-
-    public Task<string?> SignInAsync(RemoteCredentials credentials, CancellationToken cancellationToken = default)
-    {
-        // Custom credential validation (example: fixed username/password; query your DB in production)
-        if (credentials.GrantType != AuthGrantType.Password
-            || credentials.Username != "admin"
-            || credentials.Password != "pass")
-        {
-            return Task.FromResult<string?>(null);
-        }
-
-        var claims = new[]
-        {
-            new Claim(ClaimTypes.Name, credentials.Username!),
-            new Claim(ClaimTypes.Role, "Admin"),
-        };
-        var token = new JwtSecurityToken(
-            issuer: Issuer,
-            audience: Audience,
-            claims: claims,
-            expires: DateTime.UtcNow.AddMinutes(ExpiresMinutes),
-            signingCredentials: _signingCredentials);
-        return Task.FromResult<string?>(_tokenHandler.WriteToken(token));
-    }
-}
-```
-
-**Client configuration (JWT written to the `Authorization` header):**
+**`LiteOrm.Remote` (username/password)**
 
 ```csharp
-var builder = Host.CreateApplicationBuilder(args);
-builder.Services.AddLiteOrmRemote(sp =>
+builder.Services.AddLiteOrmRemote(options =>
 {
-    var opts = new LiteOrmRemoteOptions
-    {
-        RemoteServiceUri = new Uri("http://localhost:5000"),
-    };
-
-    // Register StaticCredentialsResolver via CredentialsResolverFactory
-    opts.CredentialsResolverFactory = sp2 =>
-    {
-        var httpClient = new HttpClient { BaseAddress = opts.RemoteServiceUri };
-        opts.ConfigureHttpClient?.Invoke(httpClient);
-        return new StaticCredentialsResolver(httpClient, opts.RemoteSignInPath);
-    };
-
-    // Inject the transport layer via Transport, resolving ICredentialsResolver from DI (provided by the factory above)
-    var resolver = sp.GetRequiredService<ICredentialsResolver>();
-    var httpClient = new HttpClient { BaseAddress = opts.RemoteServiceUri };
-    opts.ConfigureHttpClient?.Invoke(httpClient);
-    opts.Transport = new HttpRemoteServiceTransport(httpClient, resolver)
-    {
-        TicketHeaderName = "Authorization",  // default Cookie; switch to Authorization for JWT
-        TicketFormat = "Bearer {0}",         // produces "Bearer <token>"
-    };
-    return opts;
+    options.RemoteServiceUri = new Uri("http://localhost:5000");
 });
-var host = builder.Build();
 
-// Log in once at startup to obtain the JWT token
-using var scope = host.Services.CreateScope();
-var resolver = scope.ServiceProvider.GetRequiredService<ICredentialsResolver>();
+using var host = builder.Build();
+var resolver = host.Services.GetRequiredService<ICredentialsResolver>();
 await ((StaticCredentialsResolver)resolver).LoginAsync(new RemoteCredentials
 {
     GrantType = AuthGrantType.Password,
-    Username = "admin",
-    Password = "pass",
+    Username = "alice",
+    Password = "demo-password",
 });
 ```
 
-> The framework does not provide a sign-out endpoint. For JWT, the caller simply clears the cached client-side token; the server can control validity by shortening `ExpiresMinutes` or maintaining a token blacklist.
+`StaticCredentialsResolver` uses the shared `RemoteAuthProtocol.SignInAsync` protocol; `HttpRemoteServiceTransport` sends tickets as `Authorization: Bearer {0}` by default. For multi-user scenarios implement a custom `ICredentialsResolver` and register it via `CredentialsResolverFactory`.
 
-### 5.3 Registering the Server
-
-```csharp
-// Register IRemoteAuthenticationHandler (before or after AddRemoteServer)
-// Using the built-in IdentityRemoteAuthenticationHandler<TUser>:
-builder.Services.AddSingleton<IRemoteAuthenticationHandler, IdentityRemoteAuthenticationHandler<MyUser>>();
-// Or using a JWT custom implementation:
-// builder.Services.AddSingleton<IRemoteAuthenticationHandler>(new JwtAuthHandler(signingKey));
-builder.Services.AddRemoteServer();
-```
-
-> **The framework does not register a default `IRemoteAuthenticationHandler`** — you must register one manually. If none is registered, the SignIn endpoint returns a 500 error prompting you to register a handler. The built-in `IdentityRemoteAuthenticationHandler<TUser>` is recommended, or implement the interface directly for a custom auth flow.
-
-### 5.4 Implementing `ICredentialsResolver` on the Client
-
-The client provides an identity ticket for each `InvokeAsync` via `ICredentialsResolver`:
+**`LiteOrm.Remote` (API Key)**
 
 ```csharp
-public interface ICredentialsResolver
+// Mode 1: send the API key header directly on every request
+builder.Services.AddLiteOrmRemote(options =>
 {
-    // Returns the identity ticket string; returning null means anonymous call (no ticket)
-    Task<string?> GetTicketAsync(CancellationToken cancellationToken = default);
-}
-```
-
-The framework provides `StaticCredentialsResolver` for single-user scenarios (background services, desktop clients): `LoginAsync` posts credentials to the server SignIn endpoint, the returned ticket is saved locally, and `GetTicketAsync` returns the cached ticket.
-
-#### Registering via `LiteOrmRemoteOptions`
-
-Register `StaticCredentialsResolver` via the `CredentialsResolverFactory` so the DI container manages its lifetime, and the transport layer can resolve it via the `ICredentialsResolver` interface:
-
-```csharp
-var builder = Host.CreateApplicationBuilder(args);
-builder.Services.AddLiteOrmRemote(opts =>
-{
-    opts.RemoteServiceUri = new Uri("http://localhost:5000");
-
-    // Register StaticCredentialsResolver via the factory
-    opts.CredentialsResolverFactory = sp =>
-    {
-        var httpClient = new HttpClient { BaseAddress = opts.RemoteServiceUri };
-        opts.ConfigureHttpClient?.Invoke(httpClient);
-        return new StaticCredentialsResolver(httpClient, opts.RemoteSignInPath);
-    };
-});
-var host = builder.Build();
-
-// Log in once at startup (resolve the resolver instance from the DI container)
-using (var scope = host.Services.CreateScope())
-{
-    var resolver = scope.ServiceProvider.GetRequiredService<ICredentialsResolver>();
-    await ((StaticCredentialsResolver)resolver).LoginAsync(new RemoteCredentials
-    {
-        GrantType = AuthGrantType.Password,
-        Username = "admin",
-        Password = "pass",
-    });
-}
-// In subsequent business calls, HttpRemoteServiceTransport automatically retrieves
-// the ticket via ICredentialsResolver and writes it to the request header on each InvokeAsync
-```
-
-> - When both `CredentialsResolver` and `CredentialsResolverFactory` are set, the factory takes precedence
-> - Setting neither (`null`) means anonymous connection — `HttpRemoteServiceTransport` does not write a ticket header
-> - `StaticCredentialsResolver` uses a `SemaphoreSlim` to serialize login/logout — thread-safe; `GetTicketAsync` reads the cached ticket reference and can be called concurrently
-
-### 5.5 Multi-User Scenario: Custom `ICredentialsResolver`
-
-`StaticCredentialsResolver` shares one ticket across the entire process and cannot distinguish multiple users. When a web backend needs to call the remote data service with the identity of "the end user of the current request" (BFF / gateway scenario), implement a custom `ICredentialsResolver` that reads the current user's ticket from `IHttpContextAccessor`:
-
-```mermaid
-graph LR
-    Browser["Browser (stores login ticket)"] -->|HTTP request with cookie| Web["Web Backend (BFF)"]
-    Web -->|HttpContext resolves current user| Resolver["Custom ICredentialsResolver"]
-    Web -->|Business calls| Transport["HttpRemoteServiceTransport (Singleton)"]
-    Resolver -->|GetTicketAsync returns current user ticket| Transport
-    Transport -->|InvokeAsync writes Cookie header| Remote["Remote Data Service"]
-```
-
-#### Configuration
-
-```csharp
-builder.Services.AddHttpContextAccessor(); // required
-
-builder.Host.ConfigureServices((_, services) => services.AddLiteOrmRemote(sp =>
-{
-    var opts = new LiteOrmRemoteOptions
-    {
-        RemoteServiceUri = new Uri("http://localhost:5000"),
-    };
-
-    opts.CredentialsResolverFactory = sp2 =>
-    {
-        var httpCtxAccessor = sp2.GetRequiredService<IHttpContextAccessor>();
-        return new HttpContextTicketResolver(httpCtxAccessor);
-    };
-
-    // Inject the transport layer via Transport with DI injection and configure the ticket header
-    var resolver = sp.GetRequiredService<ICredentialsResolver>();
-    var httpClient = new HttpClient { BaseAddress = opts.RemoteServiceUri };
-    opts.ConfigureHttpClient?.Invoke(httpClient);
-    opts.Transport = new HttpRemoteServiceTransport(httpClient, resolver)
-    {
-        TicketHeaderName = "Cookie",   // forward browser cookie to the remote service
-        TicketFormat = "{0}",
-    };
-    return opts;
-}));
-
-// Custom ICredentialsResolver: reads the current user's ticket from HttpContext
-public class HttpContextTicketResolver : ICredentialsResolver
-{
-    private readonly IHttpContextAccessor _accessor;
-    public HttpContextTicketResolver(IHttpContextAccessor accessor) => _accessor = accessor;
-
-    public Task<string?> GetTicketAsync(CancellationToken cancellationToken = default)
-    {
-        var request = _accessor.HttpContext?.Request;
-        // Read the remote service ticket named "RemoteTicket" from the browser cookie
-        if (request is null || !request.Cookies.TryGetValue("RemoteTicket", out var ticket))
-            return Task.FromResult<string?>(null);
-        return Task.FromResult<string?>(ticket);
-    }
-}
-```
-
-#### Web Application Example: BFF Forwards Browser Cookie to Remote Service
-
-```csharp
-// 1. Login endpoint: BFF forwards user credentials to remote SignIn, writes returned ticket to browser cookie
-app.MapPost("/api/login", async (HttpContext ctx, LoginDto dto, IHttpClientFactory httpFactory) =>
-{
-    var client = httpFactory.CreateClient("Remote");
-    var json = JsonSerializer.Serialize(new RemoteCredentials
-    {
-        GrantType = AuthGrantType.Password,
-        Username = dto.Username,
-        Password = dto.Password,
-    });
-    var resp = await client.PostAsync("api/remote/signin",
-        new StringContent(json, Encoding.UTF8, "application/json"));
-    if (!resp.IsSuccessStatusCode)
-    {
-        ctx.Response.StatusCode = 401;
-        return;
-    }
-    var body = await resp.Content.ReadAsStringAsync();
-    using var doc = JsonDocument.Parse(body);
-    var ticket = doc.RootElement.GetProperty("Ticket").GetString();
-
-    // Write the ticket issued by the remote service to the browser cookie
-    ctx.Response.Cookies.Append("RemoteTicket", ticket!, new CookieOptions
-    {
-        HttpOnly = true,
-        MaxAge = TimeSpan.FromHours(2),
-    });
+    options.RemoteServiceUri = new Uri("http://localhost:5000");
+    options.ApiKey = "alice-key"; // default header X-Api-Key; customize via ApiKeyHeader
 });
 
-// 2. BFF business endpoint calls the LiteOrm remote proxy; ticket forwarded automatically
-app.MapGet("/api/me", async (HttpContext httpContext, IDemoUserService userService) =>
+// Mode 2: sign in with the API key to obtain a Bearer ticket
+await ((StaticCredentialsResolver)resolver).LoginAsync(new RemoteCredentials
 {
-    // HttpContextTicketResolver reads HttpContext.Request.Cookies["RemoteTicket"]
-    // and writes it to the Invoke request header; the remote service restores the user context via Cookie middleware
-    var user = await userService.GetByUserNameAsync("alice");
-    return Results.Ok(user);
+    GrantType = AuthGrantType.ApiKey,
+    ApiKey = "alice-key",
 });
 ```
 
-> **Production notes**:
-> - Storing tickets directly in cookies is insecure; prefer encryption or short-lived tokens
-> - For stateless auth like JWT on the remote service, implement a custom `ICredentialsResolver` returning the JWT and set `HttpRemoteServiceTransport.TicketHeaderName = "Authorization"`, `TicketFormat = "Bearer {0}"`
-> - When the ticket expires and the remote service returns 401, the caller must re-login to refresh the ticket
+**`liteorm-cli` / MCP**
 
-### 5.6 Accessing the Current User on the Server
-
-The `Invoke` endpoint automatically restores `HttpContext.User` through the ASP.NET Core authentication middleware. To access the current user in business code, use `IHttpContextAccessor`:
-
-```csharp
-public class MyService
-{
-    private readonly IHttpContextAccessor _httpContextAccessor;
-    public MyService(IHttpContextAccessor httpContextAccessor)
-    {
-        _httpContextAccessor = httpContextAccessor;
-    }
-
-    public Task DoSomethingAsync()
-    {
-        var user = _httpContextAccessor.HttpContext?.User;
-        var userName = user?.Identity?.Name ?? "anonymous";
-        // ...
-    }
-}
+```bash
+liteorm-cli entity list --remote http://localhost:5000 --api-key "alice-key"
+liteorm-cli entity list --remote http://localhost:5000 --username alice --password demo-password
+liteorm-cli mcp serve --remote http://localhost:5000 --api-key "alice-key"
+# Or any custom auth header (e.g. an existing Bearer token)
+liteorm-cli entity list --remote http://localhost:5000 --header "Authorization: Bearer <token>"
 ```
 
-### 5.7 Disabling Built-in Authentication
+See [Data Access for AI Assistants (MCP and CLI)](../typical-applications/mcp-ai-data-access.en.md).
 
-To use JWT or other custom authentication schemes, set `EnableAuthentication = false`:
+### 5.3 Raw Protocol
 
-```csharp
-builder.Services.AddRemoteServer(options =>
-{
-    options.EnableAuthentication = false;
-});
-
-// Configure your own authentication middleware
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(...);
-```
-
-### 5.8 Request Interceptors (`IRemoteInvocationInterceptor`)
-
-Besides ASP.NET Core middleware, the server also supports inserting interception logic **before remote invocation dispatch**. Register an `IRemoteInvocationInterceptor` in DI and the framework runs all interceptors in registration order for every Invoke request:
-
-```csharp
-public interface IRemoteInvocationInterceptor
-{
-    // Call next to continue with later interceptors and the final dispatch; skip it to short-circuit
-    Task InvokeAsync(RemoteInvocationContext context, Func<Task> next);
-}
-```
-
-`RemoteInvocationContext` exposes:
-
-| Member | Description |
-| ------ | ----------- |
-| `HttpContext` | Current HTTP request context; read headers, query string, etc. |
-| `Request` | Parsed `RemoteInvocationRequest` (service name, method, arguments) |
-| `Response` | Invocation response; can be read or replaced after `next` |
-| `StatusCode` | HTTP status code returned to the client (default 200) |
-| `Reject(statusCode, message, errorType?)` | Sets a failure response and status code; return immediately to short-circuit |
-
-```csharp
-/// <summary>Audit interceptor: logs every remote call's service and method.</summary>
-public sealed class AuditInterceptor : IRemoteInvocationInterceptor
-{
-    private readonly ILogger<AuditInterceptor> _logger;
-
-    public AuditInterceptor(ILogger<AuditInterceptor> logger) => _logger = logger;
-
-    public async Task InvokeAsync(RemoteInvocationContext context, Func<Task> next)
-    {
-        _logger.LogInformation("Remote call: {Service}.{Method}",
-            context.Request.ServiceName, context.Request.Method?.Name);
-        await next();
-    }
-}
-
-// Register (Singleton / Scoped / Transient are all supported)
-builder.Services.AddSingleton<IRemoteInvocationInterceptor, AuditInterceptor>();
-```
-
-> Interceptors run after the request has been parsed, so `ServiceName`, `Method`, and `Arguments` are available. Requests that fail JSON parsing never reach interceptors. Multiple interceptors run in DI registration order.
-
-### 5.9 Static Key Authentication
-
-Service-to-service calls often only need a shared static key, without user login or ticket issuance. In that case, skip `IRemoteAuthenticationHandler` and validate an agreed request header (such as `X-Api-Key`) in a request interceptor.
-
-**Server: implement and register the interceptor**
-
-```csharp
-using LiteOrm.Remote.Server;
-using Microsoft.AspNetCore.Http;
-
-/// <summary>Static key interceptor: validates the X-Api-Key request header.</summary>
-public sealed class ApiKeyInterceptor : IRemoteInvocationInterceptor
-{
-    private readonly string _apiKey;
-
-    public ApiKeyInterceptor(IConfiguration configuration)
-    {
-        _apiKey = configuration["LiteOrm:RemoteServer:ApiKey"]
-            ?? throw new InvalidOperationException("Missing LiteOrm:RemoteServer:ApiKey configuration.");
-    }
-
-    public async Task InvokeAsync(RemoteInvocationContext context, Func<Task> next)
-    {
-        if (!context.HttpContext.Request.Headers.TryGetValue("X-Api-Key", out var key)
-            || !string.Equals(key, _apiKey, StringComparison.Ordinal))
-        {
-            context.Reject(StatusCodes.Status401Unauthorized, "Invalid or missing API key.");
-            return;
-        }
-
-        await next();
-    }
-}
-
-builder.Services.AddSingleton<IRemoteInvocationInterceptor, ApiKeyInterceptor>();
-builder.Services.AddRemoteServer();
-```
-
-**Client: attach the static key header**
-
-```csharp
-builder.Services.AddLiteOrmRemote(opts =>
-{
-    opts.RemoteServiceUri = new Uri("http://localhost:5000");
-    opts.ConfigureHttpClient = client =>
-        client.DefaultRequestHeaders.Add("X-Api-Key", "your-static-key"); // Must match the server
-});
-```
-
-No `ICredentialsResolver` or `IRemoteAuthenticationHandler` is needed; every client call carries the header. In production, use HTTPS so the static key is not exposed in transit. For finer-grained control, the same interceptor can check `context.Request.ServiceName` / `Method` to enforce service- or method-level rules.
-
----
+- Sign-in: `POST api/remote/signin` with `RemoteCredentials` (`grantType` number: 0=Password with `username`/`password`, 1=ApiKey with `apiKey`); returns `{"Success":true,"Ticket":"..."}` or 401.
+- Invoke: send `Authorization: Bearer <Ticket>` or directly send `X-Api-Key: <key>`; API key sign-in reuses `ValidateApiKey`.
+- Current user in business code: register an `IUserContext` implementation reading `IHttpContextAccessor.HttpContext?.User` (`RegisterLiteOrm(options => options.RegisterUserContext<HttpUserContext>())`).
 
 ## 6. Type Resolution and ServiceName
 
@@ -1082,13 +677,13 @@ opts.Transport = new NamedPipeTransport("liteorm-remote");
 
 Built-in subclass of `JsonRemoteServiceTransport`, based on `HttpClient`. Configure via `RemoteServiceUri` + `ConfigureHttpClient` (see [Section 4.2](#42-client-configuration-liteormremoteoptions)).
 
-The constructor accepts an `ICredentialsResolver?`; in `GetResponseJsonAsync` it obtains the ticket via `GetTicketAsync` and writes it to the HTTP request header using `TicketHeaderName` (default `Cookie`) and `TicketFormat` (default `{0}`):
+The constructor accepts an `ICredentialsResolver?`; in `GetResponseJsonAsync` it obtains the ticket via `GetTicketAsync` and writes it to the HTTP request header using `TicketHeaderName` (default `Authorization`) and `TicketFormat` (default `Bearer {0}`):
 
 ```csharp
 public sealed class HttpRemoteServiceTransport : JsonRemoteServiceTransport
 {
-    public string TicketHeaderName { get; set; } = "Cookie";   // ticket request header name
-    public string TicketFormat { get; set; } = "{0}";          // ticket format template (e.g. "Bearer {0}")
+    public string TicketHeaderName { get; set; } = "Authorization";   // ticket request header name
+    public string TicketFormat { get; set; } = "Bearer {0}";          // ticket format template
 
     public HttpRemoteServiceTransport(HttpClient httpClient,
         ICredentialsResolver? credentialsResolver = null,

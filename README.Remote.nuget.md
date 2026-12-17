@@ -177,7 +177,7 @@ Console.WriteLine($"新增用户 Id = {user.Id}");
 
 - **透明 RPC**：动态代理让远程调用看起来与本地接口调用无异。
 - **自动 Identity 回写**：通过 `ArgumentOutAttribute` 把服务端生成的标识值回写到客户端。
-- **票据身份认证**：`ICredentialsResolver` 在每次 `InvokeAsync` 时提供身份票据并写入 HTTP 请求头（默认 Cookie，JWT 场景可改为 `Authorization: Bearer`）。内置 `StaticCredentialsResolver` 处理单用户场景的登录。
+- **统一鉴权**：支持用户名/密码或 API Key 登录（`StaticCredentialsResolver`，`RemoteCredentials` 支持 `Password` / `ApiKey`，登录后写入 `Authorization: Bearer` 票据）与 API Key 请求头直接携带（`LiteOrmRemoteOptions.ApiKey`）；与 `LiteOrm.Remote.Server`、`liteorm-cli` 共用同一协议。
 - **可插拔传输层**：内置 HTTP 传输；可实现 `IRemoteServiceTransport` 替换为自定义传输。
 - **共享协议**：DTO（`RemoteInvocationRequest` / `RemoteInvocationResponse`）位于 `LiteOrm.Common`，客户端与服务端协议天然一致。
 

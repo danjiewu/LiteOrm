@@ -8,9 +8,9 @@ description: Use LiteOrm MCP tools or the liteorm-cli to inspect LiteOrm entity/
 本 skill 指导 agent 通过 LiteOrm 的 MCP 服务或 `liteorm-cli` 访问业务数据。两者共享同一个网关契约 `ILiteOrmMcpGateway`，能力与参数语义一致：优先通过当前会话可用的 MCP 工具调用；若没有 MCP 连接，则通过 shell 执行 `liteorm-cli`。
 
 完整文档：
+- [AI 助手数据访问（MCP 与 CLI）](../../docs/typical-applications/mcp-ai-data-access.md)
 - [MCP 服务文档](../../docs/advanced-topics/mcp.md)
 - [CLI 使用文档](../../docs/advanced-topics/cli.md)
-- [MCP 与 CLI 设计文档](../../docs/design/mcp-and-cli-commands.md)
 
 ## 前置条件
 
@@ -18,6 +18,7 @@ description: Use LiteOrm MCP tools or the liteorm-cli to inspect LiteOrm entity/
 - **CLI 模式**：
   - 设置 `LITEORM_REMOTE=http://host:port` 或每条命令传 `--remote <uri>`。
   - 自定义远程调用路径时传 `--invoke-path <path>`（默认 `api/remote/invoke`）。
+  - 服务端启用鉴权时使用 `--api-key <key>`（或环境变量 `LITEORM_API_KEY`，默认请求头 `X-Api-Key`）、`--api-key-header <name>`；加 `--api-key-login` 可用 API Key 登录换取 Bearer 票据；或使用 `--username <name> --password <password>`（环境变量 `LITEORM_USERNAME`/`LITEORM_PASSWORD`，`--signin-path` 默认 `api/remote/signin`）登录换取 Bearer 票据；或用可重复的 `--header "Name: Value"` 传 `Authorization: Bearer <token>` 等任意鉴权头。`mcp serve` 同样支持。
   - 只有明确需要写数据时才考虑 `--allow-write`，且服务端必须同时开启 `EnableWriteOperations = true`。
 - 不要猜测实体名或列名；先列目录、再查结构。不要编造不存在的工具或参数。
 
@@ -122,6 +123,7 @@ liteorm-cli data update-where --entity User --update-expr @update.json --allow-w
 ## 常见失败与处理
 
 - **缺少 remote / 用法错误**：退出码 `2`；检查 `--remote` 或 `LITEORM_REMOTE`，并补全必填参数。
+- **HTTP 401 / 403**：确认 `--api-key`/`LITEORM_API_KEY` 或 `--header` 凭据有效、请求头名称与服务端一致、绑定用户具备所需角色。
 - **实体未找到**：先重新 `liteorm_list_entities` 确认实体短名，再 `liteorm_describe_entity`。
 - **Expr 非法**：根据 `liteorm_validate_expr` 返回的 `error` 修正字段名、操作符或 JSON 结构。
 - **写操作被拒绝**：确认用户已授权写操作、CLI 命令带 `--allow-write`，且服务端 `EnableWriteOperations = true`。

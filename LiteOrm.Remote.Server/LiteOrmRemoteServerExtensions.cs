@@ -1,6 +1,5 @@
 using LiteOrm.Common;
 using LiteOrm.Service;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -9,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using System.Reflection;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
@@ -76,15 +76,11 @@ namespace LiteOrm.Remote.Server
         public Assembly[]? Assemblies { get; set; }
 
         /// <summary>
-        /// 是否启用 Cookie 身份认证。启用后 SignIn 端点通过 <c>HttpContext.SignInAsync</c>
-        /// 创建身份票据，Invoke 端点通过 <c>HttpContext.User</c> 恢复用户上下文。
-        /// 默认为 false。
-        /// <para>
-        /// 设置为 false 时，SignIn 端点不会尝试创建身份票据，Invoke 端点的
-        /// <c>HttpContext.User</c> 由用户自行配置的身份认证中间件填充（如 JWT、自定义方案等）。
-        /// </para>
+        /// 可选鉴权配置：配置 <see cref="RemoteAuthenticationOptions.ValidateApiKey"/> 或
+        /// <see cref="RemoteAuthenticationOptions.ValidateCredentials"/> 即启用 API Key / 用户名密码鉴权，
+        /// 配合 <c>app.UseRemoteAuthentication()</c> 使用。
         /// </summary>
-        public bool EnableAuthentication { get; set; }
+        public RemoteAuthenticationOptions Authentication { get; set; } = new();
 
         /// <summary>
         /// 是否在日志中记录服务端接收到的请求 JSON 与返回的响应 JSON 报文。默认为 false。
@@ -105,24 +101,22 @@ namespace LiteOrm.Remote.Server
         /// <summary>
         /// 注册远程服务服务端到 DI 容器。
         /// <para>
-        /// 所有选项统一通过 <paramref name="configure"/> 回调配置
-        /// （端点路径、解析器、<see cref="RemoteServerOptions.EnableAuthentication"/> 等），
+        /// 所有选项统一通过 <paramref name="configure"/> 回调配置（端点路径、解析器、鉴权等），
         /// 注册后以解析出的单例实例为准。
         /// </para>
         /// 默认使用 <see cref="DefaultTypeResolver"/>（全程序集短名扫描）解析服务类型，
         /// 可通过 <see cref="RemoteServerOptions.ServiceTypeResolver"/> 或 <see cref="RemoteServerOptions.TypeNameResolverFactory"/> 替换。
         /// 服务类型解析优先级：<see cref="RemoteServerOptions.TypeNameResolverFactory"/> &gt; <see cref="RemoteServerOptions.ServiceTypeResolver"/>。
         /// <para>
-        /// 框架不自动注册 <see cref="IRemoteAuthenticationHandler"/>，调用方需手动注册。
-        /// 推荐使用内置 <see cref="IdentityRemoteAuthenticationHandler{TUser}"/>：
-        /// <c>services.AddSingleton&lt;IRemoteAuthenticationHandler, IdentityRemoteAuthenticationHandler&lt;MyUser&gt;&gt;()</c>。
+        /// 鉴权可通过 <see cref="RemoteAuthenticationOptions.ValidateApiKey"/> /
+        /// <see cref="RemoteAuthenticationOptions.ValidateCredentials"/> 配置，并调用 <c>app.UseRemoteAuthentication()</c>。
         /// </para>
         /// <para>
-        /// 请求拦截器同样通过 DI 注册：<c>services.AddSingleton&lt;IRemoteInvocationInterceptor, MyInterceptor&gt;()</c>。
+        /// 请求拦截器通过 DI 注册：<c>services.AddSingleton&lt;IRemoteInvocationInterceptor, MyInterceptor&gt;()</c>。
         /// </para>
         /// </summary>
         /// <param name="services">服务集合。</param>
-        /// <param name="configure">配置回调，用于设置端点路径和解析器。</param>
+        /// <param name="configure">配置回调，用于设置端点路径、解析器与鉴权。</param>
         /// <returns>服务集合。</returns>
         public static IServiceCollection AddRemoteServer(
             this IServiceCollection services,
@@ -149,17 +143,10 @@ namespace LiteOrm.Remote.Server
                     : serverOptions.ServiceTypeResolver;
             });
 
-            // IHttpContextAccessor 是 IRemoteAuthenticationHandler 实现的常用依赖
+            // IHttpContextAccessor 便于业务侧通过 HttpUserContext 获取当前用户
             services.AddHttpContextAccessor();
-
-            // 不自动注册 IRemoteAuthenticationHandler——由调用方手动注册
-            // 推荐使用内置 IdentityRemoteAuthenticationHandler<TUser>
-
-            if (options.EnableAuthentication)
-            {
-                services.AddAuthentication(Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme)
-                    .AddCookie();
-            }
+            services.AddDataProtection();
+            services.TryAddSingleton<RemoteTicketProtector>();
 
             services.AddScoped<RemoteServiceDispatcher>();
             return services;
@@ -172,11 +159,12 @@ namespace LiteOrm.Remote.Server
         /// 然后调用 <see cref="RemoteServiceDispatcher.InvokeAsync"/>，返回 <see cref="RemoteInvocationResponse"/>。
         /// <para>
         /// 同时映射 <see cref="RemoteServerOptions.SignInPath"/> 端点：接收 <see cref="RemoteCredentials"/> JSON，
-        /// 调用 <see cref="IRemoteAuthenticationHandler.SignInAsync"/> 签发身份票据返回。
+        /// 由 <see cref="RemoteAuthenticationOptions.ValidateCredentials"/> 校验并签发 Bearer 票据返回。
+        /// 配置了鉴权时，Invoke 端点会先校验 API Key 或 Bearer 票据并把用户主体写入 <c>HttpContext.User</c>。
         /// </para>
         /// <para>
         /// 分发前会依次执行注册在 DI 中的 <see cref="IRemoteInvocationInterceptor"/>，
-        /// 可用于静态 Key 认证、权限校验、审计日志等；拦截器短路时直接返回其设置的响应。
+        /// 可用于权限校验、审计日志等；拦截器短路时直接返回其设置的响应。
         /// </para>
         /// </summary>
         /// <param name="endpoints">端点路由构建器。</param>
@@ -195,6 +183,10 @@ namespace LiteOrm.Remote.Server
 
             endpoints.MapPost(actualPath, async (HttpContext context) =>
             {
+                var ticketProtector = context.RequestServices.GetRequiredService<RemoteTicketProtector>();
+                if (!await RemoteAuthenticationCore.AuthenticateAsync(context, options, ticketProtector).ConfigureAwait(false))
+                    return;
+
                 var dispatcher = context.RequestServices.GetRequiredService<RemoteServiceDispatcher>();
                 var serializerOptions = options.JsonSerializerOptions;
 
@@ -327,10 +319,8 @@ namespace LiteOrm.Remote.Server
         }
 
         /// <summary>
-        /// 映射 SignIn 端点：接收 POST 携带 <see cref="RemoteCredentials"/> JSON，
-        /// 调用 <see cref="IRemoteAuthenticationHandler.SignInAsync"/> 签发身份票据。
-        /// 校验通过返回 200 OK 与 <c>{ "Ticket": "&lt;票据字符串&gt;" }</c>；校验失败返回 401 Unauthorized。
-        /// 未注册 <see cref="IRemoteAuthenticationHandler"/> 时返回 500 InternalServerError。
+        /// 映射 SignIn 端点：POST 提交 <see cref="RemoteCredentials"/>，由
+        /// <see cref="RemoteAuthenticationOptions.ValidateCredentials"/> 校验用户身份并签发 Bearer 票据。
         /// </summary>
         private static void MapSignInEndpoint(IEndpointRouteBuilder endpoints, RemoteServerOptions options)
         {
@@ -340,21 +330,16 @@ namespace LiteOrm.Remote.Server
 
             endpoints.MapPost(signInPath, async (HttpContext context) =>
             {
-                var serverOptions = context.RequestServices.GetRequiredService<RemoteServerOptions>();
-                var authHandler = context.RequestServices.GetService<IRemoteAuthenticationHandler>();
-
-                if (authHandler is null)
+                var auth = options.Authentication;
+                if (!auth.IsEnabled)
                 {
-                    context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-                    context.Response.ContentType = "application/json; charset=utf-8";
-                    await JsonSerializer.SerializeAsync(context.Response.Body,
-                        new { Error = "No IRemoteAuthenticationHandler registered. Call AddRemoteServer() or register a custom handler." },
-                        serverOptions.JsonSerializerOptions, context.RequestAborted)
-                        .ConfigureAwait(false);
+                    await RemoteAuthenticationCore.RejectAsync(
+                        context,
+                        StatusCodes.Status400BadRequest,
+                        "Authentication is not configured.").ConfigureAwait(false);
                     return;
                 }
 
-                // 读取请求体中的凭据
                 RemoteCredentials? credentials = null;
                 using (var reader = new System.IO.StreamReader(context.Request.Body, Encoding.UTF8, false, 4096, true))
                 {
@@ -363,80 +348,46 @@ namespace LiteOrm.Remote.Server
                     {
                         try
                         {
-                            credentials = JsonSerializer.Deserialize<RemoteCredentials>(body, serverOptions.JsonSerializerOptions);
+                            credentials = JsonSerializer.Deserialize<RemoteCredentials>(body, options.JsonSerializerOptions);
                         }
                         catch { }
                     }
                 }
 
-                if (credentials is null || !IsCredentialsValid(credentials))
+                ClaimsPrincipal? principal = null;
+                if (credentials is not null)
                 {
-                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                    context.Response.ContentType = "application/json; charset=utf-8";
-                    await JsonSerializer.SerializeAsync(context.Response.Body,
-                        new { Error = GetMissingCredentialsMessage(credentials) },
-                        serverOptions.JsonSerializerOptions, context.RequestAborted)
-                        .ConfigureAwait(false);
+                    if (credentials.GrantType == AuthGrantType.ApiKey)
+                    {
+                        if (auth.ValidateApiKey is not null && !string.IsNullOrEmpty(credentials.ApiKey))
+                        {
+                            principal = await auth.ValidateApiKey(credentials.ApiKey!, context.RequestAborted).ConfigureAwait(false);
+                        }
+                    }
+                    else if (auth.ValidateCredentials is not null)
+                    {
+                        principal = await auth.ValidateCredentials(credentials, context.RequestAborted).ConfigureAwait(false);
+                    }
+                }
+
+                if (principal?.Identity?.IsAuthenticated != true)
+                {
+                    await RemoteAuthenticationCore.RejectAsync(
+                        context,
+                        StatusCodes.Status401Unauthorized,
+                        "Authentication failed: invalid credentials.").ConfigureAwait(false);
                     return;
                 }
 
-                var ticket = await authHandler.SignInAsync(credentials, context.RequestAborted)
-                    .ConfigureAwait(false);
-                if (string.IsNullOrEmpty(ticket))
-                {
-                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                    context.Response.ContentType = "application/json; charset=utf-8";
-                    await JsonSerializer.SerializeAsync(context.Response.Body,
-                        new { Error = "Authentication failed: invalid credentials." },
-                        serverOptions.JsonSerializerOptions, context.RequestAborted)
-                        .ConfigureAwait(false);
-                    return;
-                }
-
+                var ticketProtector = context.RequestServices.GetRequiredService<RemoteTicketProtector>();
+                var ticket = ticketProtector.Issue(principal);
                 context.Response.StatusCode = StatusCodes.Status200OK;
                 context.Response.ContentType = "application/json; charset=utf-8";
                 await JsonSerializer.SerializeAsync(context.Response.Body,
                     new { Success = true, Ticket = ticket },
-                    serverOptions.JsonSerializerOptions, context.RequestAborted)
+                    options.JsonSerializerOptions, context.RequestAborted)
                     .ConfigureAwait(false);
             });
-        }
-
-        /// <summary>
-        /// 根据 <see cref="AuthGrantType"/> 校验凭据必填字段是否完整。
-        /// <para>
-        /// <see cref="AuthGrantType.Password"/> 模式要求 <see cref="RemoteCredentials.Username"/> 非空；
-        /// <see cref="AuthGrantType.ClientCredentials"/> 模式要求 <see cref="RemoteCredentials.ClientId"/> 非空。
-        /// </para>
-        /// </summary>
-        /// <param name="credentials">待校验的凭据。</param>
-        /// <returns>必填字段均已提供返回 true；否则返回 false。</returns>
-        private static bool IsCredentialsValid(RemoteCredentials credentials)
-        {
-            return credentials.GrantType switch
-            {
-                AuthGrantType.Password => !string.IsNullOrEmpty(credentials.Username),
-                AuthGrantType.ClientCredentials => !string.IsNullOrEmpty(credentials.ClientId),
-                _ => false,
-            };
-        }
-
-        /// <summary>
-        /// 根据 <see cref="AuthGrantType"/> 生成缺失凭据字段的错误提示。
-        /// </summary>
-        /// <param name="credentials">凭据实例（可能为 null）。</param>
-        /// <returns>错误提示字符串。</returns>
-        private static string GetMissingCredentialsMessage(RemoteCredentials? credentials)
-        {
-            if (credentials is null)
-                return "Credentials are required for authenticated connection.";
-
-            return credentials.GrantType switch
-            {
-                AuthGrantType.Password => "Username is required for Password grant type.",
-                AuthGrantType.ClientCredentials => "ClientId is required for ClientCredentials grant type.",
-                _ => $"Unsupported grant type: {credentials.GrantType}",
-            };
         }
 
         /// <summary>

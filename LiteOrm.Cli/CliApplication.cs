@@ -1,4 +1,6 @@
+using LiteOrm.Common;
 using LiteOrm.Mcp;
+using LiteOrm.Remote;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -12,11 +14,21 @@ namespace LiteOrm.Cli
     public static class CliApplication
     {
         private const string DefaultRemoteEnvironmentVariable = "LITEORM_REMOTE";
-        private const string DefaultInvokePath = "api/remote/invoke";
+        private const string ApiKeyEnvironmentVariable = "LITEORM_API_KEY";
+        private const string ApiKeyHeaderEnvironmentVariable = "LITEORM_API_KEY_HEADER";
+        private const string UsernameEnvironmentVariable = "LITEORM_USERNAME";
+        private const string PasswordEnvironmentVariable = "LITEORM_PASSWORD";
+        private const string SignInPathEnvironmentVariable = "LITEORM_SIGNIN_PATH";
+        private const string DefaultInvokePath = RemoteAuthDefaults.InvokePath;
 
         private static readonly HashSet<string> FlagOptions = new(StringComparer.OrdinalIgnoreCase)
         {
-            "allow-write", "include-total", "help", "version",
+            "allow-write", "include-total", "api-key-login", "help", "version",
+        };
+
+        private static readonly HashSet<string> MultiValueOptions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "header",
         };
 
         /// <summary>
@@ -58,7 +70,7 @@ namespace LiteOrm.Cli
                 if (positional[0] == "mcp")
                     return await RunMcpCommandAsync(positional, parsed, stdout, stderr, cancellationToken).ConfigureAwait(false);
 
-                var gateway = CreateGateway(parsed);
+                var gateway = await CreateGatewayAsync(parsed, cancellationToken).ConfigureAwait(false);
                 await using (gateway)
                 {
                     var result = await DispatchAsync(positional, parsed, gateway.Value, cancellationToken).ConfigureAwait(false);
@@ -245,7 +257,7 @@ namespace LiteOrm.Cli
                     + "and use liteorm_validate_expr to validate query expressions; write operations are available only when explicitly enabled.",
             };
 
-            await using var gateway = CreateGateway(parsed);
+            await using var gateway = await CreateGatewayAsync(parsed, cancellationToken).ConfigureAwait(false);
             var serverOptions = new ModelContextProtocol.Server.McpServerOptions();
             LiteOrmMcpServerBuilder.Apply(serverOptions, gateway.Value, options);
             await stderr.WriteLineAsync($"LiteOrm MCP stdio server started (remote: {parsed.GetRemoteUri()}, write: {(allowWrite ? "enabled" : "disabled")}).").ConfigureAwait(false);
@@ -255,7 +267,7 @@ namespace LiteOrm.Cli
             return 0;
         }
 
-        private static GatewayHandle CreateGateway(ParsedArgs parsed)
+        private static async Task<GatewayHandle> CreateGatewayAsync(ParsedArgs parsed, CancellationToken cancellationToken)
         {
             var remoteUri = parsed.GetRemoteUri();
             var invokePath = parsed.GetOption("invoke-path") ?? DefaultInvokePath;
@@ -266,7 +278,101 @@ namespace LiteOrm.Cli
                 UseCookies = false,
             };
             var httpClient = new HttpClient(handler) { BaseAddress = new Uri(remoteUri) };
-            return new GatewayHandle(new RemoteLiteOrmMcpGateway(httpClient, invokePath), httpClient);
+            try
+            {
+                await ApplyAuthAsync(parsed, httpClient, cancellationToken).ConfigureAwait(false);
+                return new GatewayHandle(new RemoteLiteOrmMcpGateway(httpClient, invokePath), httpClient);
+            }
+            catch
+            {
+                httpClient.Dispose();
+                throw;
+            }
+        }
+
+        private static async Task ApplyAuthAsync(ParsedArgs parsed, HttpClient httpClient, CancellationToken cancellationToken)
+        {
+            var apiKey = parsed.GetOption("api-key");
+            if (string.IsNullOrEmpty(apiKey))
+                apiKey = Environment.GetEnvironmentVariable(ApiKeyEnvironmentVariable);
+
+            var username = parsed.GetOption("username");
+            if (string.IsNullOrEmpty(username))
+                username = Environment.GetEnvironmentVariable(UsernameEnvironmentVariable);
+
+            var password = parsed.GetOption("password");
+            if (string.IsNullOrEmpty(password))
+                password = Environment.GetEnvironmentVariable(PasswordEnvironmentVariable);
+
+            var signInPath = parsed.GetOption("signin-path");
+            if (string.IsNullOrWhiteSpace(signInPath))
+                signInPath = Environment.GetEnvironmentVariable(SignInPathEnvironmentVariable);
+            signInPath = string.IsNullOrWhiteSpace(signInPath) ? RemoteAuthDefaults.SignInPath : signInPath!;
+
+            if (!string.IsNullOrEmpty(apiKey))
+            {
+                if (!string.IsNullOrWhiteSpace(username) || !string.IsNullOrEmpty(password))
+                    throw new CliUsageException("Options '--api-key' and '--username/--password' cannot be used together.");
+
+                if (parsed.HasFlag("api-key-login"))
+                {
+                    var ticket = await RemoteAuthProtocol.SignInAsync(httpClient, new RemoteCredentials
+                    {
+                        GrantType = AuthGrantType.ApiKey,
+                        ApiKey = apiKey,
+                    }, signInPath, cancellationToken).ConfigureAwait(false);
+
+                    if (string.IsNullOrWhiteSpace(ticket))
+                        throw new InvalidOperationException("Remote sign-in with API key failed: invalid API key or sign-in is not enabled on the server.");
+
+                    RemoteAuthProtocol.SetBearerTicket(httpClient.DefaultRequestHeaders, ticket!);
+                }
+                else
+                {
+                    var headerName = parsed.GetOption("api-key-header");
+                    if (string.IsNullOrWhiteSpace(headerName))
+                        headerName = Environment.GetEnvironmentVariable(ApiKeyHeaderEnvironmentVariable);
+                    headerName = string.IsNullOrWhiteSpace(headerName) ? RemoteAuthDefaults.ApiKeyHeader : headerName;
+                    try
+                    {
+                        RemoteAuthProtocol.SetApiKey(httpClient.DefaultRequestHeaders, apiKey!, headerName);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        throw new CliUsageException(ex.Message);
+                    }
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(username) || !string.IsNullOrEmpty(password))
+            {
+                if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password))
+                    throw new CliUsageException("Both '--username' and '--password' are required for remote sign-in.");
+
+                var ticket = await RemoteAuthProtocol.SignInAsync(httpClient, new RemoteCredentials
+                {
+                    GrantType = AuthGrantType.Password,
+                    Username = username,
+                    Password = password,
+                }, signInPath, cancellationToken).ConfigureAwait(false);
+
+                if (string.IsNullOrWhiteSpace(ticket))
+                    throw new InvalidOperationException("Remote sign-in failed: invalid credentials or authentication is not enabled on the server.");
+
+                RemoteAuthProtocol.SetBearerTicket(httpClient.DefaultRequestHeaders, ticket!);
+            }
+
+            foreach (var rawHeader in parsed.GetOptions("header"))
+            {
+                var separatorIndex = rawHeader.IndexOf(':');
+                if (separatorIndex <= 0)
+                    throw new CliUsageException("Option '--header' must be in the form 'Name: Value'.");
+                var headerName = rawHeader.Substring(0, separatorIndex).Trim();
+                var headerValue = rawHeader.Substring(separatorIndex + 1).Trim();
+                if (headerName.Length == 0)
+                    throw new CliUsageException("Option '--header' requires a non-empty header name.");
+                if (!httpClient.DefaultRequestHeaders.TryAddWithoutValidation(headerName, headerValue))
+                    throw new CliUsageException($"Invalid HTTP header '{headerName}'.");
+            }
         }
 
         private static string SerializeOutput(object result)
@@ -429,7 +535,19 @@ namespace LiteOrm.Cli
                         throw new CliUsageException($"Option '--{name}' requires a value.");
                     value = args[++i];
                 }
-                parsed.Options[name] = value;
+                if (MultiValueOptions.Contains(name))
+                {
+                    if (!parsed.MultiOptions.TryGetValue(name, out var values))
+                    {
+                        values = new List<string>();
+                        parsed.MultiOptions[name] = values;
+                    }
+                    values.Add(value);
+                }
+                else
+                {
+                    parsed.Options[name] = value;
+                }
             }
             return parsed;
         }
@@ -443,6 +561,13 @@ namespace LiteOrm.Cli
             Global options:
               --remote <uri>           LiteOrm.Remote.Server base URI (defaults to the LITEORM_REMOTE environment variable)
               --invoke-path <path>     Remote invocation path (default: api/remote/invoke)
+              --api-key <key>          API key for remote authentication (defaults to the LITEORM_API_KEY environment variable)
+              --api-key-header <name>  Request header for --api-key (default: X-Api-Key / LITEORM_API_KEY_HEADER)
+              --api-key-login          Exchange --api-key at the signin endpoint for a Bearer ticket instead of sending it directly
+              --username <name>        Username for remote sign-in (defaults to the LITEORM_USERNAME environment variable)
+              --password <password>    Password for remote sign-in (defaults to the LITEORM_PASSWORD environment variable)
+              --signin-path <path>     Remote sign-in path (default: api/remote/signin / LITEORM_SIGNIN_PATH)
+              --header <Name: Value>   Additional HTTP request header for remote calls (repeatable)
               --allow-write            Allow write operations / expose write tools to MCP clients
               --help, -h               Show help
               --version, -v            Show version
@@ -467,13 +592,17 @@ namespace LiteOrm.Cli
               data update-where --entity <name> --update-expr <json|@file> [--table-args a,b] [--allow-write]
 
             MCP service:
-              mcp serve --remote <uri> [--allow-write]
+              mcp serve --remote <uri> [--allow-write] [--api-key <key> | --username <name> --password <password>]
                   Start an MCP stdio server for AI clients; tools map one-to-one to the commands above,
                   plus MCP resources (liteorm://entities, liteorm://services, and templates).
 
             Examples:
               liteorm-cli entity list --remote http://localhost:5000
               liteorm-cli entity describe SqliteTestUser --remote http://localhost:5000
+              liteorm-cli entity list --remote http://localhost:5000 --api-key "your-api-key"
+              liteorm-cli entity list --remote http://localhost:5000 --api-key "your-api-key" --api-key-login
+              liteorm-cli entity list --remote http://localhost:5000 --username alice --password "your-password"
+              liteorm-cli entity list --remote http://localhost:5000 --header "Authorization: Bearer <token>"
               liteorm-cli expr validate --expr "{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"alice\"}}" --entity SqliteTestUser --remote http://localhost:5000
               liteorm-cli data query --entity SqliteTestUser --filter "{\"$\":\">=\",\"Left\":{\"#\":\"Age\"},\"Right\":{\"@\":18}}" --order-by "Age:desc" --take 10 --remote http://localhost:5000
             """;
@@ -482,11 +611,15 @@ namespace LiteOrm.Cli
         {
             public List<string> Positional { get; } = new();
             public Dictionary<string, string> Options { get; } = new(StringComparer.OrdinalIgnoreCase);
+            public Dictionary<string, List<string>> MultiOptions { get; } = new(StringComparer.OrdinalIgnoreCase);
             public HashSet<string> Flags { get; } = new(StringComparer.OrdinalIgnoreCase);
 
             public bool HasFlag(string name) => Flags.Contains(name);
 
             public string? GetOption(string name) => Options.TryGetValue(name, out var value) ? value : null;
+
+            public IReadOnlyList<string> GetOptions(string name)
+                => MultiOptions.TryGetValue(name, out var values) ? values : Array.Empty<string>();
 
             public string RequireOption(string name)
             {

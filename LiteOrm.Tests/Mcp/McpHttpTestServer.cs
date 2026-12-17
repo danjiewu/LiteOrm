@@ -1,10 +1,13 @@
+using LiteOrm.Common;
 using LiteOrm.Mcp;
 using LiteOrm.Remote.Server;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using System.Security.Claims;
 
 namespace LiteOrm.Tests.Mcp
 {
@@ -25,7 +28,7 @@ namespace LiteOrm.Tests.Mcp
 
         public string BaseAddress { get; }
 
-        public static async Task<McpHttpTestServer> StartAsync(bool enableWrite, CancellationToken cancellationToken)
+        public static async Task<McpHttpTestServer> StartAsync(bool enableWrite, CancellationToken cancellationToken, bool enableApiKeyAuth = false)
         {
             var dbPath = Path.Combine(Path.GetTempPath(), $"liteorm-mcp-http-{Guid.NewGuid():N}.db");
 
@@ -44,15 +47,69 @@ namespace LiteOrm.Tests.Mcp
             builder.Services.AddRemoteServer(options =>
             {
                 options.Assemblies = new[] { typeof(ILiteOrmMcpGateway).Assembly };
+                if (enableApiKeyAuth)
+                {
+                    options.Authentication.ValidateApiKey = (apiKey, _) =>
+                        ValueTask.FromResult(CreateApiKeyPrincipal(apiKey));
+                    options.Authentication.ValidateCredentials = (credentials, _) =>
+                    {
+                        if (credentials.GrantType == AuthGrantType.Password &&
+                            credentials.Username == "alice" &&
+                            credentials.Password == "demo-password")
+                        {
+                            return ValueTask.FromResult<ClaimsPrincipal?>(CreatePrincipal("alice", "LiteOrmUser"));
+                        }
+                        return ValueTask.FromResult<ClaimsPrincipal?>(null);
+                    };
+                }
             });
 
             var app = builder.Build();
+            if (enableApiKeyAuth)
+            {
+                app.UseRemoteAuthentication();
+                app.Use(async (context, next) =>
+                {
+                    if (context.Request.Path.StartsWithSegments("/mcp") ||
+                        context.Request.Path.StartsWithSegments("/api/remote/invoke"))
+                    {
+                        if (!context.User.IsInRole("LiteOrmUser"))
+                        {
+                            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                            return;
+                        }
+                    }
+                    await next();
+                });
+                app.MapGet("/test/whoami", (HttpContext context) => Results.Json(new
+                {
+                    name = context.User.Identity?.Name,
+                    roles = context.User.FindAll(ClaimTypes.Role).Select(c => c.Value).ToArray(),
+                }));
+            }
             app.MapLiteOrmMcp("/mcp");
             app.MapRemoteInvokeEndpoint();
             await app.StartAsync(cancellationToken).ConfigureAwait(false);
 
             var baseAddress = app.Urls.First();
             return new McpHttpTestServer(app, dbPath, baseAddress);
+        }
+
+        private static ClaimsPrincipal? CreateApiKeyPrincipal(string apiKey)
+        {
+            return apiKey switch
+            {
+                "alice-key" => CreatePrincipal("alice", "LiteOrmUser"),
+                "reader-key" => CreatePrincipal("reader", "LiteOrmReader"),
+                _ => null,
+            };
+        }
+
+        private static ClaimsPrincipal CreatePrincipal(string name, params string[] roles)
+        {
+            var claims = new[] { new Claim(ClaimTypes.Name, name) }
+                .Concat(roles.Select(role => new Claim(ClaimTypes.Role, role)));
+            return new ClaimsPrincipal(new ClaimsIdentity(claims, "LiteOrm.Test"));
         }
 
         public async ValueTask DisposeAsync()
