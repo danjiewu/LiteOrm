@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>14.0</LangVersion>
@@ -13,6 +13,7 @@
     <Description>LiteOrm CLI: metadata queries, Expr validation, runtime data access, and MCP stdio service (NativeAOT compatible)</Description>
     <IsPackable>false</IsPackable>
     <IsAotCompatible>true</IsAotCompatible>
+	<UseOptimizedPublish>true</UseOptimizedPublish>
     <PublishAot>true</PublishAot>
     <TrimMode>full</TrimMode>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
