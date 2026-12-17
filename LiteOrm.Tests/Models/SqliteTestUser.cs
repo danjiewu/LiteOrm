@@ -1,4 +1,5 @@
 using LiteOrm.Common;
+using System.ComponentModel;
 
 namespace LiteOrm.Tests.Models
 {
@@ -9,18 +10,23 @@ namespace LiteOrm.Tests.Models
     /// 该实体仅供在 SQLite 会话/宿主上执行的测试使用，与 MySql 的 <see cref="TestUser"/> 隔离。
     /// </summary>
     [Table("SqliteTestUsers")]
+    [Description("SQLite 测试用户")]
     public class SqliteTestUser
     {
         [Column("Id", IsPrimaryKey = true, IsIdentity = true)]
+        [Description("主键")]
         public int Id { get; set; }
 
         [Column("Name")]
+        [Description("用户名称")]
         public string? Name { get; set; }
 
         [Column("Age")]
+        [Description("年龄")]
         public int Age { get; set; }
 
         [Column("CreateTime")]
+        [Description("创建时间")]
         public DateTime CreateTime { get; set; }
     }
 }

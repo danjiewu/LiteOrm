@@ -134,7 +134,7 @@ namespace LiteOrm.Mcp
             yield return new ToolDefinition
             {
                 Name = "liteorm_list_entities",
-                Description = "List the LiteOrm entity catalog (entities/views marked with [Table]). Returns the entity short name (used as the 'entity' argument in other tools), table name, data source, column count, and primary key.",
+                Description = "List the LiteOrm entity catalog (entities/views marked with [Table]). Returns the entity short name (used as the 'entity' argument in other tools), description, table name, data source, column count, and primary key.",
                 InputSchema = Schema(
                     ("keyword", Str("Case-insensitive filter by entity name, full name, or table name"), false),
                     ("dataSource", Str("Exact data source name filter"), false)),
@@ -148,7 +148,7 @@ namespace LiteOrm.Mcp
             yield return new ToolDefinition
             {
                 Name = "liteorm_describe_entity",
-                Description = "Describe an entity's table schema: columns (property/column name, type, primary key, identity, computed, timestamp, nullable, length), insertable columns, updatable columns, primary key, and joined tables.",
+                Description = "Describe an entity's table schema: description, columns (property/column name, description, type, primary key, identity, computed, timestamp, nullable, length), insertable columns, updatable columns, primary key, and joined tables with descriptions.",
                 InputSchema = Schema(("entity", Str("Entity name (short name or full name); use liteorm_list_entities to discover entities"), true)),
                 Handler = async (args, ct) => await gateway.DescribeEntityAsync(new EntitySchemaRequest
                 {
@@ -159,7 +159,7 @@ namespace LiteOrm.Mcp
             yield return new ToolDefinition
             {
                 Name = "liteorm_list_services",
-                Description = "List service interfaces marked with [Service] (matching LiteOrm.Remote remote service names). Returns service name, method count, and permission summary.",
+                Description = "List service interfaces marked with [Service] (matching LiteOrm.Remote remote service names). Returns service name, description, method count, and permission summary.",
                 InputSchema = Schema(("keyword", Str("Case-insensitive filter by service name or full name"), false)),
                 Handler = async (args, ct) => await gateway.ListServicesAsync(new ServiceListRequest
                 {
@@ -170,7 +170,7 @@ namespace LiteOrm.Mcp
             yield return new ToolDefinition
             {
                 Name = "liteorm_describe_service",
-                Description = "Describe a service interface's methods and parameter metadata. Service names support generic forms (e.g. IEntityViewService<User>); method names follow [ServiceMethod] alias rules.",
+                Description = "Describe a service interface's description, methods, and parameter metadata (including method/parameter descriptions). Service names support generic forms (e.g. IEntityViewService<User>); method names follow [ServiceMethod] alias rules.",
                 InputSchema = Schema(("service", Str("Service name (non-generic short name or generic name like IEntityViewService<User>)"), true)),
                 Handler = async (args, ct) => await gateway.DescribeServiceAsync(new ServiceSchemaRequest
                 {

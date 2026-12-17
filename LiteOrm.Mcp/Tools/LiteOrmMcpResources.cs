@@ -57,7 +57,7 @@ namespace LiteOrm.Mcp
                         UriTemplate = "liteorm://entities/{entity}",
                         Name = "entity-schema",
                         Title = "Entity Schema",
-                        Description = "Table schema of the specified entity (columns, primary keys, identity columns, writable columns, joined tables)",
+                        Description = "Table schema of the specified entity (description, columns with descriptions, primary keys, identity columns, writable columns, joined tables)",
                         MimeType = "application/json",
                     },
                     new ResourceTemplate
@@ -65,7 +65,7 @@ namespace LiteOrm.Mcp
                         UriTemplate = "liteorm://services/{service}",
                         Name = "service-schema",
                         Title = "Service Schema",
-                        Description = "Methods and parameter metadata of the specified service interface (supports generic service names)",
+                        Description = "Description, methods, and parameter metadata of the specified service interface (supports generic service names)",
                         MimeType = "application/json",
                     },
                 },

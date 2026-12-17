@@ -184,17 +184,18 @@ All tools are invoked through `ILiteOrmMcpGateway`; tool results return `content
 
 | Tool | Required Parameters | Optional Parameters | Returns |
 |-|-|-|-|
-| `liteorm_list_entities` | none | `keyword`, `dataSource` | `[Table]` entity summaries: short name, type name, full name, table name, data source, column count, primary key property names |
-| `liteorm_describe_entity` | `entity` | none | Entity table schema: column definitions, primary key, identity column, timestamp column, insertable/updatable columns, joined tables |
-| `liteorm_list_services` | none | `keyword` | `[Service]` service interface summaries: name, method count, permission summary |
-| `liteorm_describe_service` | `service` | none | Service interface method/parameter metadata; supports generic service names (e.g. `IEntityViewService<User>`) and `[ServiceMethod]` alias rules |
+| `liteorm_list_entities` | none | `keyword`, `dataSource` | `[Table]` entity summaries: short name, type name, full name, description, table name, data source, column count, primary key property names |
+| `liteorm_describe_entity` | `entity` | none | Entity table schema: description, column definitions (with descriptions), primary key, identity column, timestamp column, insertable/updatable columns, joined tables (with descriptions) |
+| `liteorm_list_services` | none | `keyword` | `[Service]` service interface summaries: name, description, method count, permission summary |
+| `liteorm_describe_service` | `service` | none | Service interface description and method/parameter metadata (with descriptions); supports generic service names (e.g. `IEntityViewService<User>`) and `[ServiceMethod]` alias rules |
 
 Key response fields:
 
-- `liteorm_list_entities`: `entities[]` containing `name`, `typeName`, `fullName`, `tableName`, `dataSource`, `columnCount`, `primaryKeyColumns`.
-- `liteorm_describe_entity`: `tableName`, `dataSource`, `syncTable`, `columns[]` (`propertyName`/`columnName`/`propertyType`/`dbType`/`mode`, primary key/identity/computed/timestamp/index/unique/nullable/length/default, `hasExpression`, `hasConstantFilter`), `primaryKeyColumns`, `identityColumn`, `timestampColumn`, `insertableColumns`, `updatableColumns`, `joins[]`.
-- `liteorm_list_services`: `services[]` containing `name` (`[Service].Name` or type name), `fullName`, `methodCount`, `allowAnonymous`, `allowRoles`.
-- `liteorm_describe_service`: `name`, `fullName`, `isGeneric`, `allowAnonymous`, `allowRoles`, `methods[]` (`name` is the `[ServiceMethod].MethodName` alias or method name, `declaredName`, `returnType`, `isAsync`, `parameters[]` with `hasOutArgument`/`isCancellationToken`).
+- `liteorm_list_entities`: `entities[]` containing `name`, `typeName`, `fullName`, `description`, `tableName`, `dataSource`, `columnCount`, `primaryKeyColumns`.
+- `liteorm_describe_entity`: `description`, `tableName`, `dataSource`, `syncTable`, `columns[]` (`propertyName`/`columnName`/`propertyType`/`description`/`dbType`/`mode`, primary key/identity/computed/timestamp/index/unique/nullable/length/default, `hasExpression`, `hasConstantFilter`), `primaryKeyColumns`, `identityColumn`, `timestampColumn`, `insertableColumns`, `updatableColumns`, `joins[]` (with `description`).
+- `liteorm_list_services`: `services[]` containing `name` (`[Service].Name` or type name), `fullName`, `description`, `methodCount`, `allowAnonymous`, `allowRoles`.
+- `liteorm_describe_service`: `name`, `fullName`, `description`, `isGeneric`, `allowAnonymous`, `allowRoles`, `methods[]` (`name` is the `[ServiceMethod].MethodName` alias or method name, `declaredName`, `returnType`, `description`, `isAsync`, `parameters[]` with `description`/`hasOutArgument`/`isCancellationToken`).
+- All `description` fields come from `System.ComponentModel.DescriptionAttribute` (on the entity class, property, service interface, method, or parameter) and are `null` when not declared.
 
 Service method enumeration follows the same rules as `RemoteServiceDispatcher`: walk public methods of the interface and parent interfaces, exclude `[ServiceMethod(IsService = false)]`, and override the invocation name with `[ServiceMethod(MethodName = "...")]`.
 
