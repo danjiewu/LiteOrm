@@ -207,7 +207,7 @@ Service method enumeration follows the same rules as `RemoteServiceDispatcher`: 
 `expr` uses the LiteOrm Expr serialization format directly:
 
 ```json
-{"$": "==", "Left": {"#": "Name"}, "Right": {"@": "alice"}}
+{"==": [{"#": "Name"}, {"@": "alice"}]}
 ```
 
 The tool only deserializes and validates the expression according to the mode; it does not generate or execute SQL.
@@ -266,7 +266,7 @@ var schema = await client.CallToolAsync(new CallToolRequestParams
     },
 });
 
-var filterJson = """{"$":">=","Left":{"#":"Age"},"Right":{"@":18}}""";
+var filterJson = """{">=":[{"#":"Age"},{"@":18}]}""";
 var validation = await client.CallToolAsync(new CallToolRequestParams
 {
     Name = "liteorm_validate_expr",

@@ -50,14 +50,14 @@ The list endpoint receives a single JSON string. The JSON below is the complete 
     "$orderby": {
       "$where": null,
       "Where": {
-        "$and": [
-          { "$": "in", "Left": { "#": "DeptId" },
-            "Right": { "$": "sql", "Key": "DeptSubTree", "Arg": { "@": 1001 } } },
-          { "$": ">=", "Left": { "#": "CreatedTime" },
-            "Right": { "$": "func", "AddDays": [ { "$": "func", "Now": [] }, { "@": -7 } ] } },
-          { "$": "==", "Left": { "#": "Status" }, "Right": { "@": 1 } },
-          { "$": ">=", "Left": { "#": "Amount" }, "Right": { "@": 100 } },
-          { "$": "contains", "Left": { "#": "OrderNo" }, "Right": { "@": "SO2026" } }
+        "&": [
+          { "in": [ { "#": "DeptId" },
+            { "$": "sql", "Key": "DeptSubTree", "Arg": { "@": 1001 } } ] },
+          { ">=": [ { "#": "CreatedTime" },
+            { "$fn": [ "AddDays", { "$fn": [ "NOW" ] }, { "@": -7 } ] } ] },
+          { "==": [ { "#": "Status" }, { "@": 1 } ] },
+          { ">=": [ { "#": "Amount" }, { "@": 100 } ] },
+          { "contains": [ { "#": "OrderNo" }, { "@": "SO2026" } ] }
         ]
       }
     },
@@ -83,10 +83,10 @@ List<SaleOrder> items = await orderService.SearchAsync(query, cancellationToken:
 
 Key points:
 
-- Keys beginning with `$` denote operators or segment types, `#` denotes a column, and `@` denotes a parameter; the complete shape is documented in [Expr JSON Serialization Format](../extensibility/expr-serialization.en.md).
+- Keys beginning with `$` denote segments or special expressions (`$section`, `$fn`, `$sql`, etc.), `#` denotes a column, `@` denotes a parameter, `&` / `|` / `!` compose logic, binary operations are written as `{"<op>":[Left,Right]}`, and constant scalars are written bare; the complete shape is documented in [Expr JSON Serialization Format](../extensibility/expr-serialization.en.md).
 - Segments nest by layer: `$section` wraps `$orderby`, which wraps `$where`; each inner segment sits on the key named by its `$` marker, while its own properties (`Skip` / `Take`, `OrderBys`, `Where`) stay at the same level as the marker.
-- When an optional filter is absent, its node is simply missing from the `$and` array, so no extra condition appears in the generated SQL.
-- The department tree uses a `$sql` segment (see §3) and the last 7 days use the `Now` / `AddDays` functions (see 2.2); like every other condition they are eventually parameterized as `@0`, `@1`. The `DeptSubTree` handler must be registered in the current process, otherwise the segment renders as empty (see 5.4).
+- When an optional filter is absent, its node is simply missing from the `&` array, so no extra condition appears in the generated SQL.
+- The department tree uses a `{"$":"sql",...}` segment (see §3) and the last 7 days use the `NOW` / `AddDays` functions (`{"$fn":[...]}`, see 2.2); like every other condition they are eventually parameterized as `@0`, `@1`. The `DeptSubTree` handler must be registered in the current process, otherwise the segment renders as empty (see 5.4).
 - Sorting appends `Id` after `Amount` as a unique tiebreaker so paging cannot repeat or skip rows.
 - Both statements share the result of one deserialization: `CountAsync` receives only `filter`, while `SearchAsync` receives the whole `query`, so sorting and paging never enter the counting SQL.
 - In production the JSON should be validated with `ExprValidator`, restricting the fields and operators the frontend may reference, as described in [Security](../advanced-topics/security.en.md).
@@ -132,7 +132,7 @@ The complete query in 1.3 is already executable; this section explains the filte
 
 ### 2.1 Counting vs. the Page
 
-`CountAsync` accepts only a condition, so it wraps that condition in a `WHERE` clause and renders `SELECT Count(1)`, which means the count SQL never carries sorting or paging; `SearchAsync` accepts any `Expr`, supplies the table and query columns from the Service entity type, and renders sorting and paging exactly as they appear in the JSON. The `$and` array may hold any number of conditions or just one, and all parameter values travel in `@` nodes into `context.OutputParams` rather than being spliced into the SQL text. A `contains` node corresponds to Lambda `Contains`, and the framework adds wildcards on both sides of the parameter as well as handling escaping and parameterization.
+`CountAsync` accepts only a condition, so it wraps that condition in a `WHERE` clause and renders `SELECT Count(1)`, which means the count SQL never carries sorting or paging; `SearchAsync` accepts any `Expr`, supplies the table and query columns from the Service entity type, and renders sorting and paging exactly as they appear in the JSON. The `&` array may hold any number of conditions or just one, and all parameter values travel in `@` nodes into `context.OutputParams` rather than being spliced into the SQL text. A `contains` node corresponds to Lambda `Contains`, and the framework adds wildcards on both sides of the parameter as well as handling escaping and parameterization.
 
 ### 2.2 "Last 7 Days": Function or Parameter
 
@@ -140,12 +140,12 @@ The same "last 7 days" condition has two JSON forms, and they differ both in the
 
 ```json
 // Function: recompute with the database's current time on every execution
-{ "$": ">=", "Left": { "#": "CreatedTime" },
-  "Right": { "$": "func", "AddDays": [ { "$": "func", "Now": [] }, { "@": -7 } ] } }
+{ ">=": [ { "#": "CreatedTime" },
+  { "$fn": [ "AddDays", { "$fn": [ "NOW" ] }, { "@": -7 } ] } ] }
 
 // Parameter: the point in time is fixed when the JSON is produced
-{ "$": ">=", "Left": { "#": "CreatedTime" },
-  "Right": { "$datetime": "2026-10-18T13:53:02.2826566+08:00" } }
+{ ">=": [ { "#": "CreatedTime" },
+  { "$datetime": "2026-10-18T13:53:02.2826566+08:00" } ] }
 ```
 
 SQLite renders the two forms as follows:
@@ -176,7 +176,7 @@ The choice depends on whether the condition expresses a rule or a fact. Live das
 
 ## 3. Department-Tree Filtering
 
-The query in 1.3 replaces the equality condition on the current department with a department subtree: the right-hand side of `"$": "in"` is no longer a department Id but a subtree fragment, while every other condition stays unchanged. The difficulty lies in how the subtree becomes SQL: Oracle uses `CONNECT BY`, while the other dialects use a recursive CTE.
+The query in 1.3 replaces the equality condition on the current department with a department subtree: the right-hand side of the `in` node (`{"in":[Left,Right]}`) is no longer a department Id but a subtree fragment, while every other condition stays unchanged. The difficulty lies in how the subtree becomes SQL: Oracle uses `CONNECT BY`, while the other dialects use a recursive CTE.
 
 The two approaches below implement the same `DeptSubTree` fragment, and either one may be chosen; section 3.4 gives the JSON for each option.
 
@@ -380,15 +380,15 @@ LambdaExprConverter.RegisterMethodHandler(
 Option A replaces the right-hand side with a `$sql` node carrying an `Arg` that is written as a parameter according to the `Expr` JSON rules:
 
 ```json
-{ "$": "in", "Left": { "#": "DeptId" },
-  "Right": { "$": "sql", "Key": "DeptSubTree", "Arg": { "@": 1001 } } }
+{ "in": [ { "#": "DeptId" },
+  { "$": "sql", "Key": "DeptSubTree", "Arg": { "@": 1001 } } ] }
 ```
 
 Option B replaces the right-hand side with a function-call node whose argument array also contains a single department Id:
 
 ```json
-{ "$": "in", "Left": { "#": "DeptId" },
-  "Right": { "$": "func", "DeptSubTree": [ { "@": 1001 } ] } }
+{ "in": [ { "#": "DeptId" },
+  { "$fn": [ "DeptSubTree", { "@": 1001 } ] } ] }
 ```
 
 Replacing only this one condition node while leaving every other node untouched produces the new query JSON for "department tree + last 7 days + optional filters".
@@ -404,7 +404,7 @@ Sorting and paging are not additional request parameters but two segment layers 
   "$section": {
     "$orderby": {
       "$where": null,
-      "Where": { "$and": [ ... ] }
+      "Where": { "&": [ ... ] }
     },
     "OrderBys": [
       { "Field": { "#": "Amount" }, "Asc": false },
@@ -508,7 +508,7 @@ query = SetFilter(query, (LogicExpr?)JsonSerializer.Deserialize<Expr>(store.Load
 
 ### 5.2 Two Semantics for "Last 7 Days" After Reload
 
-The two forms from 2.2 mean completely different things once reloaded. The function form, with `Now` and `AddDays` inside `$func`, saves the rule "last 7 days", so opening it today means 10-18 through 10-25 while opening it next week means 10-25 through 11-01, which makes it suitable for live dashboards and always-on filters. The parameter form, written as `$datetime`, saves the fact "since 10-18", so rerunning it at any later time returns the same rows, which makes it suitable for reconciliation, exports, and audit trails. The decision rule is straightforward: if the user explicitly selects a date range in the UI, use a parameter, and if the user selects a relative option such as "last N days", use a function.
+The two forms from 2.2 mean completely different things once reloaded. The function form, with `NOW` and `AddDays` inside `$fn`, saves the rule "last 7 days", so opening it today means 10-18 through 10-25 while opening it next week means 10-25 through 11-01, which makes it suitable for live dashboards and always-on filters. The parameter form, written as `$datetime`, saves the fact "since 10-18", so rerunning it at any later time returns the same rows, which makes it suitable for reconciliation, exports, and audit trails. The decision rule is straightforward: if the user explicitly selects a date range in the UI, use a parameter, and if the user selects a relative option such as "last N days", use a function.
 
 ### 5.3 Add More Conditions After Reload
 
@@ -680,7 +680,7 @@ When something goes wrong, the following checklist suggests an order of investig
 
 - Empty tree SQL: the `DeptSubTree` key is not registered, or `GenericSqlExpr` is not wrapped with `AsValue()`.
 - SQLite emits `CONNECT BY`: `RegisterFunctionSqlHandler` was not registered on a concrete type such as `OracleBuilder`.
-- SQL changed after reload: determine whether the saved form is a function or a parameter by looking for `"Now"` or `"$datetime"` in the JSON.
+- SQL changed after reload: determine whether the saved form is a function or a parameter by looking for `$fn` (such as `NOW` / `AddDays`) or `"$datetime"` in the JSON.
 - Sorting or paging has no effect: confirm that the `$orderby` / `$section` layers exist and sit at the correct level in the JSON.
 - Reload fails: verify that `Arg` is written as Expr JSON, with a numeric parameter written as `{"@": 1001}`.
 - Duplicate rows across pages: sorting lacks a unique tiebreaker column.

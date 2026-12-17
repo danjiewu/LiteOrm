@@ -826,24 +826,25 @@ var runningTotal = Func("SUM", Prop("Amount"))
 
 ## 十一、Expr JSON、前端查询与 SQL 调试
 
-序列化与反序列化直接使用 `System.Text.Json`（`ExprJsonConverter` 默认输出简洁模式）：
+序列化与反序列化直接使用 `System.Text.Json`（`ExprJsonConverter` 默认输出极简格式）：
 
 ```csharp
 string json = JsonSerializer.Serialize<Expr>(expr);
 Expr reloaded = JsonSerializer.Deserialize<Expr>(json)!;
 ```
 
-简洁模式标记：
+极简格式标记：
 
 | 标记 | 含义 |
 | --- | --- |
 | `#` | 列引用：`{"#":"Name"}`、`{"#":"T0.Name"}` |
-| `@` | 参数值：`{"@":42}`（反序列化为参数化 `ValueExpr`） |
-| 直接值 | 常量（`42`、`"abc"`、`{"$datetime":"..."}`） |
-| `$` | 操作符或片段类型：`{"$":"=="}`、`{"$":"func"}`、`{"$":"sql"}` |
-| `!` | 取反：`{"!":{"#":"IsActive"}}` |
-| `$and` / `$or` | 逻辑与 / 或 |
-| `$where` / `$select` / `$orderby` / `$section` / `$table` / `$join` / `$group` / `$having` | 查询结构片段 |
+| `@` | 变量值（参数）：`{"@":42}`（反序列化为参数化 `ValueExpr`） |
+| 直接值 | 常量标量/数组裸写：`42`、`"abc"`、`[1,2,3]`；CLR 类型标记：`{"$datetime":"..."}` |
+| `$const` | 常量字典（仅字典类型常量使用）：`{"$const":{"a":1}}` |
+| `<op>` | 二元运算：`{"==":[{"#":"Name"},{"@":"alice"}]}`、`{">=":[{"#":"Age"},{"@":18}]}`；值二元：`{"+":[{"#":"X"},{"@":1}]}` |
+| `&` / `\|` / `!` | 逻辑与 / 或 / 非：`{"&":[...]}`、`{"\|":[...]}`、`{"!":<expr>}` |
+| `$fn` / `$agg` | 普通函数 / 聚合函数：`{"$fn":["SUM",{"#":"Price"}]}`、`{"$agg":["COUNT",{"#":"Id"}]}`、零参数 `{"$fn":["NOW"]}` |
+| `$where` / `$select` / `$orderby` / `$section` / `$table` / `$join` / `$group` / `$having` | 查询结构片段（SqlSegment 格式未变）；`{"$":"sql",...}` 用于 GenericSql 等特殊表达式 |
 
 - 片段按层嵌套：`$section` 包 `$orderby`，`$orderby` 包 `$where`；每层自身属性（`Skip`/`Take`、`OrderBys`、`Where`）与 `$标记` 同级。
 - 比较操作符：`==`、`!=`、`>`、`>=`、`<`、`<=`；字符串/集合操作符：`in`、`notin`、`like`、`notlike`、`contains`、`notcontains`、`startswith`、`notstartswith`、`endswith`、`notendswith`、`regexp`、`notregexp`。

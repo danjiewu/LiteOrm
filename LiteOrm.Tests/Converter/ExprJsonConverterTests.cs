@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -10,6 +11,8 @@ namespace LiteOrm.Common.UnitTests
 {
     public class ExprJsonConverterTests
     {
+        private static readonly JsonSerializerOptions s_jsonOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
         [Fact]
         public void SerializeAndDeserialize_ValueExpr_RoundTrips()
         {
@@ -560,6 +563,277 @@ namespace LiteOrm.Common.UnitTests
 
             var ex = Assert.Throws<InvalidOperationException>(() => JsonSerializer.Serialize<Expr>(expr));
             Assert.Contains("MyCTE", ex.Message);
+        }
+
+        [Fact]
+        public void Serialize_LogicBinary_CompactFormat()
+        {
+            Expr varExpr = Expr.Prop("Age") > 18;
+            Assert.Equal("{\">\":[{\"#\":\"Age\"},{\"@\":18}]}", JsonSerializer.Serialize(varExpr, s_jsonOptions));
+            Assert.Equal(varExpr, JsonSerializer.Deserialize<Expr>("{\">\":[{\"#\":\"Age\"},{\"@\":18}]}"));
+
+            Expr constExpr = Expr.Prop("Age") == Expr.Const(18);
+            Assert.Equal("{\"==\":[{\"#\":\"Age\"},18]}", JsonSerializer.Serialize(constExpr, s_jsonOptions));
+            Assert.Equal(constExpr, JsonSerializer.Deserialize<Expr>("{\"==\":[{\"#\":\"Age\"},18]}"));
+        }
+
+        [Fact]
+        public void SerializeAndDeserialize_AllBinaryOperators_RoundTripInCompactFormat()
+        {
+            foreach (LogicOperator op in Enum.GetValues<LogicOperator>())
+            {
+                Expr expr = new LogicBinaryExpr(Expr.Prop("Field"), op, Expr.Value(1));
+                string json = JsonSerializer.Serialize(expr);
+                Assert.DoesNotContain("\"Left\"", json);
+                Assert.Equal(expr, JsonSerializer.Deserialize<Expr>(json));
+            }
+
+            foreach (ValueOperator op in Enum.GetValues<ValueOperator>())
+            {
+                Expr expr = new ValueBinaryExpr(Expr.Prop("Field"), op, Expr.Value(1));
+                string json = JsonSerializer.Serialize(expr);
+                Assert.DoesNotContain("\"Left\"", json);
+                Assert.Equal(expr, JsonSerializer.Deserialize<Expr>(json));
+            }
+
+            Assert.Equal("{\"%\":[{\"#\":\"X\"},{\"@\":1}]}", JsonSerializer.Serialize<Expr>(new ValueBinaryExpr(Expr.Prop("X"), ValueOperator.Modulo, Expr.Value(1))));
+        }
+
+        [Fact]
+        public void Serialize_AndOr_CompactFormatAndPreserveOrder()
+        {
+            var andExpr = new AndExpr(Expr.Prop("A") == 1, Expr.Prop("B") == 2, Expr.Prop("C") == 3);
+            Assert.Equal("{\"&\":[{\"==\":[{\"#\":\"A\"},{\"@\":1}]},{\"==\":[{\"#\":\"B\"},{\"@\":2}]},{\"==\":[{\"#\":\"C\"},{\"@\":3}]}]}", JsonSerializer.Serialize<Expr>(andExpr, s_jsonOptions));
+            Assert.Equal(andExpr, JsonSerializer.Deserialize<Expr>(JsonSerializer.Serialize<Expr>(andExpr, s_jsonOptions)));
+
+            var orExpr = new OrExpr(Expr.Prop("A") == 1, Expr.Prop("B") == 2);
+            Assert.Equal("{\"|\":[{\"==\":[{\"#\":\"A\"},{\"@\":1}]},{\"==\":[{\"#\":\"B\"},{\"@\":2}]}]}", JsonSerializer.Serialize<Expr>(orExpr, s_jsonOptions));
+            Assert.Equal(orExpr, JsonSerializer.Deserialize<Expr>(JsonSerializer.Serialize<Expr>(orExpr, s_jsonOptions)));
+
+            Assert.Equal("{\"&\":[]}", JsonSerializer.Serialize<Expr>(new AndExpr(), s_jsonOptions));
+            Assert.Equal("{\"|\":[]}", JsonSerializer.Serialize<Expr>(new OrExpr(), s_jsonOptions));
+            Assert.Equal(new AndExpr(), JsonSerializer.Deserialize<Expr>("{\"&\":[]}"));
+            Assert.Equal(new OrExpr(), JsonSerializer.Deserialize<Expr>("{\"|\":[]}"));
+
+            var single = new AndExpr(Expr.Prop("A") == 1);
+            Assert.Equal(single, JsonSerializer.Deserialize<Expr>("{\"&\":[{\"==\":[{\"#\":\"A\"},{\"@\":1}]}]}"));
+        }
+
+        [Fact]
+        public void Serialize_NotAndNestedLogic_CompactFormat()
+        {
+            Expr notExpr = new NotExpr(Expr.Prop("Id") == 1);
+            string notJson = JsonSerializer.Serialize(notExpr);
+            Assert.Equal("{\"!\":{\"==\":[{\"#\":\"Id\"},{\"@\":1}]}}", notJson);
+            Assert.Equal(notExpr, JsonSerializer.Deserialize<Expr>(notJson));
+
+            var valueBinary = new ValueBinaryExpr(Expr.Prop("X"), ValueOperator.Add, Expr.Value(1));
+            var nested = new LogicBinaryExpr(valueBinary, LogicOperator.GreaterThan, Expr.Const(10));
+            string nestedJson = JsonSerializer.Serialize<Expr>(nested, s_jsonOptions);
+            Assert.Equal("{\">\":[{\"+\":[{\"#\":\"X\"},{\"@\":1}]},10]}", nestedJson);
+            Assert.Equal(nested, JsonSerializer.Deserialize<Expr>(nestedJson));
+        }
+
+        [Theory]
+        [InlineData("{\"==\":[{\"#\":\"Age\"}]}")]
+        [InlineData("{\"==\":[{\"#\":\"Age\"},1,2]}")]
+        [InlineData("{\"==\":{\"#\":\"Age\"}}")]
+        [InlineData("{\"&\":{}}")]
+        [InlineData("{\"$const\":42}")]
+        public void Deserialize_InvalidCompactFormats_ThrowJsonException(string json)
+        {
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Expr>(json));
+        }
+
+        [Fact]
+        public void SerializeAndDeserialize_Function_CompactFormat()
+        {
+            Expr sum = new FunctionExpr("SUM", Expr.Prop("Price"));
+            string sumJson = JsonSerializer.Serialize(sum);
+            Assert.Equal("{\"$fn\":[\"SUM\",{\"#\":\"Price\"}]}", sumJson);
+            Assert.Equal(sum, JsonSerializer.Deserialize<Expr>(sumJson));
+
+            Expr count = new FunctionExpr("COUNT", Expr.Prop("Id")) { IsAggregate = true };
+            string countJson = JsonSerializer.Serialize(count);
+            Assert.Equal("{\"$agg\":[\"COUNT\",{\"#\":\"Id\"}]}", countJson);
+            var countResult = Assert.IsType<FunctionExpr>(JsonSerializer.Deserialize<Expr>(countJson));
+            Assert.True(countResult.IsAggregate);
+            Assert.Equal(count, countResult);
+
+            Expr coalesce = new FunctionExpr("COALESCE", Expr.Prop("Name"), Expr.Const("N/A"));
+            string coalesceJson = JsonSerializer.Serialize(coalesce);
+            Assert.Equal("{\"$fn\":[\"COALESCE\",{\"#\":\"Name\"},\"N/A\"]}", coalesceJson);
+            Assert.Equal(coalesce, JsonSerializer.Deserialize<Expr>(coalesceJson));
+
+            Expr now = Expr.Now();
+            string nowJson = JsonSerializer.Serialize(now);
+            Assert.Equal("{\"$fn\":[\"Now\"]}", nowJson);
+            Assert.Equal(now, JsonSerializer.Deserialize<Expr>(nowJson));
+
+            var unnamed = new FunctionExpr();
+            string unnamedJson = JsonSerializer.Serialize(unnamed);
+            Assert.Equal("{\"$fn\":[null]}", unnamedJson);
+            var unnamedResult = Assert.IsType<FunctionExpr>(JsonSerializer.Deserialize<Expr>(unnamedJson));
+            Assert.Null(unnamedResult.FunctionName);
+            Assert.Equal(unnamed, unnamedResult);
+
+            var emptyName = new FunctionExpr("");
+            string emptyNameJson = JsonSerializer.Serialize(emptyName);
+            Assert.Equal("{\"$fn\":[\"\"]}", emptyNameJson);
+            var emptyNameResult = Assert.IsType<FunctionExpr>(JsonSerializer.Deserialize<Expr>(emptyNameJson));
+            Assert.Equal("", emptyNameResult.FunctionName);
+            Assert.Equal(emptyName, emptyNameResult);
+
+            Expr ifExpr = Expr.If(Expr.Prop("A") == 1, Expr.Const("x"), Expr.Const("y"));
+            string ifJson = JsonSerializer.Serialize(ifExpr);
+            Assert.StartsWith("{\"$fn\":[\"CASE\",", ifJson);
+            Assert.Equal(ifExpr, JsonSerializer.Deserialize<Expr>(ifJson));
+        }
+
+        [Fact]
+        public void Deserialize_LegacyFunctionFormats_AreSupported()
+        {
+            var compact = Assert.IsType<FunctionExpr>(JsonSerializer.Deserialize<Expr>("{\"$\":\"func\",\"SUM\":[{\"#\":\"Price\"}]}"));
+            Assert.Equal("SUM", compact.FunctionName);
+            Assert.Single(compact.Args);
+            Assert.False(compact.IsAggregate);
+
+            var aggregate = Assert.IsType<FunctionExpr>(JsonSerializer.Deserialize<Expr>("{\"$\":\"func\",\"COUNT\":[{\"#\":\"Id\"}],\"IsAggregate\":true}"));
+            Assert.Equal("COUNT", aggregate.FunctionName);
+            Assert.True(aggregate.IsAggregate);
+
+            var full = Assert.IsType<FunctionExpr>(JsonSerializer.Deserialize<Expr>("{\"$\":\"func\",\"FunctionName\":\"SUM\",\"Args\":[{\"#\":\"Price\"}]}"));
+            Assert.Equal("SUM", full.FunctionName);
+            Assert.Single(full.Args);
+        }
+
+        [Theory]
+        [InlineData("{\"$fn\":[]}")]
+        [InlineData("{\"$fn\":[123,{\"#\":\"A\"}]}")]
+        [InlineData("{\"$agg\":{\"SUM\":[]}}")]
+        public void Deserialize_InvalidCompactFunction_ThrowsJsonException(string json)
+        {
+            Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Expr>(json));
+        }
+
+        [Fact]
+        public void Serialize_ValueExpr_KeepsMinimalForms()
+        {
+            Assert.Equal("42", JsonSerializer.Serialize<Expr>(new ValueExpr(42) { IsConst = true }));
+            Assert.Equal("\"a\"", JsonSerializer.Serialize<Expr>(new ValueExpr("a") { IsConst = true }));
+            Assert.Equal("{\"@\":42}", JsonSerializer.Serialize<Expr>(new ValueExpr(42)));
+            Assert.Equal("[1,2,3]", JsonSerializer.Serialize<Expr>(new ValueExpr(new[] { 1, 2, 3 }) { IsConst = true }));
+            Assert.Equal("{\"#\":\"Id\"}", JsonSerializer.Serialize<Expr>(new ValueExpr(Expr.Prop("Id"))));
+        }
+
+        [Fact]
+        public void SerializeAndDeserialize_ConstDictionary_UsesConstKeyword()
+        {
+            var value = new Dictionary<string, object> { ["a"] = 1 };
+            var expr = new ValueExpr(value) { IsConst = true };
+            string json = JsonSerializer.Serialize<Expr>(expr);
+            Assert.Equal("{\"$const\":{\"a\":1}}", json);
+            var result = Assert.IsType<ValueExpr>(JsonSerializer.Deserialize<Expr>(json));
+            Assert.True(result.IsConst);
+            var dict = Assert.IsType<Dictionary<string, object>>(result.Value);
+            Assert.Equal(1, dict["a"]);
+
+            string emptyJson = JsonSerializer.Serialize<Expr>(new ValueExpr(new Dictionary<string, object>()) { IsConst = true });
+            Assert.Equal("{\"$const\":{}}", emptyJson);
+            var emptyResult = Assert.IsType<ValueExpr>(JsonSerializer.Deserialize<Expr>(emptyJson));
+            Assert.True(emptyResult.IsConst);
+            Assert.Empty(Assert.IsType<Dictionary<string, object>>(emptyResult.Value));
+        }
+
+        [Theory]
+        [InlineData("{\"$const\":{\"#\":\"Age\"}}", "#")]
+        [InlineData("{\"$const\":{\"$\":\"x\"}}", "$")]
+        [InlineData("{\"$const\":{\"!\":true}}", "!")]
+        [InlineData("{\"$const\":{\"&\":1}}", "&")]
+        [InlineData("{\"$const\":{\"==\":2}}", "==")]
+        [InlineData("{\"$const\":{\"$fn\":\"x\"}}", "$fn")]
+        public void Deserialize_ConstDictionary_DoesNotParsePayloadAsExpr(string json, string key)
+        {
+            var result = Assert.IsType<ValueExpr>(JsonSerializer.Deserialize<Expr>(json));
+            Assert.True(result.IsConst);
+            var dict = Assert.IsType<Dictionary<string, object>>(result.Value);
+            Assert.True(dict.ContainsKey(key));
+        }
+
+        [Fact]
+        public void Deserialize_ValueExpr_RestoresIsConst()
+        {
+            var constScalar = Assert.IsType<ValueExpr>(JsonSerializer.Deserialize<Expr>("42"));
+            Assert.Equal(42, constScalar.Value);
+            Assert.True(constScalar.IsConst);
+
+            var constArray = Assert.IsType<ValueExpr>(JsonSerializer.Deserialize<Expr>("[1,2,3]"));
+            Assert.True(constArray.IsConst);
+            Assert.Equal(3, Assert.IsType<List<object>>(constArray.Value).Count);
+
+            var variable = Assert.IsType<ValueExpr>(JsonSerializer.Deserialize<Expr>("{\"@\":42}"));
+            Assert.Equal(42, variable.Value);
+            Assert.False(variable.IsConst);
+
+            var constDate = Assert.IsType<ValueExpr>(JsonSerializer.Deserialize<Expr>("{\"$datetime\":\"2024-01-15T10:30:45Z\"}"));
+            Assert.True(constDate.IsConst);
+            Assert.IsType<DateTime>(constDate.Value);
+
+            var fullConst = Assert.IsType<ValueExpr>(JsonSerializer.Deserialize<Expr>("{\"$\":\"value\",\"Value\":42,\"IsConst\":true}"));
+            Assert.True(fullConst.IsConst);
+            Assert.Equal(42, fullConst.Value);
+
+            var fullVar = Assert.IsType<ValueExpr>(JsonSerializer.Deserialize<Expr>("{\"$\":\"value\",\"Value\":42,\"IsConst\":false}"));
+            Assert.False(fullVar.IsConst);
+
+            var oldConst = Assert.IsType<ValueExpr>(JsonSerializer.Deserialize<Expr>("{\"$\":\"const\",\"Value\":42}"));
+            Assert.True(oldConst.IsConst);
+            Assert.Equal(42, oldConst.Value);
+
+            Assert.Null(JsonSerializer.Deserialize<Expr>("null"));
+        }
+
+        [Fact]
+        public void SerializeAndDeserialize_NativeTypesKeepForms()
+        {
+            var date = new DateTime(2024, 1, 15, 10, 30, 45, DateTimeKind.Utc);
+            Expr constDate = new ValueExpr(date) { IsConst = true };
+            string json = JsonSerializer.Serialize(constDate);
+            Assert.StartsWith("{\"$datetime\":", json);
+            var result = Assert.IsType<ValueExpr>(JsonSerializer.Deserialize<Expr>(json));
+            Assert.True(result.IsConst);
+            Assert.Equal(date, result.Value);
+
+            var guid = Guid.Parse("6f9619ff-8b86-d011-b42d-00c04fc964ff");
+            Expr varGuid = new ValueExpr(guid);
+            string guidJson = JsonSerializer.Serialize(varGuid);
+            Assert.Equal("{\"@\":{\"$guid\":\"6f9619ff-8b86-d011-b42d-00c04fc964ff\"}}", guidJson);
+            var guidResult = Assert.IsType<ValueExpr>(JsonSerializer.Deserialize<Expr>(guidJson));
+            Assert.False(guidResult.IsConst);
+            Assert.Equal(guid, guidResult.Value);
+        }
+
+        [Fact]
+        public void Deserialize_LegacyBinaryAndLogicFormats_AreSupported()
+        {
+            var legacy = Assert.IsType<LogicBinaryExpr>(JsonSerializer.Deserialize<Expr>("{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"alice\"}}"));
+            Assert.Equal(LogicOperator.Equal, legacy.Operator);
+            Assert.Equal("Name", Assert.IsType<PropertyExpr>(legacy.Left).PropertyName);
+            Assert.False(Assert.IsType<ValueExpr>(legacy.Right).IsConst);
+
+            var legacyAnd = Assert.IsType<AndExpr>(JsonSerializer.Deserialize<Expr>("{\"$and\":[{\"$\":\">=\",\"Left\":{\"#\":\"Age\"},\"Right\":{\"@\":18}},{\"$\":\"contains\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"a\"}}]}"));
+            Assert.Equal(2, legacyAnd.Count);
+            Assert.All(legacyAnd, item => Assert.IsType<LogicBinaryExpr>(item));
+
+            var legacyOr = Assert.IsType<OrExpr>(JsonSerializer.Deserialize<Expr>("{\"$or\":[{\"$\":\"==\",\"Left\":{\"#\":\"A\"},\"Right\":{\"@\":1}},{\"$\":\"==\",\"Left\":{\"#\":\"B\"},\"Right\":{\"@\":2}}]}"));
+            Assert.Equal(2, legacyOr.Count);
+
+            var legacyFull = Assert.IsType<LogicBinaryExpr>(JsonSerializer.Deserialize<Expr>("{\"$\":\"logic\",\"Operator\":\"GreaterThan\",\"Left\":{\"#\":\"Age\"},\"Right\":{\"@\":18}}"));
+            Assert.Equal(LogicOperator.GreaterThan, legacyFull.Operator);
+
+            var mixed = Assert.IsType<AndExpr>(JsonSerializer.Deserialize<Expr>("{\"&\":[{\"$\":\"==\",\"Left\":{\"#\":\"A\"},\"Right\":{\"@\":1}},{\">\":[{\"#\":\"B\"},{\"@\":2}]}]}"));
+            Assert.Equal(2, mixed.Count);
+            Assert.All(mixed, item => Assert.IsType<LogicBinaryExpr>(item));
         }
     }
 }

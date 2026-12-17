@@ -161,9 +161,7 @@ POST /api/DemoDepartments/page
 Content-Type: application/json
 
 {
-  "$": "==",
-  "Left": {"#": "Name"},
-  "Right": {"@": "IT"}
+  "==": [{"#": "Name"}, {"@": "IT"}]
 }
 ```
 
@@ -178,9 +176,7 @@ Content-Type: application/json
     "$orderby": {
       "$where": null,
       "Where": {
-        "$": "==",
-        "Left": {"#": "Name"},
-        "Right": {"@": "IT"}
+        "==": [{"#": "Name"}, {"@": "IT"}]
       }
     },
     "OrderBys": [

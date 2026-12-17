@@ -31,18 +31,9 @@ LiteOrm 在序列化 `SectionExpr -> OrderByExpr -> WhereExpr` 时，输出形�
     "$orderby": {
       "$where": null,
       "Where": {
-        "$": "and",
-        "Items": [
-          {
-            "$": "==",
-            "Left": { "#": "Status" },
-            "Right": { "@": "Pending" }
-          },
-          {
-            "$": ">=",
-            "Left": { "#": "TotalAmount" },
-            "Right": { "@": 300 }
-          }
+        "&": [
+          { "==": [{ "#": "Status" }, { "@": "Pending" }] },
+          { ">=": [{ "#": "TotalAmount" }, { "@": 300 }] }
         ]
       }
     },
@@ -73,10 +64,9 @@ LiteOrm 在序列化 `SectionExpr -> OrderByExpr -> WhereExpr` 时，输出形�
 
 ```javascript
 const logicExpr = {
-    "$": "and",
-    "Items": [
-        { "$": "==", "Left": { "#": "Status" }, "Right": { "@": "Pending" } },
-        { "$": ">=", "Left": { "#": "TotalAmount" }, "Right": { "@": 300 } }
+    "&": [
+        { "==": [{ "#": "Status" }, { "@": "Pending" }] },
+        { ">=": [{ "#": "TotalAmount" }, { "@": 300 }] }
     ]
 };
 ```
@@ -120,9 +110,7 @@ const payload = {
         "$orderby": {
             "$where": null,
             "Where": {
-                "$": "contains",
-                "Left": { "#": "CustomerName" },
-                "Right": { "@": "Contoso" }
+                "contains": [{ "#": "CustomerName" }, { "@": "Contoso" }]
             }
         },
         "OrderBys": [
@@ -177,9 +165,9 @@ LiteOrm 的 `Expr` 已经实现了结构化 `Equals/GetHashCode`，因此相同�
 
 ## 6. 常见误区
 
-### 6.1 直接写 `"$": "section"` / `Source`
+### 6.1 直接使用 `$section` 等片段标记
 
-推荐直接和 LiteOrm 实际序列化结果保持一致，而不是再包装一层自定义结构。
+推荐直接和 LiteOrm 当前序列化结果保持一致，使用 `$section` 等片段标记，而不是再包装一层自定义结构。
 
 ### 6.2 把 `Skip` / `Take` 塞进 `$section` 对象内部
 

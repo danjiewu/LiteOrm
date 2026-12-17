@@ -182,7 +182,7 @@ namespace LiteOrm.Common
                     // 非对象直接视为常量值
                     if (reader.TokenType != JsonTokenType.StartObject)
                     {
-                        return (T)(Expr)new ValueExpr(ReadNative(ref reader, options));
+                        return (T)(Expr)new ValueExpr(ReadNative(ref reader, options)) { IsConst = true };
                     }
 
                     Expr? result = null;
@@ -211,6 +211,18 @@ namespace LiteOrm.Common
                             reader.Read();
                             result = new NotExpr(JsonSerializer.Deserialize(ref reader, GetTypeInfo<LogicExpr>()));
                         }
+                        else if (propName == "$const")
+                        {
+                            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+                            {
+                                throw new JsonException($"Expected a JSON object for '$const'.");
+                            }
+                            result = new ValueExpr(ReadNative(ref reader, options)) { IsConst = true };
+                        }
+                        else if (propName == "$fn" || propName == "$agg")
+                        {
+                            result = ReadCompactFunction(ref reader, options, propName == "$agg");
+                        }
                         else if (propName.StartsWith("$"))
                         {
                             // 读取标识（可能是 "$": "like" 或 "$like": {...}）
@@ -218,7 +230,7 @@ namespace LiteOrm.Common
                             if (mark is not null && TryResolveNativeType(mark, out var nativeType))
                             {
                                 reader.Read();
-                                result = new ValueExpr(JsonSerializer.Deserialize(ref reader, GetTypeInfo(nativeType!)));
+                                result = new ValueExpr(JsonSerializer.Deserialize(ref reader, GetTypeInfo(nativeType!))) { IsConst = true };
                                 continue;
                             }
 
@@ -293,9 +305,17 @@ namespace LiteOrm.Common
                         }
                         else
                         {
-                            // 未识别的属性，跳过
-                            reader.Read();
-                            reader.Skip();
+                            Expr? compact = TryReadCompactOperator(ref reader, propName, options);
+                            if (compact is not null)
+                            {
+                                result = compact;
+                            }
+                            else
+                            {
+                                // 未识别的属性，跳过
+                                reader.Read();
+                                reader.Skip();
+                            }
                         }
                     }
 
@@ -532,6 +552,17 @@ namespace LiteOrm.Common
                 }
             }
 
+            private void WriteCompactBinary(Utf8JsonWriter writer, string opMarker, Expr? left, Expr? right, JsonSerializerOptions options)
+            {
+                writer.WriteStartObject();
+                writer.WritePropertyName(opMarker);
+                writer.WriteStartArray();
+                WriteExpr(writer, left, options);
+                WriteExpr(writer, right, options);
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+
             private void WriteExpr(Utf8JsonWriter writer, Expr? value, JsonSerializerOptions options)
             {
                 if (value is LambdaExpr lambda)
@@ -550,14 +581,42 @@ namespace LiteOrm.Common
                         return;
                     case AndExpr andExpr:
                         writer.WriteStartObject();
-                        writer.WritePropertyName("$and");
-                        JsonSerializer.Serialize(writer, andExpr.Items, GetTypeInfo(typeof(HashSet<LogicExpr>)));
+                        writer.WritePropertyName("&");
+                        writer.WriteStartArray();
+                        foreach (var item in andExpr) WriteExpr(writer, item, options);
+                        writer.WriteEndArray();
                         writer.WriteEndObject();
                         return;
                     case OrExpr orExpr:
                         writer.WriteStartObject();
-                        writer.WritePropertyName("$or");
-                        JsonSerializer.Serialize(writer, orExpr.Items, GetTypeInfo(typeof(HashSet<LogicExpr>)));
+                        writer.WritePropertyName("|");
+                        writer.WriteStartArray();
+                        foreach (var item in orExpr) WriteExpr(writer, item, options);
+                        writer.WriteEndArray();
+                        writer.WriteEndObject();
+                        return;
+                    case LogicBinaryExpr lb:
+                        if (_logicOperatorToJson.TryGetValue(lb.Operator, out var logicOpMark))
+                        {
+                            WriteCompactBinary(writer, logicOpMark, lb.Left, lb.Right, options);
+                            return;
+                        }
+                        break;
+                    case ValueBinaryExpr vb:
+                        if (_valueOperatorToJson.TryGetValue(vb.Operator, out var valueOpMark))
+                        {
+                            WriteCompactBinary(writer, valueOpMark, vb.Left, vb.Right, options);
+                            return;
+                        }
+                        break;
+                    case FunctionExpr fe:
+                        writer.WriteStartObject();
+                        writer.WritePropertyName(fe.IsAggregate ? "$agg" : "$fn");
+                        writer.WriteStartArray();
+                        if (fe.FunctionName is null) writer.WriteNullValue();
+                        else writer.WriteStringValue(fe.FunctionName);
+                        foreach (var param in fe.Args) WriteExpr(writer, param, options);
+                        writer.WriteEndArray();
                         writer.WriteEndObject();
                         return;
                     case ValueExpr ve:
@@ -571,12 +630,22 @@ namespace LiteOrm.Common
                         }
                         else if (ve.IsConst)
                         {
-                            // 常量值直接序列化                        
-                            WriteNative(writer, ve.Value, options);
+                            if (ve.Value is IDictionary)
+                            {
+                                writer.WriteStartObject();
+                                writer.WritePropertyName("$const");
+                                WriteNative(writer, ve.Value, options);
+                                writer.WriteEndObject();
+                            }
+                            else
+                            {
+                                // 常量值直接序列化
+                                WriteNative(writer, ve.Value, options);
+                            }
                         }
                         else
                         {
-                            // 变量值使用快捷方式 {"@": value}                        
+                            // 变量值使用快捷方式 {"@": value}
                             writer.WriteStartObject();
                             writer.WritePropertyName("@");
                             WriteNative(writer, ve.Value, options);
@@ -629,14 +698,10 @@ namespace LiteOrm.Common
                 {
                     LogicBinaryExpr be => _logicOperatorToJson.TryGetValue(be.Operator, out var symbol) ? symbol : "logic",
                     ValueBinaryExpr be => _valueOperatorToJson.TryGetValue(be.Operator, out var symbol) ? symbol : "bin",
-                    AndExpr => "and",
-                    OrExpr => "or",
                     ValueSet => "set",
-                    FunctionExpr => "func",
                     NotExpr => "not",
                     UnaryExpr => "unary",
                     GenericSqlExpr => "sql",
-                    ValueExpr vve => vve.IsConst ? "const" : "value",
                     ForeignExpr => "foreign",
                     TableExpr => "table",
                     TableJoinExpr => "join",
@@ -659,41 +724,26 @@ namespace LiteOrm.Common
                 switch (value)
                 {
                     case LogicBinaryExpr be:
+                        writer.WritePropertyName("Operator");
+                        writer.WriteStringValue(be.Operator.ToString());
                         writer.WritePropertyName("Left");
                         WriteExpr(writer, be.Left, options);
                         writer.WritePropertyName("Right");
                         WriteExpr(writer, be.Right, options);
                         break;
                     case ValueBinaryExpr be:
+                        writer.WritePropertyName("Operator");
+                        writer.WriteStringValue(be.Operator.ToString());
                         writer.WritePropertyName("Left");
                         WriteExpr(writer, be.Left, options);
                         writer.WritePropertyName("Right");
                         WriteExpr(writer, be.Right, options);
-                        break;
-                    case AndExpr and:
-                        writer.WritePropertyName("Items");
-                        writer.WriteStartArray();
-                        foreach (var item in and.Items) WriteExpr(writer, item, options);
-                        writer.WriteEndArray();
-                        break;
-                    case OrExpr or:
-                        writer.WritePropertyName("Items");
-                        writer.WriteStartArray();
-                        foreach (var item in or.Items) WriteExpr(writer, item, options);
-                        writer.WriteEndArray();
                         break;
                     case ValueSet set:
                         writer.WritePropertyName(set.JoinType.ToString());
                         writer.WriteStartArray();
                         foreach (var item in set.Items) WriteExpr(writer, item, options);
                         writer.WriteEndArray();
-                        break;
-                    case FunctionExpr fe:
-                        writer.WritePropertyName(fe.FunctionName ?? string.Empty);
-                        writer.WriteStartArray();
-                        foreach (var param in fe.Args) WriteExpr(writer, param, options);
-                        writer.WriteEndArray();
-                        if (fe.IsAggregate) writer.WriteBoolean("IsAggregate", true);
                         break;
                     case NotExpr ne2:
                         if (ne2.Operand is not null)
@@ -712,13 +762,6 @@ namespace LiteOrm.Common
                         {
                             writer.WritePropertyName("Arg");
                             WriteExpr(writer, ge.Arg, options);
-                        }
-                        break;
-                    case ValueExpr vve:
-                        if (vve.Value is not null)
-                        {
-                            writer.WritePropertyName("Value");
-                            WriteNative(writer, vve.Value, options);
                         }
                         break;
                     case ForeignExpr fe:
@@ -1241,6 +1284,93 @@ namespace LiteOrm.Common
                 return _jsonToNativeType.TryGetValue(typeMark, out type);
             }
 
+            private Expr? TryReadCompactOperator(ref Utf8JsonReader reader, string propName, JsonSerializerOptions options)
+            {
+                if (propName == "&")
+                {
+                    return new AndExpr(ReadCompactLogicItems(ref reader, options));
+                }
+                if (propName == "|")
+                {
+                    return new OrExpr(ReadCompactLogicItems(ref reader, options));
+                }
+                if (_jsonToLogicOperator.TryGetValue(propName, out var logicOp) || Enum.TryParse<LogicOperator>(propName, true, out logicOp))
+                {
+                    ReadCompactBinaryOperands(ref reader, options, out var left, out var right);
+                    return new LogicBinaryExpr(left, logicOp, right);
+                }
+                if (_jsonToValueOperator.TryGetValue(propName, out var valueOp) || Enum.TryParse<ValueOperator>(propName, true, out valueOp))
+                {
+                    ReadCompactBinaryOperands(ref reader, options, out var left, out var right);
+                    return new ValueBinaryExpr(left, valueOp, right);
+                }
+                return null;
+            }
+
+            private List<LogicExpr> ReadCompactLogicItems(ref Utf8JsonReader reader, JsonSerializerOptions options)
+            {
+                if (!reader.Read() || reader.TokenType != JsonTokenType.StartArray)
+                {
+                    throw new JsonException($"Expected an array of logic expressions.");
+                }
+                var items = new List<LogicExpr>();
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                {
+                    var item = JsonSerializer.Deserialize(ref reader, GetTypeInfo<LogicExpr>());
+                    if (item is not null) items.Add(item);
+                }
+                return items;
+            }
+
+            private void ReadCompactBinaryOperands(ref Utf8JsonReader reader, JsonSerializerOptions options, out ValueTypeExpr? left, out ValueTypeExpr? right)
+            {
+                if (!reader.Read() || reader.TokenType != JsonTokenType.StartArray)
+                {
+                    throw new JsonException($"Expected an array of two operands.");
+                }
+                if (!reader.Read() || reader.TokenType == JsonTokenType.EndArray)
+                {
+                    throw new JsonException($"Expected two operands.");
+                }
+                left = JsonSerializer.Deserialize(ref reader, GetTypeInfo<Expr>()).AsValue();
+                if (!reader.Read() || reader.TokenType == JsonTokenType.EndArray)
+                {
+                    throw new JsonException($"Expected two operands.");
+                }
+                right = JsonSerializer.Deserialize(ref reader, GetTypeInfo<Expr>()).AsValue();
+                if (!reader.Read() || reader.TokenType != JsonTokenType.EndArray)
+                {
+                    throw new JsonException($"Expected exactly two operands.");
+                }
+            }
+
+            private FunctionExpr ReadCompactFunction(ref Utf8JsonReader reader, JsonSerializerOptions options, bool isAggregate)
+            {
+                if (!reader.Read() || reader.TokenType != JsonTokenType.StartArray)
+                {
+                    throw new JsonException($"Expected an array for function definition.");
+                }
+                if (!reader.Read())
+                {
+                    throw new JsonException($"Unexpected end of JSON while reading function definition.");
+                }
+                if (reader.TokenType != JsonTokenType.String && reader.TokenType != JsonTokenType.Null)
+                {
+                    throw new JsonException($"The first element of a function array must be a string or null.");
+                }
+                var fe = new FunctionExpr();
+                if (reader.TokenType == JsonTokenType.String)
+                {
+                    fe.FunctionName = reader.GetString();
+                }
+                fe.IsAggregate = isAggregate;
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                {
+                    fe.Args.Add(JsonSerializer.Deserialize(ref reader, GetTypeInfo<Expr>()).AsValue());
+                }
+                return fe;
+            }
+
             private LogicBinaryExpr ReadLogicBinary(ref Utf8JsonReader reader, JsonSerializerOptions options, LogicOperator op = default)
             {
                 LogicOperator finalOp = op == default ? LogicOperator.Equal : op;
@@ -1640,6 +1770,18 @@ namespace LiteOrm.Common
                     {
                         reader.Read();
                         val = ReadNative(ref reader, options);
+                    }
+                    else if (reader.ValueTextEquals("IsConst"))
+                    {
+                        reader.Read();
+                        if (reader.TokenType == JsonTokenType.True || reader.TokenType == JsonTokenType.False)
+                        {
+                            isConst = reader.GetBoolean();
+                        }
+                        else if (reader.TokenType == JsonTokenType.String && bool.TryParse(reader.GetString(), out var parsedConst))
+                        {
+                            isConst = parsedConst;
+                        }
                     }
                     else
                     {

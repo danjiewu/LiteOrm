@@ -207,7 +207,7 @@ app.MapLiteOrmMcp("/mcp");
 `expr` 直接使用 LiteOrm Expr 序列化格式：
 
 ```json
-{"$": "==", "Left": {"#": "Name"}, "Right": {"@": "alice"}}
+{"==": [{"#": "Name"}, {"@": "alice"}]}
 ```
 
 该工具只反序列化并按模式校验表达式，不生成或执行 SQL。
@@ -266,7 +266,7 @@ var schema = await client.CallToolAsync(new CallToolRequestParams
     },
 });
 
-var filterJson = """{"$":">=","Left":{"#":"Age"},"Right":{"@":18}}""";
+var filterJson = """{">=":[{"#":"Age"},{"@":18}]}""";
 var validation = await client.CallToolAsync(new CallToolRequestParams
 {
     Name = "liteorm_validate_expr",

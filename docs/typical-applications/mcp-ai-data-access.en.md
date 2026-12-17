@@ -241,7 +241,7 @@ The agent says: "Find Zhang San's orders that have not shipped yet." The AI turn
 // tools/call: liteorm_validate_expr
 {
   "entity": "Order",
-  "expr": "{\"$and\":[{\"$\":\"==\",\"Left\":{\"#\":\"CustomerName\"},\"Right\":{\"@\":\"张三\"}},{\"$\":\"==\",\"Left\":{\"#\":\"Status\"},\"Right\":{\"@\":\"Pending\"}}]}"
+  "expr": "{\"&\":[{\"==\":[{\"#\":\"CustomerName\"},{\"@\":\"张三\"}]},{\"==\":[{\"#\":\"Status\"},{\"@\":\"Pending\"}]}]}"
 }
 ```
 
@@ -253,7 +253,7 @@ After `{ "valid": true, "exprType": "..." }` is returned, the AI executes the qu
 // tools/call: liteorm_query
 {
   "entity": "Order",
-  "filter": "{\"$and\":[{\"$\":\"==\",\"Left\":{\"#\":\"CustomerName\"},\"Right\":{\"@\":\"张三\"}},{\"$\":\"==\",\"Left\":{\"#\":\"Status\"},\"Right\":{\"@\":\"Pending\"}}]}",
+  "filter": "{\"&\":[{\"==\":[{\"#\":\"CustomerName\"},{\"@\":\"张三\"}]},{\"==\":[{\"#\":\"Status\"},{\"@\":\"Pending\"}]}]}",
   "orderBy": "CreatedAt:desc",
   "take": 5,
   "includeTotal": true
@@ -312,9 +312,9 @@ export LITEORM_API_KEY=alice-agent-key
 liteorm-cli entity list --keyword Order
 liteorm-cli entity describe Order
 liteorm-cli expr validate --entity Order \
-  --expr '{"$and":[{"$":"==","Left":{"#":"CustomerName"},"Right":{"@":"Zhang San"}},{"$":"==","Left":{"#":"Status"},"Right":{"@":"Pending"}}]}'
+  --expr '{"&":[{"==":[{"#":"CustomerName"},{"@":"Zhang San"}]},{"==":[{"#":"Status"},{"@":"Pending"}]}]}'
 liteorm-cli data query --entity Order \
-  --filter '{"$and":[{"$":"==","Left":{"#":"CustomerName"},"Right":{"@":"Zhang San"}},{"$":"==","Left":{"#":"Status"},"Right":{"@":"Pending"}}]}' \
+  --filter '{"&":[{"==":[{"#":"CustomerName"},{"@":"Zhang San"}]},{"==":[{"#":"Status"},{"@":"Pending"}]}]}' \
   --order-by "CreatedAt:desc" --take 5 --include-total
 
 # When writes are enabled on the server and a note is needed:

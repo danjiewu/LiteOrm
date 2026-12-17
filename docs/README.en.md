@@ -60,7 +60,7 @@ This is the main index of the LiteOrm documentation set. For deeper coverage, fo
 |[Expression Extension](./extensibility/expression-extension.en.md)|Custom expressions|
 |[Function Validator](./extensibility/function-validator.en.md)|Function validation|
 |[SqlBuilder](./extensibility/custom-sqlbuilder.en.md)|SQL dialect extensions|
-|[Expr Serialization Format](./extensibility/expr-serialization.en.md)|Compact vs. normal JSON modes compared|
+|[Expr Serialization Format](./extensibility/expr-serialization.en.md)|Minimal JSON format reference and examples|
 |[Frontend QueryString](./extensibility/frontend-querystring.en.md)|Driving server-side Expr queries from URL parameters|
 |[Frontend Native Expr](./extensibility/frontend-native-expr.en.md)|Posting Expr JSON in the LiteOrm serialization format|
 |[Domestic/Compatible Database SqlBuilder Guide](./extensibility/domestic-database-sqlbuilder.en.md)|Integrating DM, KingbaseES, GaussDB, OceanBase, TiDB and GreatDB|

@@ -826,24 +826,25 @@ var runningTotal = Func("SUM", Prop("Amount"))
 
 ## 11. Expr JSON, frontend queries and SQL debugging
 
-Serialize and deserialize with `System.Text.Json` (`ExprJsonConverter` emits the short format by default):
+Serialize and deserialize with `System.Text.Json` (`ExprJsonConverter` emits the minimal format by default):
 
 ```csharp
 string json = JsonSerializer.Serialize<Expr>(expr);
 Expr reloaded = JsonSerializer.Deserialize<Expr>(json)!;
 ```
 
-Short-format markers:
+Minimal-format markers:
 
 | Marker | Meaning |
 | --- | --- |
 | `#` | Column reference: `{"#":"Name"}`, `{"#":"T0.Name"}` |
-| `@` | Parameter value: `{"@":42}` (deserialized as a parameterized `ValueExpr`) |
-| Plain value | Constant (`42`, `"abc"`, `{"$datetime":"..."}`) |
-| `$` | Operator or segment type: `{"$":"=="}`, `{"$":"func"}`, `{"$":"sql"}` |
-| `!` | Negation: `{"!":{"#":"IsActive"}}` |
-| `$and` / `$or` | Logical AND / OR |
-| `$where` / `$select` / `$orderby` / `$section` / `$table` / `$join` / `$group` / `$having` | Query-structure segments |
+| `@` | Variable value (parameter): `{"@":42}` (deserialized as a parameterized `ValueExpr`) |
+| Plain value | Constant scalar/array written bare: `42`, `"abc"`, `[1,2,3]`; CLR type marker: `{"$datetime":"..."}` |
+| `$const` | Constant dictionary (dictionary constants only): `{"$const":{"a":1}}` |
+| `<op>` | Binary operation: `{"==":[{"#":"Name"},{"@":"alice"}]}`, `{">=":[{"#":"Age"},{"@":18}]}`; value binary: `{"+":[{"#":"X"},{"@":1}]}` |
+| `&` / `\|` / `!` | Logical AND / OR / NOT: `{"&":[...]}`, `{"\|":[...]}`, `{"!":<expr>}` |
+| `$fn` / `$agg` | Regular function / aggregate function: `{"$fn":["SUM",{"#":"Price"}]}`, `{"$agg":["COUNT",{"#":"Id"}]}`, zero-argument `{"$fn":["NOW"]}` |
+| `$where` / `$select` / `$orderby` / `$section` / `$table` / `$join` / `$group` / `$having` | Query-structure segments (SqlSegment shape unchanged); `{"$":"sql",...}` is used for special expressions such as GenericSql |
 
 - Segments nest by layer: `$section` wraps `$orderby`, which wraps `$where`; each layer's own properties (`Skip`/`Take`, `OrderBys`, `Where`) sit next to the `$` marker.
 - Comparison operators: `==`, `!=`, `>`, `>=`, `<`, `<=`; string/set operators: `in`, `notin`, `like`, `notlike`, `contains`, `notcontains`, `startswith`, `notstartswith`, `endswith`, `notendswith`, `regexp`, `notregexp`.

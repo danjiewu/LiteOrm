@@ -54,11 +54,11 @@ description: Use LiteOrm MCP tools or the liteorm-cli to inspect LiteOrm entity/
 ### Expr 工具
 
 - `liteorm_validate_expr`：`expr`（必填，JSON 对象或 JSON 字符串）、`entity?`、`mode?`（`query` 默认 / `minimum` / `any`）；返回 `valid`、`exprType`、`error?`。
-- Expr JSON 使用 LiteOrm 序列化格式，例如：
+- Expr JSON 使用 LiteOrm 极简格式，例如：
   ```json
-  {"$":"==","Left":{"#":"Name"},"Right":{"@":"alice"}}
+  {"==":[{"#":"Name"},{"@":"alice"}]}
   ```
-  `{"#":"Name"}` 引用属性，`{"@":value}` 表示值，`{"$and":[...]}` 表示逻辑与。校验通过不代表已执行 SQL。
+  `{"#":"Name"}` 引用属性，`{"@":value}` 表示变量值，常量标量直接裸写，`{"&":[...]}` / `{"|":[...]}` / `{"!":<expr>}` 表示逻辑组合，二元运算写作 `{"<op>":[Left,Right]}`。校验通过不代表已执行 SQL。
 
 ### 数据工具
 
@@ -97,13 +97,13 @@ liteorm-cli entity describe User
 liteorm-cli service list
 liteorm-cli service describe IEntityViewService
 
-liteorm-cli expr validate --entity User --expr '{"$":"==","Left":{"#":"Name"},"Right":{"@":"alice"}}'
+liteorm-cli expr validate --entity User --expr '{"==":[{"#":"Name"},{"@":"alice"}]}'
 
 liteorm-cli data query --entity User \
-  --filter '{"$":">=","Left":{"#":"Age"},"Right":{"@":18}}' \
+  --filter '{">=":[{"#":"Age"},{"@":18}]}' \
   --order-by "Age:desc" --skip 0 --take 10 --include-total
 
-liteorm-cli data count --entity User --filter '{"$":"==","Left":{"#":"Name"},"Right":{"@":"alice"}}'
+liteorm-cli data count --entity User --filter '{"==":[{"#":"Name"},{"@":"alice"}]}'
 liteorm-cli data get --entity User --id 1
 
 # 写操作：CLI 侧必须有 --allow-write，服务端也必须 EnableWriteOperations=true

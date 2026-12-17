@@ -62,7 +62,7 @@
 |[表达式扩展](./extensibility/expression-extension.md)|[Expression Extension](./extensibility/expression-extension.en.md)|自定义表达式|
 |[验证器](./extensibility/function-validator.md)|[Function Validator](./extensibility/function-validator.en.md)|函数验证机制|
 |[SqlBuilder](./extensibility/custom-sqlbuilder.md)|[SqlBuilder](./extensibility/custom-sqlbuilder.en.md)|SQL 方言扩展|
-|[Expr 序列化格式](./extensibility/expr-serialization.md)|[Expr Serialization Format](./extensibility/expr-serialization.en.md)|JSON 简洁模式与正常模式对比|
+|[Expr 序列化格式](./extensibility/expr-serialization.md)|[Expr Serialization Format](./extensibility/expr-serialization.en.md)|JSON 极简格式说明与示例|
 |[前端 QueryString 查询](./extensibility/frontend-querystring.md)|[Frontend QueryString](./extensibility/frontend-querystring.en.md)|用 URL 参数驱动后端 Expr 查询|
 |[前端原生 Expr 查询](./extensibility/frontend-native-expr.md)|[Frontend Native Expr](./extensibility/frontend-native-expr.en.md)|按 LiteOrm 序列化格式提交 Expr JSON|
 | [国产/兼容数据库 SqlBuilder 开发指南](./extensibility/domestic-database-sqlbuilder.md)|[Domestic/Compatible Database SqlBuilder Guide](./extensibility/domestic-database-sqlbuilder.en.md)|达梦、人大金仓、GaussDB、OceanBase、TiDB、GreatDB 接入指南|

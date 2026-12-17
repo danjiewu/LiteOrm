@@ -203,7 +203,7 @@ liteorm-cli service describe IEntityViewService
 ### 4.2 Expr 校验
 
 ```bash
-liteorm-cli expr validate --entity User --expr '{"$":"==","Left":{"#":"Name"},"Right":{"@":"alice"}}'
+liteorm-cli expr validate --entity User --expr '{"==":[{"#":"Name"},{"@":"alice"}]}'
 liteorm-cli expr validate --expr @filter.json --mode query
 ```
 
@@ -214,7 +214,7 @@ liteorm-cli expr validate --expr @filter.json --mode query
 
 ```bash
 liteorm-cli data query --entity User \
-  --filter '{"$":">=","Left":{"#":"Age"},"Right":{"@":18}}' \
+  --filter '{">=":[{"#":"Age"},{"@":18}]}' \
   --order-by "Age:desc,Name:asc" --skip 0 --take 10 --include-total
 
 liteorm-cli data count --entity User --filter @filter.json
@@ -291,11 +291,11 @@ liteorm-cli entity list --keyword User
 liteorm-cli entity describe User
 
 # 2. 校验查询条件
-liteorm-cli expr validate --entity User --expr '{"$":">=","Left":{"#":"Age"},"Right":{"@":18}}'
+liteorm-cli expr validate --entity User --expr '{">=":[{"#":"Age"},{"@":18}]}'
 
 # 3. 查询
 liteorm-cli data query --entity User \
-  --filter '{"$":">=","Left":{"#":"Age"},"Right":{"@":18}}' \
+  --filter '{">=":[{"#":"Age"},{"@":18}]}' \
   --order-by "Age:desc" --take 10 --include-total
 
 # 4. 写入（需服务端允许写且命令带 --allow-write）

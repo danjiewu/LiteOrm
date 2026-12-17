@@ -31,18 +31,9 @@ When LiteOrm serializes `SectionExpr -> OrderByExpr -> WhereExpr`, the output sh
     "$orderby": {
       "$where": null,
       "Where": {
-        "$": "and",
-        "Items": [
-          {
-            "$": "==",
-            "Left": { "#": "Status" },
-            "Right": { "@": "Pending" }
-          },
-          {
-            "$": ">=",
-            "Left": { "#": "TotalAmount" },
-            "Right": { "@": 300 }
-          }
+        "&": [
+          { "==": [{ "#": "Status" }, { "@": "Pending" }] },
+          { ">=": [{ "#": "TotalAmount" }, { "@": 300 }] }
         ]
       }
     },
@@ -73,10 +64,9 @@ Key points:
 
 ```javascript
 const logicExpr = {
-    "$": "and",
-    "Items": [
-        { "$": "==", "Left": { "#": "Status" }, "Right": { "@": "Pending" } },
-        { "$": ">=", "Left": { "#": "TotalAmount" }, "Right": { "@": 300 } }
+    "&": [
+        { "==": [{ "#": "Status" }, { "@": "Pending" }] },
+        { ">=": [{ "#": "TotalAmount" }, { "@": 300 }] }
     ]
 };
 ```
@@ -120,9 +110,7 @@ const payload = {
         "$orderby": {
             "$where": null,
             "Where": {
-                "$": "contains",
-                "Left": { "#": "CustomerName" },
-                "Right": { "@": "Contoso" }
+                "contains": [{ "#": "CustomerName" }, { "@": "Contoso" }]
             }
         },
         "OrderBys": [
@@ -177,9 +165,9 @@ LiteOrm's `Expr` already implements structured `Equals/GetHashCode`, so native E
 
 ## 6. Common Mistakes
 
-### 6.1 Writing `"$": "section"` / `Source` Directly
+### 6.1 Use Segment Markers Such as `$section` Directly
 
-It is recommended to stay consistent with LiteOrm's actual serialization output rather than wrapping in an extra custom structure.
+Stay consistent with LiteOrm's current serialization output and use segment markers such as `$section`, rather than wrapping in an extra custom structure.
 
 ### 6.2 Putting `Skip` / `Take` Inside the `$section` Object
 
