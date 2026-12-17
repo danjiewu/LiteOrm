@@ -4,6 +4,8 @@ using LiteOrm.Remote;
 using LiteOrm.Remote.Server;
 using LiteOrm.Service;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -135,34 +137,35 @@ namespace LiteOrm.Tests.Mcp
                 var dispatcher = scope.ServiceProvider.GetRequiredService<RemoteServiceDispatcher>();
                 var remote = new RemoteLiteOrmMcpGateway(new LoopbackTransport(dispatcher));
 
-                var server = new McpServer(new LiteOrmMcpOptions
+                var options = new LiteOrmMcpOptions
                 {
                     ServerName = "liteorm-remote-test",
                     EnableWriteOperations = false,
-                }, remote);
+                };
+                await using var session = await McpInProcessSession.StartAsync(remote, options, provider, clientOptions: null, cancellationToken: ct);
+                var client = session.Client;
 
                 // initialize
-                var init = await CallAsync(server, "initialize", new JsonObject { ["protocolVersion"] = "2025-06-18" }, ct);
-                Assert.Equal("liteorm-remote-test", init["result"]!["serverInfo"]!["name"]!.GetValue<string>());
+                Assert.Equal("liteorm-remote-test", client.ServerInfo?.Name);
 
                 // tools/list：默认不暴露写工具
-                var tools = await CallAsync(server, "tools/list", null, ct);
-                var toolNames = tools["result"]!["tools"]!.AsArray().Select(t => t!["name"]!.GetValue<string>()).ToList();
+                var tools = await client.ListToolsAsync(new ListToolsRequestParams(), ct);
+                var toolNames = tools.Tools.Select(t => t.Name).ToList();
                 Assert.Contains("liteorm_list_entities", toolNames);
                 Assert.DoesNotContain("liteorm_insert", toolNames);
 
                 // tools/call：实体列表
-                var call = await CallAsync(server, "tools/call", new JsonObject
+                var call = await client.CallToolAsync(new CallToolRequestParams
                 {
-                    ["name"] = "liteorm_list_entities",
-                    ["arguments"] = new JsonObject { ["keyword"] = SqliteTestUser },
+                    Name = "liteorm_list_entities",
+                    Arguments = McpTestHost.ToArguments(new JsonObject { ["keyword"] = SqliteTestUser }),
                 }, ct);
-                var text = call["result"]!["content"]![0]!["text"]!.GetValue<string>();
+                var text = call.Content.OfType<TextContentBlock>().First().Text;
                 Assert.Contains(SqliteTestUser, text);
 
                 // resources/read：实体结构
-                var read = await CallAsync(server, "resources/read", new JsonObject { ["uri"] = "liteorm://entities/SqliteTestUser" }, ct);
-                var resourceText = read["result"]!["contents"]![0]!["text"]!.GetValue<string>();
+                var read = await client.ReadResourceAsync(new ReadResourceRequestParams { Uri = "liteorm://entities/SqliteTestUser" }, ct);
+                var resourceText = Assert.IsType<TextResourceContents>(read.Contents[0]).Text;
                 Assert.Contains("SqliteTestUsers", resourceText);
             }
             finally
@@ -227,22 +230,6 @@ namespace LiteOrm.Tests.Mcp
                     // 忽略文件清理失败
                 }
             }
-        }
-
-        private static async Task<JsonNode> CallAsync(McpServer server, string method, JsonNode? parameters, CancellationToken cancellationToken)
-        {
-            var message = new JsonObject
-            {
-                ["jsonrpc"] = "2.0",
-                ["id"] = 1,
-                ["method"] = method,
-            };
-            if (parameters is not null) message["params"] = parameters;
-            using var document = JsonDocument.Parse(message.ToJsonString());
-            var response = await server.HandleAsync(document.RootElement, cancellationToken);
-            Assert.NotNull(response);
-            Assert.Null(response!["error"]);
-            return response;
         }
 
         /// <summary>

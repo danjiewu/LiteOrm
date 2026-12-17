@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <LangVersion>14.0</LangVersion>
     <VersionPrefix>8.2.6</VersionPrefix>
-    <Description>LiteOrm MCP service extension: MCP tools based on LiteOrm metadata, Expr validation, and Common service interfaces</Description>
+    <Description>LiteOrm MCP contracts, tool/resource adapters and options built on the official Model Context Protocol SDK</Description>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
     <RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -15,11 +15,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\LiteOrm.Common\LiteOrm.Common.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\LiteOrm.Common\LiteOrm.Common.csproj" />
+    <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
   </ItemGroup>
 
 </Project>

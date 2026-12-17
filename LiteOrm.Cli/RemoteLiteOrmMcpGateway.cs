@@ -16,7 +16,7 @@ namespace LiteOrm.Cli
     /// </para>
     /// <para>
     /// 该适配器属于客户端（CLI / MCP stdio 桥接）职责，放在 <c>LiteOrm.Cli</c> 中，
-    /// 使 <c>LiteOrm.Mcp</c> 服务端扩展不依赖 <c>LiteOrm.Remote</c>。
+    /// 使 <c>LiteOrm.Mcp</c> 服务端扩展不依赖 <c>LiteOrm.Remote</c>；MCP 协议层由标准 SDK 提供。
     /// </para>
     /// </summary>
     public sealed class RemoteLiteOrmMcpGateway : ILiteOrmMcpGateway

@@ -1,37 +1,17 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace LiteOrm.Mcp
 {
     /// <summary>
-    /// MCP 工具描述。
-    /// </summary>
-    internal sealed class McpTool
-    {
-        public required string Name { get; init; }
-        public required string Description { get; init; }
-        public required JsonObject InputSchema { get; init; }
-        public required Func<McpToolArguments, CancellationToken, Task<object?>> Handler { get; init; }
-    }
-
-    /// <summary>
-    /// 工具调用错误（以 <c>isError: true</c> 的 MCP 工具结果返回）。
-    /// </summary>
-    internal sealed class McpToolException : Exception
-    {
-        public McpToolException(string message) : base(message) { }
-    }
-
-    /// <summary>
     /// MCP <c>tools/call</c> 入参访问器。
     /// </summary>
-    internal readonly struct McpToolArguments
+    internal readonly struct LiteOrmMcpArguments
     {
-        private readonly JsonElement _args;
+        private readonly IDictionary<string, JsonElement>? _args;
 
-        public McpToolArguments(JsonElement? args)
+        public LiteOrmMcpArguments(IDictionary<string, JsonElement>? args)
         {
-            _args = args is { ValueKind: JsonValueKind.Object } element ? element : default;
+            _args = args;
         }
 
         public bool Has(string name)
@@ -41,8 +21,8 @@ namespace LiteOrm.Mcp
 
         public bool TryGet(string name, out JsonElement value)
         {
-            if (_args.ValueKind == JsonValueKind.Object &&
-                _args.TryGetProperty(name, out value) &&
+            if (_args is not null &&
+                _args.TryGetValue(name, out value) &&
                 value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
             {
                 return true;
@@ -62,7 +42,7 @@ namespace LiteOrm.Mcp
         {
             var value = GetString(name);
             if (string.IsNullOrWhiteSpace(value))
-                throw new McpToolException($"Argument '{name}' is required.");
+                throw new ArgumentException($"Argument '{name}' is required.");
             return value;
         }
 
@@ -79,7 +59,7 @@ namespace LiteOrm.Mcp
         {
             var value = GetJsonString(name);
             if (string.IsNullOrWhiteSpace(value))
-                throw new McpToolException($"Argument '{name}' is required.");
+                throw new ArgumentException($"Argument '{name}' is required.");
             return value;
         }
 
@@ -89,7 +69,7 @@ namespace LiteOrm.Mcp
         public string RequireRawJson(string name)
         {
             if (!TryGet(name, out var value))
-                throw new McpToolException($"Argument '{name}' is required.");
+                throw new ArgumentException($"Argument '{name}' is required.");
             return value.GetRawText();
         }
 
@@ -98,7 +78,7 @@ namespace LiteOrm.Mcp
             if (!TryGet(name, out var value)) return null;
             if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number)) return number;
             if (value.ValueKind == JsonValueKind.String && int.TryParse(value.GetString(), out number)) return number;
-            throw new McpToolException($"Argument '{name}' must be an integer.");
+            throw new ArgumentException($"Argument '{name}' must be an integer.");
         }
 
         public bool GetBool(string name, bool defaultValue = false)
@@ -109,7 +89,7 @@ namespace LiteOrm.Mcp
                 JsonValueKind.True => true,
                 JsonValueKind.False => false,
                 JsonValueKind.String when bool.TryParse(value.GetString(), out var parsed) => parsed,
-                _ => throw new McpToolException($"Argument '{name}' must be a boolean."),
+                _ => throw new ArgumentException($"Argument '{name}' must be a boolean."),
             };
         }
 
@@ -128,7 +108,7 @@ namespace LiteOrm.Mcp
                 if (string.IsNullOrWhiteSpace(text)) return null;
                 return text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             }
-            throw new McpToolException($"Argument '{name}' must be an array of strings.");
+            throw new ArgumentException($"Argument '{name}' must be an array of strings.");
         }
 
         public List<OrderBySpecDto>? GetOrderBy(string name)
@@ -180,7 +160,7 @@ namespace LiteOrm.Mcp
             }
             else
             {
-                throw new McpToolException($"Argument '{name}' must be an array or comma-separated string.");
+                throw new ArgumentException($"Argument '{name}' must be an array or comma-separated string.");
             }
 
             return result.Count == 0 ? null : result;

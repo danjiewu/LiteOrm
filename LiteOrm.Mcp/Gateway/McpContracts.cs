@@ -6,7 +6,7 @@ namespace LiteOrm.Mcp
     /// LiteOrm MCP 网关契约。
     /// <para>
     /// 该接口同时承担两种角色：
-    /// 1. 进程内：由 <see cref="LiteOrmMcpService"/> 直接实现，MCP 工具/CLI 直接调用；
+    /// 1. 进程内：由 <c>LiteOrm.Remote.Server</c> 中的 <c>LiteOrmMcpService</c> 直接实现，MCP 工具/CLI 直接调用；
     /// 2. 远程：服务端注册到 DI 后，可由 <c>LiteOrm.Remote.Server</c> 通过现有远程调用协议
     ///    （<c>RemoteInvocationRequest</c>）分发；客户端可参考 <c>LiteOrm.Cli</c> 中的
     ///    <c>RemoteLiteOrmMcpGateway</c>，经 <c>LiteOrm.Remote</c> 的 <c>IRemoteServiceTransport</c> 调用。

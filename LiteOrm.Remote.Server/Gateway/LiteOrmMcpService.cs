@@ -1,11 +1,12 @@
 using LiteOrm.Common;
+using LiteOrm.Mcp;
 using LiteOrm.Service;
 using Microsoft.Extensions.DependencyInjection;
 using System.Collections;
 using System.Reflection;
 using System.Text.Json;
 
-namespace LiteOrm.Mcp
+namespace LiteOrm.Remote.Server
 {
     /// <summary>
     /// <see cref="ILiteOrmMcpGateway"/> 的进程内实现：复用 LiteOrm 的元数据提供器、Expr 校验

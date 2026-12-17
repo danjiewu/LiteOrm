@@ -42,6 +42,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\LiteOrm.Common\LiteOrm.Common.csproj" />
+    <ProjectReference Include="..\LiteOrm.Mcp\LiteOrm.Mcp.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
   </ItemGroup>
 
 </Project>

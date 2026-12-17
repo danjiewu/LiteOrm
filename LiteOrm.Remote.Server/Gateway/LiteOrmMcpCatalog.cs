@@ -1,7 +1,8 @@
 using LiteOrm.Common;
+using LiteOrm.Mcp;
 using System.Reflection;
 
-namespace LiteOrm.Mcp
+namespace LiteOrm.Remote.Server
 {
     /// <summary>
     /// MCP 工具使用的实体/服务目录：负责程序集扫描、名称解析和服务方法枚举。

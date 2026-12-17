@@ -1,6 +1,6 @@
 # LiteOrm MCP 与 CLI 指令集及 MCP 服务扩展设计
 
-> 本文档描述基于 LiteOrm 架构特性设计的一套 MCP（Model Context Protocol）工具集、CLI 指令集，以及对应的 MCP 服务扩展实现（`LiteOrm.Mcp` 与 `LiteOrm.Cli` 项目）。
+> 本文档描述基于 LiteOrm 架构特性设计的一套 MCP（Model Context Protocol）工具集、CLI 指令集，以及对应的 MCP 服务扩展实现（`LiteOrm.Mcp`、`LiteOrm.Remote.Server` 与 `LiteOrm.Cli` 项目）。
 
 ## 1. 背景与目标
 
@@ -12,8 +12,8 @@ LiteOrm 的核心能力由五部分构成：属性驱动的实体/表元数据�
 1. **协议复用**：MCP 工具内核与 CLI 统一基于一个网关契约 `ILiteOrmMcpGateway`，进程内直接复用 LiteOrm 的 `TableInfoProvider` / `ExprValidator` / `IEntityViewService<T>` / `IEntityService<T>`；远程模式复用 `LiteOrm.Remote` + `LiteOrm.Remote.Server` 的现有 `RemoteInvocationRequest` 分发链路。
 2. **指令集与架构对齐**：工具与命令按 LiteOrm 领域划分为 **元数据 / Expr 校验 / 运行期数据访问** 三组，命名稳定、入参使用 LiteOrm 原生 Expr JSON 与实体名，不重复发明查询 DSL。
 3. **默认安全**：写操作默认关闭（隐藏写工具 + 网关拒绝执行双重门控）；不提供任意 SQL 执行或 SQL 预览；`delete` 必须给出主键或过滤条件；查询行数由 `MaxRows` 限制。
-4. **双传输宿主**：MCP 服务扩展同时支持 **stdio**（本地子进程，供桌面 AI 客户端）与 **Streamable HTTP**（挂载到 ASP.NET Core 宿主），并内置轻量 JSON-RPC 2.0 / MCP 协议层，不引入额外第三方依赖。
-5. **独立 CLI**：`liteorm-cli` 与 MCP 工具一一对应，经远程网关访问 `LiteOrm.Remote.Server`；也可通过 `mcp serve` 作为 stdio MCP 服务端运行。
+4. **标准协议、最小适配包**：`LiteOrm.Mcp` 作为 LiteOrm MCP 契约与工具/资源适配包，直接依赖官方 `ModelContextProtocol.Core`（`2.4.1`）与 `LiteOrm.Common`，不引入自定义协议层、ASP.NET Core、DI 或 Hosting；`LiteOrm.Remote.Server` 引入 `ModelContextProtocol.AspNetCore`（`2.4.1`），通过 SDK 的 `AddMcpServer` / `MapMcp` 提供完整 MCP 协议、Streamable HTTP（默认无状态）、stdio 与宿主集成能力。
+5. **独立 CLI**：`liteorm-cli` 与 MCP 工具一一对应，经远程网关访问 `LiteOrm.Remote.Server`；也可通过 `mcp serve` 使用 SDK Core 的 stdio 传输作为 MCP 服务端运行，不引用服务端宿主包。
 
 ## 2. LiteOrm 架构特性与能力映射
 
@@ -24,7 +24,7 @@ LiteOrm 的核心能力由五部分构成：属性驱动的实体/表元数据�
 | Expr 表达式与 JSON 序列化 | `Expr`、`LogicExpr`、`UpdateExpr`、`ExprJsonConverter`（简洁/正常模式）、`ExprValidator` | `liteorm_validate_expr`（`ExprValidator.CreateQueryOnly/CreateMinimum`） |
 | Common 服务接口与分页/分表 | `IEntityViewService<T>`、`IEntityService<T>`、`tableArgs`、`Section(skip,take)`、`OrderByExpr` | `liteorm_query`、`liteorm_count`、`liteorm_get`、`liteorm_insert`、`liteorm_update`、`liteorm_delete`、`liteorm_update_where` |
 | 远程调用协议 | `LiteOrm.Remote`（`IRemoteServiceTransport` / `HttpRemoteServiceTransport`）、`LiteOrm.Remote.Server`（`RemoteServiceDispatcher`、`MapRemoteInvokeEndpoint`） | 网关 `ILiteOrmMcpGateway` 经远程分发器暴露，供 CLI / 远程 MCP 使用 |
-| DI 注册 | `AddLiteOrm()`、`IServiceScopeFactory` 按调用创建作用域、`IDataSourceProvider` | `AddLiteOrmMcp()` / `AddLiteOrmMcpGateway()` / `MapLiteOrmMcp()` |
+| DI 注册 | `AddLiteOrm()`、`IServiceScopeFactory` 按调用创建作用域、`IDataSourceProvider` | `LiteOrm.Remote.Server`：`AddLiteOrmMcp()` / `AddLiteOrmMcpGateway()` / `MapLiteOrmMcp()` / `RunStdioAsync()` |
 
 ## 3. 总体架构
 
@@ -34,50 +34,50 @@ LiteOrm 的核心能力由五部分构成：属性驱动的实体/表元数据�
                  └──────────────┬───────────────┘
                                 │
        ┌────────────────────────┼─────────────────────────────┐
-       │ MCP stdio (JSON-RPC)   │  MCP Streamable HTTP POST   │  liteorm-cli 命令
+       │ MCP stdio (JSON-RPC)   │ MCP Streamable HTTP         │  liteorm-cli 命令
        ▼                        ▼                             ▼
- McpStdioTransport ──────► McpServer ◄── MapLiteOrmMcp   RemoteLiteOrmMcpGateway
-                                │                             │ LiteOrm.Remote 传输层
-                                ▼                             ▼
-                       McpToolRegistry              IRemoteServiceTransport
-                       (tools / resources)          (LiteOrm.Remote)
-                                │                             │
-                                ▼                             ▼
-                       ILiteOrmMcpGateway  ◄──── RemoteServiceDispatcher
-                                │                    (LiteOrm.Remote.Server)
-              ┌─────────────────┴──────────────────┐
-              │ 进程内实现：LiteOrmMcpService        │ 远程服务端实现：同一 LiteOrmMcpService
-              └─────────────────┬──────────────────┘
-                                │ 创建 IServiceScope
-        ┌───────────────────────┼────────────────────────────┐
-        ▼                       ▼                            ▼
- TableInfoProvider       ExprValidator                IEntityViewService<T> / IEntityService<T>
- (实体 / 服务目录)        (表达式校验)                  (Common 接口 / 会话 / 分表 / 数据库)
+ StdioServerTransport     MapMcp (ModelContextProtocol.AspNetCore)   RemoteLiteOrmMcpGateway
+       │                        │                             │ LiteOrm.Remote 传输层
+       └──────────┬─────────────┘                             ▼
+                  ▼                                   IRemoteServiceTransport
+        ModelContextProtocol SDK                       (LiteOrm.Remote)
+        (LiteOrmMcpServerBuilder: tools / resources)         │
+                  │                                          ▼
+                  ▼                                 RemoteServiceDispatcher
+        ILiteOrmMcpGateway  ◄───────────────────────  (LiteOrm.Remote.Server)
+                  │
+        ┌─────────┴──────────────────────────┐
+        │ 进程内实现：LiteOrmMcpService        │ 远程服务端实现：同一 LiteOrmMcpService
+        └─────────┬──────────────────────────┘  （LiteOrm.Remote.Server）
+                  │ 创建 IServiceScope
+        ┌─────────┼────────────────────────────┐
+        ▼         ▼                            ▼
+ TableInfoProvider       ExprValidator      IEntityViewService<T> / IEntityService<T>
+ (实体 / 服务目录)        (表达式校验)        (Common 接口 / 会话 / 分表 / 数据库)
 ```
 
 两条部署链路：
 
-- **进程内嵌入**：`AddLiteOrm()` + `AddLiteOrmMcp(options)` + `MapLiteOrmMcp("/mcp")`（HTTP），或在控制台宿主中 `serviceProvider.RunStdioAsync()`。
-- **远程网关**：服务端 `AddLiteOrm()` + `AddRemoteServer()` + `AddLiteOrmMcpGateway(options)`；客户端（`LiteOrm.Cli` 中的 `RemoteLiteOrmMcpGateway`）通过 `LiteOrm.Remote` 的 `IRemoteServiceTransport` 调用 `ILiteOrmMcpGateway`。`liteorm-cli mcp serve --remote <uri>` 即该模式下的 stdio MCP 服务。
+- **进程内嵌入**：`AddLiteOrm()` + `AddLiteOrmMcp(options)` + `MapLiteOrmMcp("/mcp")`（HTTP，宿主方法位于 `LiteOrm.Remote.Server`），或在控制台宿主中 `serviceProvider.RunStdioAsync()`。
+- **远程网关**：服务端 `AddLiteOrm()` + `AddRemoteServer()` + `AddLiteOrmMcpGateway(options)`；客户端（`LiteOrm.Cli` 中的 `RemoteLiteOrmMcpGateway`）通过 `LiteOrm.Remote` 的 `IRemoteServiceTransport` 调用 `ILiteOrmMcpGateway`。`liteorm-cli mcp serve --remote <uri>` 即该模式下的 stdio MCP 服务（使用 SDK Core 的 `StdioServerTransport` 与 `McpServer.Create`）。
 
 ## 4. MCP 协议层设计
 
-内置协议层位于 `LiteOrm.Mcp/Protocol`，不依赖第三方 MCP SDK：
+协议层由官方 Model Context Protocol SDK（`ModelContextProtocol.Core` / `ModelContextProtocol.AspNetCore`，`2.4.1`）提供，`LiteOrm.Mcp` 不再包含自定义 JSON-RPC 协议实现；`LiteOrmMcpServerBuilder` 将 LiteOrm 工具/资源处理器注册到 SDK 的 `McpServerOptions.Handlers`。
 
 | 能力 | 实现 | 说明 |
 |-|-|-|
-| 协议版本协商 | `initialize` | 支持 `2025-06-18`、`2025-03-26`、`2024-11-05`；未知版本回退到 `2025-06-18` |
-| 服务端信息 | `serverInfo` / `instructions` | 来自 `LiteOrmMcpOptions.ServerName` / `ServerVersion` / `Instructions` |
-| 能力声明 | `capabilities.tools`、`capabilities.resources` | `listChanged=false`、`resources.subscribe=false` |
-| 工具 | `tools/list`、`tools/call` | `inputSchema` 为 JSON Schema；结果返回 `content[].text`（格式化 JSON）与 `structuredContent`（对象）及 `isError` |
+| 协议版本协商 | SDK `initialize` | 实现 `2026-07-28` 规范并兼容旧版 `initialize` 握手（如 `2025-06-18`） |
+| 服务端信息 | `serverInfo` / `instructions` | 由 `LiteOrmMcpOptions.ServerName` / `ServerVersion` / `Instructions` 映射到 SDK `McpServerOptions` |
+| 能力声明 | SDK `capabilities.tools`、`capabilities.resources` | 由 SDK 依据已注册的工具/资源处理器生成 |
+| 工具 | `tools/list`、`tools/call` | 保留手工编写的 JSON Schema；结果返回 `content[0].text`（格式化 JSON）、`structuredContent`（对象）与 `isError` |
 | 资源 | `resources/list`、`resources/templates/list`、`resources/read` | `liteorm://entities[/{entity}]`、`liteorm://services[/{service}]` |
-| 其他 | `ping`、`notifications/*`、JSON-RPC 批量数组 | 通知与无 `id` 消息不返回响应体 |
-| 错误码 | `-32700` 解析错误、`-32600` 非法请求、`-32601` 方法不存在、`-32602` 参数错误（含未知工具）、`-32603` 内部错误 | 工具业务执行错误以 `result.isError=true` 返回，协议错误以 JSON-RPC `error` 返回 |
+| 协议错误 | SDK `McpProtocolException` | 未知工具等参数错误按 SDK 标准 JSON-RPC 错误返回；工具业务执行错误仍以 `result.isError=true` 返回 |
 
 双传输语义：
 
-- **stdio**（`McpStdioTransport`）：按行读取 UTF-8 JSON（每行一条消息，消息之间不允许内嵌换行），单行写回响应并立即刷新；stdin 关闭即结束循环，日志只允许写 stderr。
-- **Streamable HTTP**（`MapLiteOrmMcp`）：无状态模式。`POST` 接收单条或批量 JSON-RPC 消息：请求返回 `200` + `application/json`，仅通知返回 `202 Accepted` 空体，JSON 解析失败返回 `400` + `-32700`；`GET` / `DELETE` 返回 `405 Method Not Allowed`（不提供服务端 SSE 流与会话终止）。
+- **stdio**（SDK `StdioServerTransport`）：本地子进程模式，stdout 仅承载 MCP JSON-RPC，启动日志与错误写 stderr。
+- **Streamable HTTP**（`MapLiteOrmMcp` 委托 SDK `MapMcp`）：默认无状态模式（`WithHttpTransport(options => options.Stateless = true)`），协议版本、请求头校验、解析错误与 GET/DELETE 行为均以 SDK Streamable HTTP 实现为准。
 
 ## 5. MCP 指令集（Tools）
 
@@ -209,6 +209,7 @@ liteorm-cli data insert --entity User --data '{"name":"alice","age":18}' --allow
 liteorm-cli mcp serve --remote http://localhost:5000
 ```
 
+- 协议层由 `LiteOrm.Mcp` 传递的 `ModelContextProtocol.Core` 提供：CLI 通过 `LiteOrmMcpServerBuilder` 装配 `McpServerOptions`，并使用 SDK 的 `StdioServerTransport` 与 `McpServer.Create(...)` 运行 stdio 服务，不引用 `LiteOrm.Remote.Server` 宿主包。
 - 启动信息写 stderr，stdout 只输出 MCP JSON-RPC 响应。
 - 工具清单由本地 `LiteOrmMcpOptions` 决定：不带 `--allow-write` 时仅暴露只读工具；带 `--allow-write` 时暴露全部 12 个工具，实际写操作仍受服务端 `EnableWriteOperations` 约束。
 - MCP 客户端配置示例：
@@ -228,30 +229,37 @@ liteorm-cli mcp serve --remote http://localhost:5000
 
 ### 7.1 项目与文件结构
 
-`LiteOrm.Mcp`（类库，`net8.0;net10.0;net11.0`，仅引用 `LiteOrm.Common` 与 `FrameworkReference Microsoft.AspNetCore.App`）：
+`LiteOrm.Mcp`（类库，`net8.0;net10.0;net11.0`，最小依赖：直接引用 `ModelContextProtocol.Core` `2.4.1` 与 `LiteOrm.Common`，无 ASP.NET Core / DI / Hosting 引用）：
 
 | 文件 | 职责 |
 |-|-|
 | `LiteOrmMcpOptions.cs` | 选项：`ServerName`、`ServerVersion`、`Instructions`、`Assemblies`、`EntityTypes`、`EnableWriteOperations`、`MaxRows`、`JsonSerializerOptions` |
+| `LiteOrmMcpServerBuilder.cs` | 不依赖 DI 的装配辅助：`Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions)` 设置服务信息并注册工具/资源处理器，供 Server 宿主与 CLI 共用 |
 | `Gateway/McpContracts.cs` | `ILiteOrmMcpGateway` 契约与全部请求/响应 DTO（`[Service(Name = nameof(ILiteOrmMcpGateway))]`、`[ServicePermission(false)]`） |
-| `Gateway/LiteOrmMcpCatalog.cs` | 程序集扫描实体（`[Table]`）与服务接口（`[Service]`）；名称解析（短名/全名/属性名/泛型服务名）；服务方法枚举（与分发器一致规则） |
-| `Gateway/LiteOrmMcpService.cs` | 进程内网关实现：元数据、Expr 校验、通过 Common `IEntityViewService<T>` / `IEntityService<T>` 的数据访问、写门控 |
-| `Protocol/McpServer.cs` | JSON-RPC 2.0 / MCP 消息处理、工具与资源路由、错误码与工具结果构建 |
-| `Protocol/McpTool.cs` | 工具描述、入参访问器（字符串/整数/布尔/数组/OrderBy/JSON 值） |
-| `Protocol/McpStdioTransport.cs` | stdio 行分隔 JSON 传输 |
-| `Tools/LiteOrmMcpTools.cs` | 12 个 MCP 工具的定义、JSON Schema 与调用转发 |
-| `LiteOrmMcpExtensions.cs` | `AddLiteOrmMcp`、`AddLiteOrmMcpGateway`、`MapLiteOrmMcp`、`RunStdioAsync` |
+| `Tools/LiteOrmMcpTools.cs` | 12 个 MCP 工具的定义、手工 JSON Schema、`ListToolsHandler` / `CallToolHandler` 适配与写工具过滤 |
+| `Tools/LiteOrmMcpResources.cs` | 实体/服务资源与模板的 `ListResourcesHandler` / `ListResourceTemplatesHandler` / `ReadResourceHandler` 适配 |
+| `Tools/LiteOrmMcpArguments.cs` | 工具入参访问器（字符串/整数/布尔/数组/OrderBy/JSON 值） |
 
-`LiteOrm.Cli`（控制台程序，程序集 `liteorm-cli`，`net8.0;net10.0;net11.0`，引用 `LiteOrm.Mcp` 与 `LiteOrm.Remote`）：
+`LiteOrm.Remote.Server`（类库，`net8.0;net10.0;net11.0`，保留 `LiteOrm.Common` 与 `Microsoft.AspNetCore.App`，新增 `LiteOrm.Mcp` 项目引用与 `ModelContextProtocol.AspNetCore` `2.4.1`）：
 
 | 文件 | 职责 |
 |-|-|
-| `CliApplication.cs` | 参数解析、命令分发、远程网关构造与 MCP stdio 启动 |
+| `Gateway/LiteOrmMcpCatalog.cs` | 程序集扫描实体（`[Table]`）与服务接口（`[Service]`）；名称解析（短名/全名/属性名/泛型服务名）；服务方法枚举（与分发器一致规则） |
+| `Gateway/LiteOrmMcpService.cs` | 进程内网关实现：元数据、Expr 校验、通过 Common `IEntityViewService<T>` / `IEntityService<T>` 的数据访问、写门控 |
+| `LiteOrmMcpExtensions.cs` | `AddLiteOrmMcp`（`AddMcpServer().WithHttpTransport(Stateless=true)`）、`AddLiteOrmMcpGateway`、`MapLiteOrmMcp`（委托 `MapMcp`）、`RunStdioAsync`（SDK `StdioServerTransport`） |
+
+`LiteOrm.Cli`（控制台程序，程序集 `liteorm-cli`，`net8.0;net10.0;net11.0`，项目引用 `LiteOrm.Mcp` 与 `LiteOrm.Remote`，另引用对应目标框架的 `Microsoft.Extensions.DependencyInjection` 以构建远程客户端容器）：
+
+| 文件 | 职责 |
+|-|-|
+| `CliApplication.cs` | 参数解析、命令分发、远程网关构造与 MCP stdio 启动（SDK `StdioServerTransport`） |
 | `RemoteLiteOrmMcpGateway.cs` | 远程网关客户端：`ILiteOrmMcpGateway` → `RemoteInvocationRequest`，依赖 `IRemoteServiceTransport` |
 
-**依赖边界说明**：`LiteOrm.Mcp` 只承担“服务端扩展”职责（MCP 协议、工具、进程内网关、服务端网关契约），仅引用 `LiteOrm.Common`，不引用核心库 `LiteOrm` 与 `LiteOrm.Remote`，不提供 SQL 预览与方言能力；进程内宿主需调用 `AddLiteOrm()` 注册 Common 接口实现（`IEntityViewService<>` / `IEntityService<>`）。远程调用适配器 `RemoteLiteOrmMcpGateway` 是客户端桥接逻辑，放在 `LiteOrm.Cli` 中，使嵌入式服务端宿主引入 `LiteOrm.Mcp` 时不会连带引入 Remote 客户端及其传输/代理依赖。若后续需要供第三方复用远程 MCP 客户端，可再从 CLI 抽离为独立可选包 `LiteOrm.Mcp.Remote`。
+**依赖边界说明**：`LiteOrm.Mcp` 只承担“契约与工具/资源适配”职责，直接依赖 `ModelContextProtocol.Core` 与 `LiteOrm.Common`，不引用核心库 `LiteOrm`、`LiteOrm.Remote*`、ASP.NET Core、DI 或 Hosting，不提供 SQL 预览与方言能力；`LiteOrm.Remote.Server` 承担完整 MCP 宿主与进程内网关实现；进程内宿主需调用 `AddLiteOrm()` 注册 Common 接口实现（`IEntityViewService<>` / `IEntityService<>`）。远程调用适配器 `RemoteLiteOrmMcpGateway` 放在 `LiteOrm.Cli` 中，使轻量 stdio 桥接不引入服务端宿主。若后续需要供第三方复用远程 MCP 客户端，可再从 CLI 抽离为独立可选包 `LiteOrm.Mcp.Remote`。
 
 ### 7.2 DI 与宿主扩展 API
+
+以下 `AddLiteOrmMcp` / `AddLiteOrmMcpGateway` / `MapLiteOrmMcp` / `RunStdioAsync` 扩展方法位于 `LiteOrm.Remote.Server`（`LiteOrmMcpExtensions`）；`LiteOrm.Mcp` 只提供契约、选项与 `LiteOrmMcpServerBuilder`。
 
 ```csharp
 // 1) 进程内嵌入（ASP.NET Core，Streamable HTTP）
@@ -302,7 +310,7 @@ await provider.RunStdioAsync();
 | 结果过大 | `MaxRows` 限制单次查询行数 |
 | 远程调用鉴权 | 网关接口标记 `[ServicePermission(false)]`（需登录）；远程服务端可继续使用 `IRemoteInvocationInterceptor`、`IUserContext`、传输层 HTTPS/凭据（`ICredentialsResolver`） |
 | 本地 stdio | 依赖操作系统进程边界/文件权限；不要在子进程参数中明文传递长期凭据 |
-| HTTP 端点 | 无状态、无会话；建议仅在受信内网或反向代理鉴权后暴露 `/mcp`；`GET`/`DELETE` 返回 405 |
+| HTTP 端点 | 使用 SDK `MapMcp` 无状态模式；建议仅在受信内网或反向代理鉴权后暴露 `/mcp`，并结合 SDK 认证/授权过滤器与 HTTPS 凭据 |
 
 ### 7.5 AOT 与裁剪注意事项
 
@@ -316,12 +324,12 @@ await provider.RunStdioAsync();
 
 | 测试文件 | 覆盖内容 |
 |-|-|
-| `McpTestHost.cs` | 隔离的临时 SQLite 文件数据库、`AddLiteOrm` + `AddLiteOrmMcp` 宿主与 JSON-RPC 调用辅助 |
-| `McpProtocolTests.cs` | initialize 版本协商与能力、ping、tools/list 写工具过滤与 schema、未知方法/未知工具/非法请求错误码、通知与批量消息、stdio 传输（含解析错误）、resources 列表/模板/读取 |
-| `McpToolTests.cs` | 实体列表与过滤、实体结构（列/主键/自增/可写列）、服务列表与结构（含 `[ServiceMethod]` 别名/隐藏方法/泛型服务名）、Expr 校验、insert → query/count/get → update → update-where → delete 全流程、写禁用与参数错误处理、程序集不引用核心库断言 |
-| `McpRemoteGatewayTests.cs` | 回环 `IRemoteServiceTransport` 经 `RemoteServiceDispatcher` 验证元数据/Expr 校验/数据 CRUD/错误传播的 JSON 协议往返；远程网关驱动 `McpServer` 的工具与资源；远程与进程内结果一致性 |
-| `McpHttpTestServer.cs` + `McpHttpEndpointTests.cs` | Kestrel 临时端口挂载 `MapLiteOrmMcp` 与 `MapRemoteInvokeEndpoint`；验证 HTTP POST、202 通知、tools/call、GET 405、解析错误 400 |
-| `McpCliTests.cs` | `--help` / `--version`、缺少 `--remote`、写命令缺少 `--allow-write`；经真实 HTTP 调用远程网关验证 CLI `entity list`、`data insert/query/get/delete` |
+| `McpTestHost.cs` | 隔离的临时 SQLite 文件数据库、`AddLiteOrm` + `AddLiteOrmMcp` 宿主；基于 SDK `StreamServerTransport` / `StreamClientTransport` 与 `McpClient` 的进程内会话与工具调用辅助 |
+| `McpProtocolTests.cs` | SDK 客户端 initialize 后的 serverInfo/指令/能力、当前规范 `2026-07-28` 与旧版 `2025-06-18` 兼容、tools/list 写工具过滤与 schema、未知工具参数错误、工具缺参 `isError`、resources 列表/模板/读取 |
+| `McpToolTests.cs` | 实体列表与过滤、实体结构（列/主键/自增/可写列）、服务列表与结构（含 `[ServiceMethod]` 别名/隐藏方法/泛型服务名）、Expr 校验、insert → query/count/get → update → update-where → delete 全流程、写禁用与参数错误处理、`LiteOrm.Mcp` 最小依赖程序集边界断言 |
+| `McpRemoteGatewayTests.cs` | 回环 `IRemoteServiceTransport` 经 `RemoteServiceDispatcher` 验证元数据/Expr 校验/数据 CRUD/错误传播的 JSON 协议往返；远程网关经 SDK 服务端/客户端驱动工具与资源；远程与进程内结果一致性 |
+| `McpHttpTestServer.cs` + `McpHttpEndpointTests.cs` | Kestrel 临时端口挂载 `MapLiteOrmMcp`（SDK `MapMcp`）与 `MapRemoteInvokeEndpoint`；通过 SDK `HttpClientTransport` + `McpClient` 验证 Streamable HTTP 端到端 initialize、工具列表/调用、资源读取 |
+| `McpCliTests.cs` | `--help` / `--version`、缺少 `--remote`、写命令缺少 `--allow-write`；经真实 HTTP 调用远程网关验证 CLI `entity list`、`data insert/query/get/delete`；经 `StdioClientTransport` 启动 `liteorm-cli mcp serve` 验证 stdio MCP 端到端 |
 
 运行命令：
 
@@ -331,9 +339,9 @@ dotnet test LiteOrm.Tests/LiteOrm.Tests.csproj -f net11.0 -m:1 --filter "FullyQu
 
 ## 9. 扩展与演进
 
-- **Prompts 能力**：可在 `McpServer` 增加 `prompts/list` / `prompts/get`，预置如“根据实体结构生成 Expr 查询”“排查慢查询 SQL”等模板。
+- **Prompts 能力**：SDK 已支持 prompts 原语，可通过 `McpServerOptions.PromptCollection` / `WithPrompts` 增加 `prompts/list` / `prompts/get`，预置如“根据实体结构生成 Expr 查询”“排查慢查询 SQL”等模板（当前 LiteOrm 业务侧保留现有 12 个工具与 2 类资源，不伪造业务 prompts）。
 - **服务调用工具**：增加 `liteorm_service_invoke`（服务名 + 方法 + 参数），复用 `RemoteServiceDispatcher` 的调用规则，并通过 `EnableWriteOperations` 与 `[ServicePermission]` 控制。
 - **投影与聚合查询**：在 `liteorm_query` 中增加 `selectExpr`（SelectExpr JSON）或 `columns`，由 `ObjectViewDAO<T>.SearchAs` 返回投影结果。
 - **更多远程能力**：`RemoteLiteOrmMcpGateway` 仅依赖 `IRemoteServiceTransport`，可替换为自定义传输（如 gRPC/命名管道）或增加流式推送；需要供多客户端复用时，可从 `LiteOrm.Cli` 抽离为独立包 `LiteOrm.Mcp.Remote`。
-- **HTTP 增强**：按需支持 `Mcp-Session-Id` 会话、SSE 流式响应、Origin 校验与内置认证策略。
-- **打包**：将 `LiteOrm.Mcp` 作为独立 NuGet 包发布，将 `LiteOrm.Cli` 配置为 .NET 全局工具（`dotnet tool install`）。
+- **HTTP 增强**：可按需在 `LiteOrm.Remote.Server` 的 `WithHttpTransport` 中切换有状态会话、SSE 与 SDK 认证/授权过滤器。
+- **打包**：`LiteOrm.Mcp` 作为最小依赖 NuGet 包发布（仅 `ModelContextProtocol.Core` 与 `LiteOrm.Common`），完整 MCP 宿主能力随 `LiteOrm.Remote.Server` 发布（含 `ModelContextProtocol.AspNetCore`）；将 `LiteOrm.Cli` 配置为 .NET 全局工具（`dotnet tool install`）。

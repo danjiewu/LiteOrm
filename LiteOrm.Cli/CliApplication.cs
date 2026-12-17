@@ -253,9 +253,12 @@ namespace LiteOrm.Cli
             };
 
             await using var gateway = CreateGateway(parsed);
-            var server = new McpServer(options, gateway.Value);
+            var serverOptions = new ModelContextProtocol.Server.McpServerOptions();
+            LiteOrmMcpServerBuilder.Apply(serverOptions, gateway.Value, options);
             await stderr.WriteLineAsync($"LiteOrm MCP stdio server started (remote: {parsed.GetRemoteUri()}, write: {(allowWrite ? "enabled" : "disabled")}).").ConfigureAwait(false);
-            await McpStdioTransport.RunAsync(server, Console.OpenStandardInput(), Console.OpenStandardOutput(), cancellationToken).ConfigureAwait(false);
+            var transport = new ModelContextProtocol.Server.StdioServerTransport(serverOptions, loggerFactory: null);
+            var server = ModelContextProtocol.Server.McpServer.Create(transport, serverOptions, loggerFactory: null, serviceProvider: null);
+            await server.RunAsync(cancellationToken).ConfigureAwait(false);
             return 0;
         }
 
@@ -495,9 +498,9 @@ namespace LiteOrm.Cli
 
         private sealed class GatewayHandle : IAsyncDisposable
         {
-            private readonly ServiceProvider _provider;
+            private readonly IDisposable _provider;
 
-            public GatewayHandle(ILiteOrmMcpGateway value, ServiceProvider provider)
+            public GatewayHandle(ILiteOrmMcpGateway value, IDisposable provider)
             {
                 Value = value;
                 _provider = provider;

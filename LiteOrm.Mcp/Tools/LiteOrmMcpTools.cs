@@ -1,3 +1,7 @@
+using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace LiteOrm.Mcp
@@ -6,20 +10,127 @@ namespace LiteOrm.Mcp
     /// LiteOrm MCP 工具集合定义：所有工具均通过 <see cref="ILiteOrmMcpGateway"/> 调用，
     /// 因此既可在进程内宿主中运行，也可通过远程网关（如 <c>LiteOrm.Cli</c> 中的 <c>RemoteLiteOrmMcpGateway</c>）运行。
     /// </summary>
-    internal static class LiteOrmMcpTools
+    internal sealed class LiteOrmMcpTools
     {
-        public static IReadOnlyList<McpTool> CreateAll(ILiteOrmMcpGateway gateway, LiteOrmMcpOptions options)
+        private readonly ILiteOrmMcpGateway _gateway;
+        private readonly JsonSerializerOptions _jsonOptions;
+        private readonly JsonSerializerOptions _indentedJsonOptions;
+        private readonly IReadOnlyList<ToolDefinition> _tools;
+        private readonly IReadOnlyList<Tool> _sdkTools;
+
+        public LiteOrmMcpTools(ILiteOrmMcpGateway gateway, LiteOrmMcpOptions options)
         {
-            var tools = new List<McpTool>();
+            _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
+            if (options is null) throw new ArgumentNullException(nameof(options));
+            _jsonOptions = options.JsonSerializerOptions;
+            _indentedJsonOptions = new JsonSerializerOptions(options.JsonSerializerOptions)
+            {
+                WriteIndented = true,
+            };
+            _tools = CreateAll(gateway, options).ToList();
+            _sdkTools = _tools.Select(t => new Tool
+            {
+                Name = t.Name,
+                Description = t.Description,
+                InputSchema = JsonSerializer.SerializeToElement(t.InputSchema),
+            }).ToList();
+        }
+
+        public ValueTask<ListToolsResult> ListToolsAsync(RequestContext<ListToolsRequestParams> context, CancellationToken cancellationToken)
+        {
+            return ValueTask.FromResult(new ListToolsResult { Tools = _sdkTools.ToList() });
+        }
+
+        public async ValueTask<CallToolResult> CallToolAsync(RequestContext<CallToolRequestParams> context, CancellationToken cancellationToken)
+        {
+            var parameters = context.Params;
+            var toolName = parameters?.Name;
+            if (string.IsNullOrWhiteSpace(toolName))
+                throw new McpProtocolException("Invalid params: 'name' is required.", McpErrorCode.InvalidParams);
+
+            var tool = _tools.FirstOrDefault(t => string.Equals(t.Name, toolName, StringComparison.Ordinal));
+            if (tool is null)
+                throw new McpProtocolException($"Unknown tool: {toolName}", McpErrorCode.InvalidParams);
+
+            var args = new LiteOrmMcpArguments(parameters?.Arguments);
+            try
+            {
+                var payload = await tool.Handler(args, cancellationToken).ConfigureAwait(false);
+                return BuildResult(payload);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                return new CallToolResult
+                {
+                    Content = new List<ContentBlock> { new TextContentBlock { Text = ex.Message } },
+                    IsError = true,
+                };
+            }
+        }
+
+        private CallToolResult BuildResult(object? payload)
+        {
+            string json;
+            if (payload is null)
+            {
+                json = "null";
+            }
+            else if (payload is string text)
+            {
+                json = JsonSerializer.Serialize(text, _jsonOptions);
+            }
+            else if (payload is JsonNode node)
+            {
+                json = node.ToJsonString(_jsonOptions);
+            }
+            else
+            {
+                json = JsonSerializer.Serialize(payload, payload.GetType(), _jsonOptions);
+            }
+
+            JsonNode? parsed = null;
+            try
+            {
+                parsed = JsonNode.Parse(json);
+            }
+            catch (JsonException)
+            {
+                // 非 JSON 文本时仅返回 text 内容
+            }
+
+            var content = new List<ContentBlock>
+            {
+                new TextContentBlock { Text = parsed is not null ? parsed.ToJsonString(_indentedJsonOptions) : json },
+            };
+
+            var result = new CallToolResult
+            {
+                Content = content,
+                IsError = false,
+            };
+
+            if (parsed is JsonObject structured)
+                result.StructuredContent = JsonSerializer.SerializeToElement(structured);
+
+            return result;
+        }
+
+        private static IEnumerable<ToolDefinition> CreateAll(ILiteOrmMcpGateway gateway, LiteOrmMcpOptions options)
+        {
+            var tools = new List<ToolDefinition>();
             tools.AddRange(CreateMetadataTools(gateway));
             tools.AddRange(CreateExprTools(gateway));
             tools.AddRange(CreateDataTools(gateway, options.EnableWriteOperations));
             return tools;
         }
 
-        private static IEnumerable<McpTool> CreateMetadataTools(ILiteOrmMcpGateway gateway)
+        private static IEnumerable<ToolDefinition> CreateMetadataTools(ILiteOrmMcpGateway gateway)
         {
-            yield return new McpTool
+            yield return new ToolDefinition
             {
                 Name = "liteorm_list_entities",
                 Description = "List the LiteOrm entity catalog (entities/views marked with [Table]). Returns the entity short name (used as the 'entity' argument in other tools), table name, data source, column count, and primary key.",
@@ -33,7 +144,7 @@ namespace LiteOrm.Mcp
                 }, ct).ConfigureAwait(false),
             };
 
-            yield return new McpTool
+            yield return new ToolDefinition
             {
                 Name = "liteorm_describe_entity",
                 Description = "Describe an entity's table schema: columns (property/column name, type, primary key, identity, computed, timestamp, nullable, length), insertable columns, updatable columns, primary key, and joined tables.",
@@ -44,7 +155,7 @@ namespace LiteOrm.Mcp
                 }, ct).ConfigureAwait(false),
             };
 
-            yield return new McpTool
+            yield return new ToolDefinition
             {
                 Name = "liteorm_list_services",
                 Description = "List service interfaces marked with [Service] (matching LiteOrm.Remote remote service names). Returns service name, method count, and permission summary.",
@@ -55,7 +166,7 @@ namespace LiteOrm.Mcp
                 }, ct).ConfigureAwait(false),
             };
 
-            yield return new McpTool
+            yield return new ToolDefinition
             {
                 Name = "liteorm_describe_service",
                 Description = "Describe a service interface's methods and parameter metadata. Service names support generic forms (e.g. IEntityViewService<User>); method names follow [ServiceMethod] alias rules.",
@@ -65,12 +176,11 @@ namespace LiteOrm.Mcp
                     Service = args.RequireString("service"),
                 }, ct).ConfigureAwait(false),
             };
-
         }
 
-        private static IEnumerable<McpTool> CreateExprTools(ILiteOrmMcpGateway gateway)
+        private static IEnumerable<ToolDefinition> CreateExprTools(ILiteOrmMcpGateway gateway)
         {
-            yield return new McpTool
+            yield return new ToolDefinition
             {
                 Name = "liteorm_validate_expr",
                 Description = "Deserialize and validate LiteOrm Expr JSON (compact or normal mode). mode=query validates a full query fragment, minimum validates basic logic expressions, and any only parses.",
@@ -87,9 +197,9 @@ namespace LiteOrm.Mcp
             };
         }
 
-        private static IEnumerable<McpTool> CreateDataTools(ILiteOrmMcpGateway gateway, bool enableWrite)
+        private static IEnumerable<ToolDefinition> CreateDataTools(ILiteOrmMcpGateway gateway, bool enableWrite)
         {
-            yield return new McpTool
+            yield return new ToolDefinition
             {
                 Name = "liteorm_query",
                 Description = "Query rows for an entity: filter is LogicExpr JSON; orderBy supports [{field, descending}] or \"Name:asc,Age:desc\"; supports skip/take paging, tableArgs sharding, and includeTotal. Returns camelCase JSON records.",
@@ -121,7 +231,7 @@ namespace LiteOrm.Mcp
                 }, ct).ConfigureAwait(false),
             };
 
-            yield return new McpTool
+            yield return new ToolDefinition
             {
                 Name = "liteorm_count",
                 Description = "Count rows for an entity matching the filter.",
@@ -137,7 +247,7 @@ namespace LiteOrm.Mcp
                 }, ct).ConfigureAwait(false),
             };
 
-            yield return new McpTool
+            yield return new ToolDefinition
             {
                 Name = "liteorm_get",
                 Description = "Read a single entity by primary key. Pass a scalar for a single primary key (e.g. 1 or \"abc\"); pass an array in primary key property order for composite keys.",
@@ -155,7 +265,7 @@ namespace LiteOrm.Mcp
 
             if (!enableWrite) yield break;
 
-            yield return new McpTool
+            yield return new ToolDefinition
             {
                 Name = "liteorm_insert",
                 Description = "Insert an entity (requires write operations enabled on the server). data is a JSON entity object (camelCase or PascalCase property names); returns success and the entity JSON with the generated key written back.",
@@ -171,7 +281,7 @@ namespace LiteOrm.Mcp
                 }, ct).ConfigureAwait(false),
             };
 
-            yield return new McpTool
+            yield return new ToolDefinition
             {
                 Name = "liteorm_update",
                 Description = "Update an entity by primary key (requires write operations enabled on the server). data is a JSON entity object including the primary key.",
@@ -187,7 +297,7 @@ namespace LiteOrm.Mcp
                 }, ct).ConfigureAwait(false),
             };
 
-            yield return new McpTool
+            yield return new ToolDefinition
             {
                 Name = "liteorm_delete",
                 Description = "Delete entities (requires write operations enabled on the server). Delete by primary key via id, or batch delete via filter; at least one is required and empty requests are rejected to prevent deleting the whole table.",
@@ -205,7 +315,7 @@ namespace LiteOrm.Mcp
                 }, ct).ConfigureAwait(false),
             };
 
-            yield return new McpTool
+            yield return new ToolDefinition
             {
                 Name = "liteorm_update_where",
                 Description = "Batch update rows matching an UpdateExpr JSON (requires write operations enabled on the server). Returns the affected row count.",
@@ -290,5 +400,13 @@ namespace LiteOrm.Mcp
         };
 
         #endregion
+
+        private sealed class ToolDefinition
+        {
+            public required string Name { get; init; }
+            public required string Description { get; init; }
+            public required JsonObject InputSchema { get; init; }
+            public required Func<LiteOrmMcpArguments, CancellationToken, Task<object?>> Handler { get; init; }
+        }
     }
 }

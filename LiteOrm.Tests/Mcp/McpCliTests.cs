@@ -1,4 +1,7 @@
 using LiteOrm.Cli;
+using Microsoft.Extensions.Logging.Abstractions;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -123,6 +126,61 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal(string.Empty, deleteErr);
             var delete = JsonNode.Parse(deleteOut)!;
             Assert.Equal(1, delete["affected"]!.GetValue<int>());
+        }
+
+        [Fact]
+        public async Task McpServe_ShouldRunStdioServerAgainstRemoteGateway()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var server = await McpHttpTestServer.StartAsync(enableWrite: false, ct);
+
+            var cliPath = FindCliAssemblyPath();
+            var transport = new StdioClientTransport(new StdioClientTransportOptions
+            {
+                Command = "dotnet",
+                Arguments = new List<string> { cliPath, "mcp", "serve", "--remote", server.BaseAddress },
+                Name = "liteorm-cli-mcp",
+            }, NullLoggerFactory.Instance);
+            await using var client = await McpClient.CreateAsync(transport, cancellationToken: ct);
+
+            Assert.Equal("liteorm-cli-mcp", client.ServerInfo?.Name);
+
+            var tools = await client.ListToolsAsync(new ListToolsRequestParams(), ct);
+            Assert.Contains(tools.Tools, t => t.Name == "liteorm_list_entities");
+            Assert.DoesNotContain(tools.Tools, t => t.Name == "liteorm_insert");
+
+            var call = await client.CallToolAsync(new CallToolRequestParams
+            {
+                Name = "liteorm_list_entities",
+                Arguments = McpTestHost.ToArguments(new JsonObject { ["keyword"] = "SqliteTestUser" }),
+            }, ct);
+            var text = call.Content.OfType<TextContentBlock>().First().Text;
+            Assert.Contains("SqliteTestUser", text);
+
+            var read = await client.ReadResourceAsync(new ReadResourceRequestParams { Uri = "liteorm://entities/SqliteTestUser" }, ct);
+            var resourceText = Assert.IsType<TextResourceContents>(read.Contents[0]).Text;
+            Assert.Contains("SqliteTestUsers", resourceText);
+        }
+
+        private static string FindCliAssemblyPath()
+        {
+            var baseDir = new DirectoryInfo(AppContext.BaseDirectory);
+            var tfm = baseDir.Name;
+            var config = baseDir.Parent?.Name ?? "Debug";
+
+            var dir = baseDir;
+            while (dir is not null)
+            {
+                var projectDir = Path.Combine(dir.FullName, "LiteOrm.Cli");
+                if (File.Exists(Path.Combine(projectDir, "LiteOrm.Cli.csproj")))
+                {
+                    var candidate = Path.Combine(projectDir, "bin", config, tfm, "liteorm-cli.dll");
+                    if (File.Exists(candidate)) return candidate;
+                }
+                dir = dir.Parent;
+            }
+
+            return typeof(CliApplication).Assembly.Location;
         }
 
         private static async Task<(int ExitCode, string StdOut, string StdErr)> RunAsync(string[] args, CancellationToken cancellationToken)
