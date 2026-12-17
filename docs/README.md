@@ -51,6 +51,8 @@
 |[安全性](./advanced-topics/security.md)|[Security](./advanced-topics/security.en.md)|SQL 注入防护与安全机制|
 |[权限过滤与用户范围](./advanced-topics/permission-filtering.md)|[Permission Filtering and User Scopes](./advanced-topics/permission-filtering.en.md)|运行时 Expr/GenericSqlExpr、ConstFilter 与表路由选型|
 |[远程服务](./advanced-topics/remote-service.md)|[Remote Service](./advanced-topics/remote-service.en.md)|Remote 客户端与服务端使用|
+|[MCP 服务](./advanced-topics/mcp.md)|-|MCP 服务端接入、工具与资源配置、客户端连接与安全建议|
+|[CLI 使用指南](./advanced-topics/cli.md)|-|`liteorm-cli` 指令、远程访问、MCP stdio 与 NativeAOT 发布|
 |[数据映射与值转换](./advanced-topics/data-mapping.md)|[Data Mapping](./advanced-topics/data-mapping.en.md)|值转换器、DataReader 映射、AOT 差异与自定义扩展|
 
 ### 扩展开发篇 / Extensibility
