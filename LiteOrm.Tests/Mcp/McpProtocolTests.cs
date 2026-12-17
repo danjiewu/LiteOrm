@@ -12,7 +12,7 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task Initialize_ShouldExposeServerInfoCapabilitiesAndInstructions()
         {
-            await using var host = await McpTestHost.CreateAsync(configure: options => options.Instructions = "test instructions");
+            await using var host = await McpTestHost.CreateAsync(configure: options => options.Instructions = "test instructions", cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal("liteorm-mcp", host.Client.ServerInfo?.Name);
             var serverVersion = typeof(LiteOrmMcpOptions).Assembly.GetName().Version!;
@@ -30,7 +30,7 @@ namespace LiteOrm.Tests.Mcp
             await using var host = await McpTestHost.CreateAsync(clientOptions: new McpClientOptions
             {
                 ProtocolVersion = protocolVersion,
-            });
+            }, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal("liteorm-mcp", host.Client.ServerInfo?.Name);
             var tools = await host.Client.ListToolsAsync(new ListToolsRequestParams(), TestContext.Current.CancellationToken);
@@ -40,7 +40,7 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task ToolsList_ShouldHideWriteToolsWhenDisabled()
         {
-            await using var readOnly = await McpTestHost.CreateAsync(enableWrite: false);
+            await using var readOnly = await McpTestHost.CreateAsync(enableWrite: false, cancellationToken: TestContext.Current.CancellationToken);
             var names = await GetToolNamesAsync(readOnly);
 
             Assert.Contains("liteorm_list_entities", names);
@@ -60,7 +60,7 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task ToolsList_ShouldIncludeWriteToolsWhenEnabled()
         {
-            await using var host = await McpTestHost.CreateAsync(enableWrite: true);
+            await using var host = await McpTestHost.CreateAsync(enableWrite: true, cancellationToken: TestContext.Current.CancellationToken);
             var names = await GetToolNamesAsync(host);
 
             Assert.Contains("liteorm_insert", names);
@@ -73,7 +73,7 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task ToolsList_ShouldExposeInputSchema()
         {
-            await using var host = await McpTestHost.CreateAsync();
+            await using var host = await McpTestHost.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             var result = await host.Client.ListToolsAsync(new ListToolsRequestParams(), TestContext.Current.CancellationToken);
             var describe = result.Tools.First(t => t.Name == "liteorm_describe_entity");
@@ -87,7 +87,7 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task UnknownTool_ShouldReturnInvalidParams()
         {
-            await using var host = await McpTestHost.CreateAsync();
+            await using var host = await McpTestHost.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             var ex = await Assert.ThrowsAsync<McpProtocolException>(async () =>
                 await host.CallToolRawAsync("liteorm_not_exists"));
@@ -98,7 +98,7 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task ToolMissingArgument_ShouldReturnToolErrorResult()
         {
-            await using var host = await McpTestHost.CreateAsync();
+            await using var host = await McpTestHost.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             var (isError, _, text) = await host.CallToolAsync("liteorm_describe_entity", new JsonObject());
 
@@ -109,7 +109,7 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task Resources_ShouldListTemplatesAndReadEntitySchema()
         {
-            await using var host = await McpTestHost.CreateAsync();
+            await using var host = await McpTestHost.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
             var ct = TestContext.Current.CancellationToken;
 
             var list = await host.Client.ListResourcesAsync(new ListResourcesRequestParams(), ct);
