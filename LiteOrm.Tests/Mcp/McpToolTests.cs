@@ -1,0 +1,296 @@
+using LiteOrm.Common;
+using LiteOrm.Mcp;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace LiteOrm.Tests.Mcp
+{
+    [Service(Name = "McpSampleService")]
+    public interface IMcpSampleService
+    {
+        [ServiceMethod(MethodName = "add")]
+        int Add(int a, int b);
+
+        [ServiceMethod(IsService = false)]
+        void Hidden();
+    }
+
+    public class McpToolTests
+    {
+        private const string SqliteTestUser = "SqliteTestUser";
+
+        [Fact]
+        public async Task ListEntities_ShouldFilterByKeyword()
+        {
+            using var host = new McpTestHost();
+
+            var result = await host.CallToolSuccessAsync("liteorm_list_entities", Args(("keyword", SqliteTestUser)));
+            var entities = result["entities"]!.AsArray();
+
+            var entity = Assert.Single(entities, e => e!["name"]!.GetValue<string>() == SqliteTestUser);
+            Assert.Equal("SqliteTestUsers", entity!["tableName"]!.GetValue<string>());
+            Assert.Equal(4, entity["columnCount"]!.GetValue<int>());
+            Assert.Contains("Id", entity["primaryKeyColumns"]!.AsArray().Select(n => n!.GetValue<string>()));
+        }
+
+        [Fact]
+        public async Task DescribeEntity_ShouldReturnColumnsKeysAndWritableColumns()
+        {
+            using var host = new McpTestHost();
+
+            var schema = await host.CallToolSuccessAsync("liteorm_describe_entity", Args(("entity", SqliteTestUser)));
+
+            Assert.Equal(SqliteTestUser, schema["name"]!.GetValue<string>());
+            Assert.Equal("SqliteTestUsers", schema["tableName"]!.GetValue<string>());
+            Assert.Contains("Id", schema["primaryKeyColumns"]!.AsArray().Select(n => n!.GetValue<string>()));
+            Assert.Equal("Id", schema["identityColumn"]!.GetValue<string>());
+            Assert.Contains("Name", schema["insertableColumns"]!.AsArray().Select(n => n!.GetValue<string>()));
+
+            var columns = schema["columns"]!.AsArray();
+            var idColumn = Assert.Single(columns, c => c!["propertyName"]!.GetValue<string>() == "Id")!;
+            Assert.True(idColumn["isPrimaryKey"]!.GetValue<bool>());
+            Assert.True(idColumn["isIdentity"]!.GetValue<bool>());
+            Assert.Equal("SqliteTestUsers", schema["tableName"]!.GetValue<string>());
+
+            var nameColumn = Assert.Single(columns, c => c!["propertyName"]!.GetValue<string>() == "Name")!;
+            Assert.Equal("Name", nameColumn["columnName"]!.GetValue<string>());
+            Assert.Equal("String", nameColumn["propertyType"]!.GetValue<string>());
+        }
+
+        [Fact]
+        public async Task DescribeEntity_UnknownEntity_ShouldReturnToolError()
+        {
+            using var host = new McpTestHost();
+
+            var (isError, _, text) = await host.CallToolAsync("liteorm_describe_entity", Args(("entity", "NoSuchEntity")));
+
+            Assert.True(isError);
+            Assert.Contains("NoSuchEntity", text);
+        }
+
+        [Fact]
+        public async Task ListServices_And_DescribeService_ShouldExposeServiceMetadata()
+        {
+            using var host = new McpTestHost();
+
+            var list = await host.CallToolSuccessAsync("liteorm_list_services", Args(("keyword", "McpSampleService")));
+            var service = Assert.Single(list["services"]!.AsArray(), s => s!["name"]!.GetValue<string>() == "McpSampleService");
+            Assert.Equal(1, service!["methodCount"]!.GetValue<int>());
+
+            var schema = await host.CallToolSuccessAsync("liteorm_describe_service", Args(("service", "McpSampleService")));
+            var methods = schema["methods"]!.AsArray();
+            var add = Assert.Single(methods, m => m!["name"]!.GetValue<string>() == "add")!;
+            Assert.Equal("Add", add["declaredName"]!.GetValue<string>());
+            Assert.Equal(2, add["parameters"]!.AsArray().Count);
+            Assert.False(schema["allowAnonymous"]!.GetValue<bool>());
+            // [ServiceMethod(IsService = false)] 的方法不暴露
+            Assert.DoesNotContain(methods, m => m!["name"]!.GetValue<string>() == "Hidden");
+        }
+
+        [Fact]
+        public async Task DescribeService_GenericServiceName_ShouldResolve()
+        {
+            using var host = new McpTestHost();
+
+            var schema = await host.CallToolSuccessAsync("liteorm_describe_service", Args(("service", $"IEntityViewService<{SqliteTestUser}>")));
+
+            Assert.True(schema["isGeneric"]!.GetValue<bool>());
+            Assert.Contains("IEntityViewService", schema["name"]!.GetValue<string>());
+            Assert.NotEmpty(schema["methods"]!.AsArray());
+        }
+
+        [Fact]
+        public void McpAssembly_ShouldNotReferenceCoreAssembly()
+        {
+            var referenced = typeof(McpServer).Assembly.GetReferencedAssemblies().Select(a => a.Name).ToList();
+
+            Assert.DoesNotContain("LiteOrm", referenced);
+        }
+
+        [Fact]
+        public async Task ValidateExpr_ShouldParseAndValidate()
+        {
+            using var host = new McpTestHost();
+
+            var valid = await host.CallToolSuccessAsync("liteorm_validate_expr", new JsonObject
+            {
+                ["expr"] = JsonNode.Parse("{\"$and\":[{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"alice\"}},{\"$\":\">=\",\"Left\":{\"#\":\"Age\"},\"Right\":{\"@\":18}}]}"),
+                ["entity"] = SqliteTestUser,
+            });
+            Assert.True(valid["valid"]!.GetValue<bool>());
+            Assert.Equal("And", valid["exprType"]!.GetValue<string>());
+
+            var invalidJson = await host.CallToolSuccessAsync("liteorm_validate_expr", Args(("expr", "{not-json")));
+            Assert.False(invalidJson["valid"]!.GetValue<bool>());
+            Assert.NotNull(invalidJson["error"]);
+
+            var any = await host.CallToolSuccessAsync("liteorm_validate_expr", Args(("expr", "{\"#\":\"Name\"}"), ("mode", "any")));
+            Assert.True(any["valid"]!.GetValue<bool>());
+            Assert.Equal("Property", any["exprType"]!.GetValue<string>());
+        }
+
+        [Fact]
+        public async Task DataPipeline_InsertQueryUpdateDelete_ShouldWork()
+        {
+            using var host = new McpTestHost(enableWrite: true);
+
+            // 1. insert
+            var aliceResult = await host.CallToolSuccessAsync("liteorm_insert", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["data"] = new JsonObject
+                {
+                    ["name"] = "alice",
+                    ["age"] = 18,
+                    ["createTime"] = "2024-01-02T03:04:05",
+                },
+            });
+            Assert.True(aliceResult["success"]!.GetValue<bool>());
+            var aliceId = aliceResult["entity"]!["id"]!.GetValue<int>();
+            Assert.True(aliceId > 0);
+            Assert.Equal("alice", aliceResult["entity"]!["name"]!.GetValue<string>());
+
+            var bobResult = await host.CallToolSuccessAsync("liteorm_insert", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["data"] = new JsonObject
+                {
+                    ["name"] = "bob",
+                    ["age"] = 30,
+                    ["createTime"] = "2024-02-03T04:05:06",
+                },
+            });
+            var bobId = bobResult["entity"]!["id"]!.GetValue<int>();
+
+            // 2. query with filter / order / paging / total
+            var query = await host.CallToolSuccessAsync("liteorm_query", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["filter"] = JsonNode.Parse("{\"$\":\">=\",\"Left\":{\"#\":\"Age\"},\"Right\":{\"@\":18}}"),
+                ["orderBy"] = new JsonArray(new JsonObject { ["field"] = "Age", ["descending"] = true }),
+                ["skip"] = 0,
+                ["take"] = 1,
+                ["includeTotal"] = true,
+            });
+            Assert.Equal(1, query["count"]!.GetValue<int>());
+            Assert.Equal(2, query["total"]!.GetValue<int>());
+            Assert.Equal("bob", query["items"]![0]!["name"]!.GetValue<string>());
+
+            // 3. count
+            var count = await host.CallToolSuccessAsync("liteorm_count", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["filter"] = JsonNode.Parse("{\"$\":\">=\",\"Left\":{\"#\":\"Age\"},\"Right\":{\"@\":25}}"),
+            });
+            Assert.Equal(1, count["count"]!.GetValue<int>());
+
+            // 4. get
+            var get = await host.CallToolSuccessAsync("liteorm_get", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["id"] = aliceId,
+            });
+            Assert.True(get["found"]!.GetValue<bool>());
+            Assert.Equal("alice", get["entity"]!["name"]!.GetValue<string>());
+
+            // 5. update
+            var update = await host.CallToolSuccessAsync("liteorm_update", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["data"] = new JsonObject
+                {
+                    ["id"] = aliceId,
+                    ["name"] = "alice2",
+                    ["age"] = 19,
+                    ["createTime"] = "2024-01-02T03:04:05",
+                },
+            });
+            Assert.True(update["success"]!.GetValue<bool>());
+            var getUpdated = await host.CallToolSuccessAsync("liteorm_get", Args(("entity", SqliteTestUser), ("id", aliceId)));
+            Assert.Equal("alice2", getUpdated["entity"]!["name"]!.GetValue<string>());
+
+            // 6. update-where (UpdateExpr 由 LiteOrm API 构造后序列化为 JSON)
+            var updateExpr = Expr.Update<Models.SqliteTestUser>()
+                .Where(Expr.Prop("Age") >= 18)
+                .Set("Name", Expr.Value("adult"));
+            var updateWhere = await host.CallToolSuccessAsync("liteorm_update_where", Args(
+                ("entity", SqliteTestUser),
+                ("updateExpr", JsonSerializer.Serialize(updateExpr))));
+            Assert.Equal(2, updateWhere["affected"]!.GetValue<int>());
+
+            var afterUpdateWhere = await host.CallToolSuccessAsync("liteorm_query", Args(("entity", SqliteTestUser), ("take", 10)));
+            Assert.Equal(2, afterUpdateWhere["count"]!.GetValue<int>());
+            Assert.All(afterUpdateWhere["items"]!.AsArray(), item => Assert.Equal("adult", item!["name"]!.GetValue<string>()));
+
+            // 7. delete by id
+            var deleteBob = await host.CallToolSuccessAsync("liteorm_delete", Args(("entity", SqliteTestUser), ("id", bobId)));
+            Assert.True(deleteBob["success"]!.GetValue<bool>());
+            Assert.Equal(1, deleteBob["affected"]!.GetValue<int>());
+            var getBob = await host.CallToolSuccessAsync("liteorm_get", Args(("entity", SqliteTestUser), ("id", bobId)));
+            Assert.False(getBob["found"]!.GetValue<bool>());
+
+            // 8. delete by filter
+            var deleteByFilter = await host.CallToolSuccessAsync("liteorm_delete", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["filter"] = JsonNode.Parse("{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"adult\"}}"),
+            });
+            Assert.Equal(1, deleteByFilter["affected"]!.GetValue<int>());
+
+            // 9. empty table
+            var finalCount = await host.CallToolSuccessAsync("liteorm_count", Args(("entity", SqliteTestUser)));
+            Assert.Equal(0, finalCount["count"]!.GetValue<int>());
+        }
+
+        [Fact]
+        public async Task Delete_WithoutIdOrFilter_ShouldReturnToolError()
+        {
+            using var host = new McpTestHost(enableWrite: true);
+
+            var (isError, _, text) = await host.CallToolAsync("liteorm_delete", Args(("entity", SqliteTestUser)));
+
+            Assert.True(isError);
+            Assert.Contains("id", text, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Fact]
+        public async Task WriteOperationsDisabled_ShouldRejectInGatewayAndHideTools()
+        {
+            using var host = new McpTestHost(enableWrite: false);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await host.Gateway.InsertEntityAsync(new InsertRequest
+                {
+                    Entity = SqliteTestUser,
+                    DataJson = "{\"name\":\"x\",\"age\":1,\"createTime\":\"2024-01-01T00:00:00\"}",
+                }, TestContext.Current.CancellationToken));
+
+            var response = await host.RawCallAsync("tools/call", new JsonObject
+            {
+                ["name"] = "liteorm_insert",
+                ["arguments"] = Args(("entity", SqliteTestUser), ("data", new JsonObject { ["name"] = "x" })),
+            });
+            Assert.Equal(-32602, response!["error"]!["code"]!.GetValue<int>());
+        }
+
+        [Fact]
+        public async Task InvalidFilterJson_ShouldReturnToolError()
+        {
+            using var host = new McpTestHost();
+
+            var (isError, _, text) = await host.CallToolAsync("liteorm_query", Args(("entity", SqliteTestUser), ("filter", "{bad-json")));
+
+            Assert.True(isError);
+            Assert.Contains("Invalid filter Expr JSON", text);
+        }
+
+        private static JsonObject Args(params (string Name, object? Value)[] pairs)
+        {
+            var obj = new JsonObject();
+            foreach (var (name, value) in pairs)
+                obj[name] = value is null ? null : JsonSerializer.SerializeToNode(value);
+            return obj;
+        }
+    }
+}

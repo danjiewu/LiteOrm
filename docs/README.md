@@ -94,6 +94,12 @@
 |[SQL示例](./reference/sql-examples.md)|[SQL Examples](./reference/sql-examples.en.md)|SQL 生成示例|
 |[兼容性](./reference/database-compatibility.md)|[Compatibility](./reference/database-compatibility.en.md)|各数据库差异|
 
+### 设计文档 / Design Docs
+
+|中文|English|说明|
+|-|-|-|
+|[MCP 与 CLI 指令集及 MCP 服务扩展设计](./design/mcp-and-cli-commands.md)|-|MCP 工具集、CLI 指令集、`LiteOrm.Mcp` 服务扩展架构与安全设计|
+
 ### 相关资源 / Related Resources
 
 |资源|Resource|

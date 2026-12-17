@@ -1,0 +1,520 @@
+using LiteOrm.Mcp;
+using LiteOrm.Remote;
+using Microsoft.Extensions.DependencyInjection;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+
+namespace LiteOrm.Cli
+{
+    /// <summary>
+    /// LiteOrm CLI 应用：解析命令行并调用 <see cref="ILiteOrmMcpGateway"/>
+    /// （远程模式经 <c>LiteOrm.Remote</c> 传输层访问 <c>LiteOrm.Remote.Server</c> 上的 MCP 网关）。
+    /// </summary>
+    public static class CliApplication
+    {
+        private const string DefaultRemoteEnvironmentVariable = "LITEORM_REMOTE";
+        private const string DefaultInvokePath = "api/remote/invoke";
+
+        private static readonly JsonSerializerOptions OutputJsonOptions = new(JsonSerializerDefaults.Web)
+        {
+            WriteIndented = true,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        };
+
+        private static readonly HashSet<string> FlagOptions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "allow-write", "include-total", "help", "version",
+        };
+
+        /// <summary>
+        /// 执行 CLI 命令。
+        /// </summary>
+        /// <param name="args">命令行参数。</param>
+        /// <param name="stdout">标准输出写入器。</param>
+        /// <param name="stderr">标准错误写入器。</param>
+        /// <param name="cancellationToken">取消令牌。</param>
+        /// <returns>进程退出码：0 成功，1 执行错误，2 用法错误。</returns>
+        public static async Task<int> RunAsync(string[] args, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken = default)
+        {
+            ParsedArgs parsed;
+            try
+            {
+                parsed = ParseArgs(args);
+            }
+            catch (CliUsageException ex)
+            {
+                await stderr.WriteLineAsync($"Error: {ex.Message}").ConfigureAwait(false);
+                return 2;
+            }
+
+            var positional = parsed.Positional;
+            if (parsed.HasFlag("version") || (positional.Count == 1 && positional[0] is "version" or "--version" or "-v"))
+            {
+                await stdout.WriteLineAsync("liteorm-cli 8.2.6").ConfigureAwait(false);
+                return 0;
+            }
+
+            if (positional.Count == 0 || parsed.HasFlag("help") || (positional.Count == 1 && positional[0] is "help" or "--help" or "-h"))
+            {
+                await stdout.WriteAsync(GetHelpText()).ConfigureAwait(false);
+                return 0;
+            }
+
+            try
+            {
+                if (positional[0] == "mcp")
+                    return await RunMcpCommandAsync(positional, parsed, stdout, stderr, cancellationToken).ConfigureAwait(false);
+
+                var gateway = CreateGateway(parsed);
+                await using (gateway)
+                {
+                    var result = await DispatchAsync(positional, parsed, gateway.Value, cancellationToken).ConfigureAwait(false);
+                    if (result is not null)
+                    {
+                        var json = result is string text
+                            ? text
+                            : JsonSerializer.Serialize(result, result.GetType(), OutputJsonOptions);
+                        await stdout.WriteLineAsync(json).ConfigureAwait(false);
+                    }
+                }
+                return 0;
+            }
+            catch (CliUsageException ex)
+            {
+                await stderr.WriteLineAsync($"Error: {ex.Message}").ConfigureAwait(false);
+                await stderr.WriteLineAsync("Run 'liteorm-cli --help' to see available commands.").ConfigureAwait(false);
+                return 2;
+            }
+            catch (OperationCanceledException)
+            {
+                return 130;
+            }
+            catch (Exception ex)
+            {
+                await stderr.WriteLineAsync($"Error: {ex.Message}").ConfigureAwait(false);
+                return 1;
+            }
+        }
+
+        private static async Task<object?> DispatchAsync(IReadOnlyList<string> positional, ParsedArgs parsed, ILiteOrmMcpGateway gateway, CancellationToken cancellationToken)
+        {
+            var command = positional[0];
+            switch (command)
+            {
+                case "entity":
+                    return await RunEntityCommandAsync(positional, parsed, gateway, cancellationToken).ConfigureAwait(false);
+                case "service":
+                    return await RunServiceCommandAsync(positional, parsed, gateway, cancellationToken).ConfigureAwait(false);
+                case "expr":
+                    return await RunExprCommandAsync(positional, parsed, gateway, cancellationToken).ConfigureAwait(false);
+                case "data":
+                    return await RunDataCommandAsync(positional, parsed, gateway, cancellationToken).ConfigureAwait(false);
+                default:
+                    throw new CliUsageException($"Unknown command '{command}'.");
+            }
+        }
+
+        private static async Task<object?> RunEntityCommandAsync(IReadOnlyList<string> positional, ParsedArgs parsed, ILiteOrmMcpGateway gateway, CancellationToken cancellationToken)
+        {
+            var sub = positional.Count > 1 ? positional[1] : throw new CliUsageException("Usage: liteorm-cli entity <list|describe>");
+            switch (sub)
+            {
+                case "list":
+                    return await gateway.ListEntitiesAsync(new EntityListRequest
+                    {
+                        Keyword = parsed.GetOption("keyword"),
+                        DataSource = parsed.GetOption("data-source"),
+                    }, cancellationToken).ConfigureAwait(false);
+                case "describe":
+                    return await gateway.DescribeEntityAsync(new EntitySchemaRequest
+                    {
+                        Entity = RequireEntityValue(positional, parsed),
+                    }, cancellationToken).ConfigureAwait(false);
+                default:
+                    throw new CliUsageException($"Unknown entity sub-command '{sub}'. Expected 'list' or 'describe'.");
+            }
+        }
+
+        private static async Task<object?> RunServiceCommandAsync(IReadOnlyList<string> positional, ParsedArgs parsed, ILiteOrmMcpGateway gateway, CancellationToken cancellationToken)
+        {
+            var sub = positional.Count > 1 ? positional[1] : throw new CliUsageException("Usage: liteorm-cli service <list|describe>");
+            switch (sub)
+            {
+                case "list":
+                    return await gateway.ListServicesAsync(new ServiceListRequest
+                    {
+                        Keyword = parsed.GetOption("keyword"),
+                    }, cancellationToken).ConfigureAwait(false);
+                case "describe":
+                    var service = parsed.GetOption("service") ?? (positional.Count > 2 ? positional[2] : throw new CliUsageException("Service name is required."));
+                    return await gateway.DescribeServiceAsync(new ServiceSchemaRequest { Service = service }, cancellationToken).ConfigureAwait(false);
+                default:
+                    throw new CliUsageException($"Unknown service sub-command '{sub}'. Expected 'list' or 'describe'.");
+            }
+        }
+
+        private static async Task<object?> RunExprCommandAsync(IReadOnlyList<string> positional, ParsedArgs parsed, ILiteOrmMcpGateway gateway, CancellationToken cancellationToken)
+        {
+            RequireSubCommand(positional, "expr", "validate");
+            var expr = ReadJsonArgument(parsed.RequireOption("expr"), "expr");
+            return await gateway.ValidateExprAsync(new ExprValidateRequest
+            {
+                ExprJson = expr,
+                Entity = parsed.GetOption("entity"),
+                Mode = parsed.GetOption("mode"),
+            }, cancellationToken).ConfigureAwait(false);
+        }
+
+        private static async Task<object?> RunDataCommandAsync(IReadOnlyList<string> positional, ParsedArgs parsed, ILiteOrmMcpGateway gateway, CancellationToken cancellationToken)
+        {
+            var sub = positional.Count > 1 ? positional[1] : throw new CliUsageException("Usage: liteorm-cli data <query|count|get|insert|update|delete|update-where>");
+            switch (sub)
+            {
+                case "query":
+                    return await gateway.QueryEntitiesAsync(new QueryRequest
+                    {
+                        Entity = RequireEntityValue(positional, parsed),
+                        FilterJson = ReadOptionalJsonArgument(parsed.GetOption("filter"), "filter"),
+                        OrderBy = ParseOrderBy(parsed.GetOption("order-by")),
+                        Skip = ParseOptionalInt(parsed.GetOption("skip"), "skip"),
+                        Take = ParseOptionalInt(parsed.GetOption("take"), "take"),
+                        TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
+                        IncludeTotal = parsed.HasFlag("include-total"),
+                    }, cancellationToken).ConfigureAwait(false);
+                case "count":
+                    return await gateway.CountEntitiesAsync(new CountRequest
+                    {
+                        Entity = RequireEntityValue(positional, parsed),
+                        FilterJson = ReadOptionalJsonArgument(parsed.GetOption("filter"), "filter"),
+                        TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
+                    }, cancellationToken).ConfigureAwait(false);
+                case "get":
+                    return await gateway.GetEntityAsync(new GetRequest
+                    {
+                        Entity = RequireEntityValue(positional, parsed),
+                        KeyJson = ParseKeyValue(parsed.RequireOption("id")),
+                        TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
+                    }, cancellationToken).ConfigureAwait(false);
+                case "insert":
+                    RequireWrite(parsed);
+                    return await gateway.InsertEntityAsync(new InsertRequest
+                    {
+                        Entity = RequireEntityValue(positional, parsed),
+                        DataJson = ReadJsonArgument(parsed.RequireOption("data"), "data"),
+                        TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
+                    }, cancellationToken).ConfigureAwait(false);
+                case "update":
+                    RequireWrite(parsed);
+                    return await gateway.UpdateEntityAsync(new UpdateRequest
+                    {
+                        Entity = RequireEntityValue(positional, parsed),
+                        DataJson = ReadJsonArgument(parsed.RequireOption("data"), "data"),
+                        TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
+                    }, cancellationToken).ConfigureAwait(false);
+                case "delete":
+                    RequireWrite(parsed);
+                    var id = parsed.GetOption("id");
+                    var filter = parsed.GetOption("filter");
+                    if (string.IsNullOrWhiteSpace(id) && string.IsNullOrWhiteSpace(filter))
+                        throw new CliUsageException("data delete requires --id or --filter.");
+                    return await gateway.DeleteEntityAsync(new DeleteRequest
+                    {
+                        Entity = RequireEntityValue(positional, parsed),
+                        KeyJson = string.IsNullOrWhiteSpace(id) ? null : ParseKeyValue(id),
+                        FilterJson = ReadOptionalJsonArgument(filter, "filter"),
+                        TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
+                    }, cancellationToken).ConfigureAwait(false);
+                case "update-where":
+                    RequireWrite(parsed);
+                    return await gateway.UpdateWhereAsync(new UpdateWhereRequest
+                    {
+                        Entity = RequireEntityValue(positional, parsed),
+                        UpdateExprJson = ReadJsonArgument(parsed.RequireOption("update-expr"), "update-expr"),
+                        TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
+                    }, cancellationToken).ConfigureAwait(false);
+                default:
+                    throw new CliUsageException($"Unknown data sub-command '{sub}'.");
+            }
+        }
+
+        private static async Task<int> RunMcpCommandAsync(IReadOnlyList<string> positional, ParsedArgs parsed, TextWriter stdout, TextWriter stderr, CancellationToken cancellationToken)
+        {
+            var sub = positional.Count > 1 ? positional[1] : throw new CliUsageException("Usage: liteorm-cli mcp serve --remote <uri>");
+            if (sub != "serve")
+                throw new CliUsageException($"Unknown mcp sub-command '{sub}'. Expected 'serve'.");
+
+            var allowWrite = parsed.HasFlag("allow-write");
+            var options = new LiteOrmMcpOptions
+            {
+                ServerName = "liteorm-cli-mcp",
+                EnableWriteOperations = allowWrite,
+                Instructions = "LiteOrm MCP service (remote gateway mode). Call liteorm_list_entities / liteorm_describe_entity first to discover entity schemas, "
+                    + "and use liteorm_validate_expr to validate query expressions; write operations are available only when explicitly enabled.",
+            };
+
+            await using var gateway = CreateGateway(parsed);
+            var server = new McpServer(options, gateway.Value);
+            await stderr.WriteLineAsync($"LiteOrm MCP stdio server started (remote: {parsed.GetRemoteUri()}, write: {(allowWrite ? "enabled" : "disabled")}).").ConfigureAwait(false);
+            await McpStdioTransport.RunAsync(server, Console.OpenStandardInput(), Console.OpenStandardOutput(), cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
+
+        private static GatewayHandle CreateGateway(ParsedArgs parsed)
+        {
+            var remoteUri = parsed.GetRemoteUri();
+            var invokePath = parsed.GetOption("invoke-path") ?? DefaultInvokePath;
+
+            var services = new ServiceCollection();
+            services.AddLiteOrmRemote(opts =>
+            {
+                opts.RemoteServiceUri = new Uri(remoteUri);
+                opts.RemoteServicePath = invokePath;
+                opts.AutoRegisterEntityServices = false;
+            });
+            var provider = services.BuildServiceProvider();
+            var transport = provider.GetRequiredService<IRemoteServiceTransport>();
+            return new GatewayHandle(new RemoteLiteOrmMcpGateway(transport), provider);
+        }
+
+        private static void RequireWrite(ParsedArgs parsed)
+        {
+            if (!parsed.HasFlag("allow-write"))
+                throw new CliUsageException("This command modifies data and requires --allow-write (and server-side EnableWriteOperations = true).");
+        }
+
+        private static void RequireSubCommand(IReadOnlyList<string> positional, string command, string expected)
+        {
+            if (positional.Count < 2 || positional[1] != expected)
+                throw new CliUsageException($"Usage: liteorm-cli {command} {expected} ...");
+        }
+
+        private static string RequireEntityValue(IReadOnlyList<string> positional, ParsedArgs parsed)
+        {
+            return parsed.GetOption("entity")
+                ?? (positional.Count > 2 ? positional[2] : throw new CliUsageException("Entity name is required (pass --entity <name> or a positional argument)."));
+        }
+
+        private static string ReadOptionalJsonArgument(string? value, string name)
+        {
+            return string.IsNullOrWhiteSpace(value) ? string.Empty : ReadJsonArgument(value, name);
+        }
+
+        private static string ReadJsonArgument(string value, string name)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                throw new CliUsageException($"--{name} is required.");
+            if (!value.StartsWith('@'))
+                return value;
+
+            var path = value.Substring(1);
+            if (!File.Exists(path))
+                throw new CliUsageException($"File not found for --{name}: {path}");
+            return File.ReadAllText(path);
+        }
+
+        private static string ParseKeyValue(string raw)
+        {
+            raw = raw.Trim();
+            try
+            {
+                using var _ = JsonDocument.Parse(raw);
+                return raw;
+            }
+            catch (JsonException)
+            {
+                return JsonSerializer.Serialize(raw);
+            }
+        }
+
+        private static int? ParseOptionalInt(string? value, string name)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return null;
+            if (int.TryParse(value, out var number)) return number;
+            throw new CliUsageException($"--{name} must be an integer.");
+        }
+
+        private static string[]? ParseTableArgs(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return null;
+            return value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        }
+
+        private static List<OrderBySpecDto>? ParseOrderBy(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return null;
+            var result = new List<OrderBySpecDto>();
+            foreach (var part in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var text = part;
+                bool descending = false;
+                if (text.StartsWith("-", StringComparison.Ordinal))
+                {
+                    descending = true;
+                    text = text.Substring(1).Trim();
+                }
+                var segments = text.Split(new[] { ' ', ':' }, 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (segments.Length == 0) continue;
+                if (segments.Length > 1 && (string.Equals(segments[1], "desc", StringComparison.OrdinalIgnoreCase) || segments[1] == "-"))
+                    descending = true;
+                result.Add(new OrderBySpecDto { Field = segments[0], Descending = descending });
+            }
+            return result.Count == 0 ? null : result;
+        }
+
+        private static ParsedArgs ParseArgs(string[] args)
+        {
+            var parsed = new ParsedArgs();
+            for (int i = 0; i < args.Length; i++)
+            {
+                var token = args[i];
+                if (token is "-h")
+                {
+                    parsed.Flags.Add("help");
+                    continue;
+                }
+                if (token is "-v")
+                {
+                    parsed.Positional.Add("version");
+                    continue;
+                }
+                if (!token.StartsWith("--", StringComparison.Ordinal))
+                {
+                    parsed.Positional.Add(token);
+                    continue;
+                }
+
+                var optionText = token.Substring(2);
+                string? inlineValue = null;
+                var equalsIndex = optionText.IndexOf('=');
+                if (equalsIndex >= 0)
+                {
+                    inlineValue = optionText.Substring(equalsIndex + 1);
+                    optionText = optionText.Substring(0, equalsIndex);
+                }
+
+                var name = optionText.ToLowerInvariant();
+                if (FlagOptions.Contains(name))
+                {
+                    if (inlineValue is null)
+                    {
+                        parsed.Flags.Add(name);
+                    }
+                    else if (bool.TryParse(inlineValue, out var enabled))
+                    {
+                        if (enabled) parsed.Flags.Add(name);
+                    }
+                    else
+                    {
+                        throw new CliUsageException($"Option '--{name}' does not accept value '{inlineValue}'.");
+                    }
+                    continue;
+                }
+
+                string? value = inlineValue;
+                if (value is null)
+                {
+                    if (i + 1 >= args.Length)
+                        throw new CliUsageException($"Option '--{name}' requires a value.");
+                    value = args[++i];
+                }
+                parsed.Options[name] = value;
+            }
+            return parsed;
+        }
+
+        private static string GetHelpText() => """
+            LiteOrm CLI - metadata queries, Expr validation, data access, and MCP service
+
+            Usage:
+              liteorm-cli <command> [sub-command] [options]
+
+            Global options:
+              --remote <uri>           LiteOrm.Remote.Server base URI (defaults to the LITEORM_REMOTE environment variable)
+              --invoke-path <path>     Remote invocation path (default: api/remote/invoke)
+              --allow-write            Allow write operations / expose write tools to MCP clients
+              --help, -h               Show help
+              --version, -v            Show version
+
+            Metadata commands:
+              entity list              [--keyword <text>] [--data-source <name>]
+              entity describe <name>   [--entity <name>]
+              service list             [--keyword <text>]
+              service describe <name>  [--service <name>]
+
+            Expr commands:
+              expr validate --expr <json|@file> [--entity <name>] [--mode query|minimum|any]
+
+            Data commands:
+              data query --entity <name> [--filter <json|@file>] [--order-by "Field:asc,Other:desc"]
+                         [--skip <n>] [--take <n>] [--table-args a,b] [--include-total]
+              data count --entity <name> [--filter <json|@file>] [--table-args a,b]
+              data get --entity <name> --id <value|json> [--table-args a,b]
+              data insert --entity <name> --data <json|@file> [--table-args a,b] [--allow-write]  (table-args only apply to entities implementing IArged)
+              data update --entity <name> --data <json|@file> [--table-args a,b] [--allow-write]  (table-args only apply to entities implementing IArged)
+              data delete --entity <name> (--id <value> | --filter <json|@file>) [--table-args a,b] [--allow-write]
+              data update-where --entity <name> --update-expr <json|@file> [--table-args a,b] [--allow-write]
+
+            MCP service:
+              mcp serve --remote <uri> [--allow-write]
+                  Start an MCP stdio server for AI clients; tools map one-to-one to the commands above,
+                  plus MCP resources (liteorm://entities, liteorm://services, and templates).
+
+            Examples:
+              liteorm-cli entity list --remote http://localhost:5000
+              liteorm-cli entity describe SqliteTestUser --remote http://localhost:5000
+              liteorm-cli expr validate --expr "{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"alice\"}}" --entity SqliteTestUser --remote http://localhost:5000
+              liteorm-cli data query --entity SqliteTestUser --filter "{\"$\":\">=\",\"Left\":{\"#\":\"Age\"},\"Right\":{\"@\":18}}" --order-by "Age:desc" --take 10 --remote http://localhost:5000
+            """;
+
+        private sealed class ParsedArgs
+        {
+            public List<string> Positional { get; } = new();
+            public Dictionary<string, string> Options { get; } = new(StringComparer.OrdinalIgnoreCase);
+            public HashSet<string> Flags { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+            public bool HasFlag(string name) => Flags.Contains(name);
+
+            public string? GetOption(string name) => Options.TryGetValue(name, out var value) ? value : null;
+
+            public string RequireOption(string name)
+            {
+                var value = GetOption(name);
+                if (string.IsNullOrWhiteSpace(value))
+                    throw new CliUsageException($"Option '--{name}' is required.");
+                return value;
+            }
+
+            public string GetRemoteUri()
+            {
+                var uri = GetOption("remote") ?? Environment.GetEnvironmentVariable(DefaultRemoteEnvironmentVariable);
+                if (string.IsNullOrWhiteSpace(uri))
+                    throw new CliUsageException("Remote server URI is required. Pass --remote <uri> or set LITEORM_REMOTE.");
+                return uri;
+            }
+        }
+
+        private sealed class GatewayHandle : IAsyncDisposable
+        {
+            private readonly ServiceProvider _provider;
+
+            public GatewayHandle(ILiteOrmMcpGateway value, ServiceProvider provider)
+            {
+                Value = value;
+                _provider = provider;
+            }
+
+            public ILiteOrmMcpGateway Value { get; }
+
+            public ValueTask DisposeAsync()
+            {
+                _provider.Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
+
+        private sealed class CliUsageException : Exception
+        {
+            public CliUsageException(string message) : base(message) { }
+        }
+    }
+}
