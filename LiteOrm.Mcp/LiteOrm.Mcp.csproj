@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>14.0</LangVersion>
+    <IsAotCompatible>true</IsAotCompatible>
     <VersionPrefix>8.2.6</VersionPrefix>
     <Description>LiteOrm MCP contracts, tool/resource adapters and options built on the official Model Context Protocol SDK</Description>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>

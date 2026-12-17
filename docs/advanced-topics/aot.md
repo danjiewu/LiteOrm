@@ -3,6 +3,12 @@
 `LiteOrm` 与 `LiteOrm.Common` 可以在 NativeAOT 下发布。开启 `PublishAot` 后，编译期由 `LiteOrm.Generators` 源生成器接替运行期反射与 `Expression.Compile()` 的工作，运行期不再依赖动态代码，裁剪告警也随之清零。仓库里的 `LiteOrm.AotDemo` 是端到端验证示例，覆盖单表 CRUD、实体关联、投影聚合、JSON 与计算列、事务与固定过滤五类场景。
 
 > 注意：`LiteOrm.DependencyInjection` 基于 Autofac / Castle DynamicProxy，依赖运行时反射与动态程序集生成，**不支持 NativeAOT**。AOT 场景请使用基础库 `AddLiteOrm()` 进行纯 MS DI 注册。
+>
+> `LiteOrm.Remote` / `LiteOrm.Remote.Server` 同样不支持 NativeAOT。`LiteOrm.Cli` 是例外：它不引用 `LiteOrm.Remote`/Castle/DI，只依赖 `LiteOrm.Mcp`（`IsAotCompatible`，提供源生成 `LiteOrmMcpJsonContext`），内置轻量 `HttpClient` 远程调用客户端，可单一 `net10.0` 目标通过 NativeAOT 发布：
+>
+> ```bash
+> dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 --self-contained
+> ```
 
 本文讲两件事：NativeAOT 与 JIT 的用法差在哪里，以及迁过去之前要注意什么。
 
@@ -18,7 +24,7 @@
 | `SqlBuilder` / `DbConnection` 派生类型 | 运行期按类型名解析 | 编译期枚举派生类型，预注册到 `TypeResolverHelper` |
 | `[AutoRegister]` 服务 | 运行时扫程序集注册 | 编译期生成 MS DI 注册代码，模块初始化器登记 |
 | DI 线路 | `AddLiteOrm()` 或 `RegisterLiteOrm()` | 只能 `AddLiteOrm()`，且没有 AOP |
-| 远程调用 | `LiteOrm.Remote` 可用 | `LiteOrm.Remote` / `LiteOrm.Remote.Server` 不可用 |
+| 远程调用 | `LiteOrm.Remote` 可用 | `LiteOrm.Remote` / `LiteOrm.Remote.Server` 不可用；`LiteOrm.Cli` 使用内置轻量 HTTP 客户端与源生成 JSON，可 NativeAOT 发布 |
 | 首次查询 | 现场编译映射委托 | 直接用生成好的委托 |
 
 ```mermaid

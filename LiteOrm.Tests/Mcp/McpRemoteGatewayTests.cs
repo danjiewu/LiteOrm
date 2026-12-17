@@ -1,11 +1,12 @@
 using LiteOrm.Cli;
 using LiteOrm.Mcp;
-using LiteOrm.Remote;
 using LiteOrm.Remote.Server;
 using LiteOrm.Service;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using System.Net;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -42,7 +43,7 @@ namespace LiteOrm.Tests.Mcp
                 using var provider = services.BuildServiceProvider();
                 using var scope = provider.CreateScope();
                 var dispatcher = scope.ServiceProvider.GetRequiredService<RemoteServiceDispatcher>();
-                var remote = new RemoteLiteOrmMcpGateway(new LoopbackTransport(dispatcher));
+                var remote = CreateRemoteGateway(dispatcher);
 
                 // 1. 元数据
                 var list = await remote.ListEntitiesAsync(new EntityListRequest { Keyword = SqliteTestUser }, ct);
@@ -135,7 +136,7 @@ namespace LiteOrm.Tests.Mcp
                 using var provider = services.BuildServiceProvider();
                 using var scope = provider.CreateScope();
                 var dispatcher = scope.ServiceProvider.GetRequiredService<RemoteServiceDispatcher>();
-                var remote = new RemoteLiteOrmMcpGateway(new LoopbackTransport(dispatcher));
+                var remote = CreateRemoteGateway(dispatcher);
 
                 var options = new LiteOrmMcpOptions
                 {
@@ -204,7 +205,7 @@ namespace LiteOrm.Tests.Mcp
                 using var provider = services.BuildServiceProvider();
                 using var scope = provider.CreateScope();
                 var dispatcher = scope.ServiceProvider.GetRequiredService<RemoteServiceDispatcher>();
-                var remote = new RemoteLiteOrmMcpGateway(new LoopbackTransport(dispatcher));
+                var remote = CreateRemoteGateway(dispatcher);
                 var local = provider.GetRequiredService<ILiteOrmMcpGateway>();
 
                 var remoteList = await remote.ListEntitiesAsync(new EntityListRequest(), ct);
@@ -232,11 +233,20 @@ namespace LiteOrm.Tests.Mcp
             }
         }
 
+        private static RemoteLiteOrmMcpGateway CreateRemoteGateway(RemoteServiceDispatcher dispatcher)
+        {
+            var httpClient = new HttpClient(new DispatcherHttpMessageHandler(dispatcher))
+            {
+                BaseAddress = new Uri("http://localhost/"),
+            };
+            return new RemoteLiteOrmMcpGateway(httpClient);
+        }
+
         /// <summary>
-        /// 进程内回环传输：按真实 HTTP 传输的 JSON 报文路径序列化请求 / 反序列化响应，
+        /// 进程内 HTTP 回环处理器：按真实 HTTP 传输的 JSON 报文路径序列化请求 / 反序列化响应，
         /// 经 <see cref="RemoteServiceDispatcher"/> 分发，用于验证远程协议兼容性。
         /// </summary>
-        private sealed class LoopbackTransport : IRemoteServiceTransport
+        private sealed class DispatcherHttpMessageHandler : HttpMessageHandler
         {
             private readonly RemoteServiceDispatcher _dispatcher;
             private readonly JsonSerializerOptions _options = new()
@@ -245,18 +255,23 @@ namespace LiteOrm.Tests.Mcp
                 Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             };
 
-            public LoopbackTransport(RemoteServiceDispatcher dispatcher)
+            public DispatcherHttpMessageHandler(RemoteServiceDispatcher dispatcher)
             {
                 _dispatcher = dispatcher;
             }
 
-            public async Task<RemoteInvocationResponse> InvokeAsync(RemoteInvocationRequest request, CancellationToken cancellationToken = default)
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
-                var requestJson = JsonSerializer.Serialize(request, _options);
+                var requestJson = request.Content is null
+                    ? string.Empty
+                    : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 var parsed = _dispatcher.ParseRequest(requestJson, _options);
                 var response = await _dispatcher.InvokeAsync(parsed, cancellationToken).ConfigureAwait(false);
                 var responseJson = JsonSerializer.Serialize(response, _options);
-                return JsonSerializer.Deserialize<RemoteInvocationResponse>(responseJson, _options)!;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(responseJson, Encoding.UTF8, "application/json"),
+                };
             }
         }
     }

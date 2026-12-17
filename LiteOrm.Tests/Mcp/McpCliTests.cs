@@ -162,6 +162,19 @@ namespace LiteOrm.Tests.Mcp
             Assert.Contains("SqliteTestUsers", resourceText);
         }
 
+        [Fact]
+        public void CliAssembly_ShouldNotReferenceRemoteOrDynamicProxyDependencies()
+        {
+            var referenced = typeof(CliApplication).Assembly.GetReferencedAssemblies()
+                .Select(a => a.Name!)
+                .ToList();
+
+            Assert.DoesNotContain("LiteOrm.Remote", referenced);
+            Assert.DoesNotContain(referenced, name => name.StartsWith("Castle.", StringComparison.Ordinal));
+            Assert.DoesNotContain("Microsoft.Extensions.DependencyInjection", referenced);
+            Assert.Contains("LiteOrm.Mcp", referenced);
+        }
+
         private static string FindCliAssemblyPath()
         {
             var baseDir = new DirectoryInfo(AppContext.BaseDirectory);

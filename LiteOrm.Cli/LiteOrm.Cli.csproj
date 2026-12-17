@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFrameworks>net11.0;net10.0;net8.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>14.0</LangVersion>
@@ -10,23 +10,16 @@
     <AssemblyName>liteorm-cli</AssemblyName>
     <PackageId>LiteOrm.Cli</PackageId>
     <RootNamespace>LiteOrm.Cli</RootNamespace>
-    <Description>LiteOrm CLI: metadata queries, Expr validation, runtime data access, and MCP stdio service</Description>
+    <Description>LiteOrm CLI: metadata queries, Expr validation, runtime data access, and MCP stdio service (NativeAOT compatible)</Description>
     <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <PublishAot>true</PublishAot>
+    <TrimMode>full</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\LiteOrm.Mcp\LiteOrm.Mcp.csproj" />
-    <ProjectReference Include="..\LiteOrm.Remote\LiteOrm.Remote.csproj" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.0" />
   </ItemGroup>
 
 </Project>

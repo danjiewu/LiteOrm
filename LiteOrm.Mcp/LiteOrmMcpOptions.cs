@@ -1,6 +1,8 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 namespace LiteOrm.Mcp
 {
@@ -57,10 +59,20 @@ namespace LiteOrm.Mcp
         /// </summary>
         public JsonSerializerOptions JsonSerializerOptions { get; set; } = CreateDefaultJsonOptions();
 
-        internal static JsonSerializerOptions CreateDefaultJsonOptions() => new(JsonSerializerDefaults.Web)
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection resolver is only combined when JsonSerializer reflection serialization is enabled (non-AOT hosts); AOT hosts use the source-generated LiteOrmMcpJsonContext.")]
+        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Reflection resolver is only combined when JsonSerializer reflection serialization is enabled (non-AOT hosts); AOT hosts use the source-generated LiteOrmMcpJsonContext.")]
+        internal static JsonSerializerOptions CreateDefaultJsonOptions()
         {
-            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        };
+            IJsonTypeInfoResolver resolver = LiteOrmMcpJsonContext.Default;
+            if (JsonSerializer.IsReflectionEnabledByDefault)
+                resolver = JsonTypeInfoResolver.Combine(resolver, new DefaultJsonTypeInfoResolver());
+
+            return new JsonSerializerOptions(JsonSerializerDefaults.Web)
+            {
+                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+                TypeInfoResolver = resolver,
+            };
+        }
 
         internal LiteOrmMcpOptions Clone()
         {

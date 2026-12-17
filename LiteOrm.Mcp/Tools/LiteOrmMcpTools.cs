@@ -26,13 +26,14 @@ namespace LiteOrm.Mcp
             _indentedJsonOptions = new JsonSerializerOptions(options.JsonSerializerOptions)
             {
                 WriteIndented = true,
+                TypeInfoResolver = options.JsonSerializerOptions.TypeInfoResolver,
             };
             _tools = CreateAll(gateway, options).ToList();
             _sdkTools = _tools.Select(t => new Tool
             {
                 Name = t.Name,
                 Description = t.Description,
-                InputSchema = JsonSerializer.SerializeToElement(t.InputSchema),
+                InputSchema = JsonDocument.Parse(t.InputSchema.ToJsonString()).RootElement.Clone(),
             }).ToList();
         }
 
@@ -81,7 +82,7 @@ namespace LiteOrm.Mcp
             }
             else if (payload is string text)
             {
-                json = JsonSerializer.Serialize(text, _jsonOptions);
+                json = JsonSerializer.Serialize(text, _jsonOptions.GetTypeInfo(typeof(string)));
             }
             else if (payload is JsonNode node)
             {
@@ -89,7 +90,7 @@ namespace LiteOrm.Mcp
             }
             else
             {
-                json = JsonSerializer.Serialize(payload, payload.GetType(), _jsonOptions);
+                json = JsonSerializer.Serialize(payload, _jsonOptions.GetTypeInfo(payload.GetType()));
             }
 
             JsonNode? parsed = null;
@@ -114,7 +115,7 @@ namespace LiteOrm.Mcp
             };
 
             if (parsed is JsonObject structured)
-                result.StructuredContent = JsonSerializer.SerializeToElement(structured);
+                result.StructuredContent = JsonDocument.Parse(structured.ToJsonString(_jsonOptions)).RootElement.Clone();
 
             return result;
         }
@@ -209,11 +210,11 @@ namespace LiteOrm.Mcp
                     ("orderBy", new JsonObject
                     {
                         ["description"] = "Array of sort items ({field, descending?}) or a string",
-                        ["oneOf"] = new JsonArray
+                        ["oneOf"] = new JsonArray(new JsonNode?[]
                         {
                             new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" } },
                             new JsonObject { ["type"] = "string" },
-                        },
+                        }),
                     }, false),
                     ("skip", Int("Number of rows to skip, defaults to 0"), false),
                     ("take", Int("Maximum rows to return; defaults to and capped by server MaxRows"), false),
@@ -341,7 +342,7 @@ namespace LiteOrm.Mcp
             foreach (var (name, schema, isRequired) in properties)
             {
                 props[name] = schema;
-                if (isRequired) required.Add(name);
+                if (isRequired) required.Add((JsonNode?)System.Text.Json.Nodes.JsonValue.Create(name));
             }
 
             var result = new JsonObject
@@ -364,8 +365,7 @@ namespace LiteOrm.Mcp
 
         private static JsonObject EnumStr(string[] values, string description)
         {
-            var enumArray = new JsonArray();
-            foreach (var value in values) enumArray.Add(value);
+            var enumArray = new JsonArray(values.Select(value => (JsonNode?)System.Text.Json.Nodes.JsonValue.Create(value)).ToArray());
             return new JsonObject { ["type"] = "string", ["enum"] = enumArray, ["description"] = description };
         }
 
@@ -379,24 +379,24 @@ namespace LiteOrm.Mcp
         private static JsonObject JsonOrString(string description) => new()
         {
             ["description"] = description,
-            ["oneOf"] = new JsonArray
+            ["oneOf"] = new JsonArray(new JsonNode?[]
             {
                 new JsonObject { ["type"] = "object" },
                 new JsonObject { ["type"] = "string" },
-            },
+            }),
         };
 
         private static JsonObject JsonValue(string description) => new()
         {
             ["description"] = description,
-            ["oneOf"] = new JsonArray
+            ["oneOf"] = new JsonArray(new JsonNode?[]
             {
                 new JsonObject { ["type"] = "string" },
                 new JsonObject { ["type"] = "number" },
                 new JsonObject { ["type"] = "integer" },
                 new JsonObject { ["type"] = "boolean" },
                 new JsonObject { ["type"] = "array" },
-            },
+            }),
         };
 
         #endregion

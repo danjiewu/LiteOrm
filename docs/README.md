@@ -98,7 +98,7 @@
 
 |中文|English|说明|
 |-|-|-|
-|[MCP 与 CLI 指令集及 MCP 服务扩展设计](./design/mcp-and-cli-commands.md)|-|MCP 工具集、CLI 指令集、基于标准 MCP SDK 的 `LiteOrm.Mcp` 最小适配包与 `LiteOrm.Remote.Server` 完整 MCP 宿主架构及安全设计|
+|[MCP 与 CLI 指令集及 MCP 服务扩展设计](./design/mcp-and-cli-commands.md)|-|MCP 工具集、CLI 指令集、基于标准 MCP SDK 的 `LiteOrm.Mcp` 最小适配包、`LiteOrm.Remote.Server` 完整 MCP 宿主架构、CLI NativeAOT 发布及安全设计|
 
 ### 相关资源 / Related Resources
 

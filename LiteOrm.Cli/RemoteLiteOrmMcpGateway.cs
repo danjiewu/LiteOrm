@@ -1,121 +1,156 @@
 using LiteOrm.Mcp;
-using LiteOrm.Remote;
 using LiteOrm.Service;
-using System.Reflection;
-using System.Text.Encodings.Web;
+using System.Text;
 using System.Text.Json;
 
 namespace LiteOrm.Cli
 {
     /// <summary>
-    /// 基于 <see cref="IRemoteServiceTransport"/> 的远程网关客户端。
+    /// 基于 <see cref="HttpClient"/> 的轻量远程网关客户端（NativeAOT 友好，不依赖 LiteOrm.Remote / Castle DynamicProxy）。
     /// <para>
-    /// 将 <see cref="ILiteOrmMcpGateway"/> 的方法调用封装为 <see cref="RemoteInvocationRequest"/>，
-    /// 复用 <c>LiteOrm.Remote</c> 传输层（如 <c>HttpRemoteServiceTransport</c>）发送到
-    /// 注册了 <see cref="ILiteOrmMcpGateway"/> 实现的 <c>LiteOrm.Remote.Server</c> 服务端。
-    /// </para>
-    /// <para>
-    /// 该适配器属于客户端（CLI / MCP stdio 桥接）职责，放在 <c>LiteOrm.Cli</c> 中，
-    /// 使 <c>LiteOrm.Mcp</c> 服务端扩展不依赖 <c>LiteOrm.Remote</c>；MCP 协议层由标准 SDK 提供。
+    /// 将 <see cref="ILiteOrmMcpGateway"/> 的方法调用按远程调用 JSON 协议
+    /// （<c>RequestID</c> / <c>ServiceName</c> / <c>Method</c> / <c>Arguments</c>）POST 到注册了
+    /// <see cref="ILiteOrmMcpGateway"/> 实现的 <c>LiteOrm.Remote.Server</c> 服务端。
     /// </para>
     /// </summary>
     public sealed class RemoteLiteOrmMcpGateway : ILiteOrmMcpGateway
     {
-        private readonly IRemoteServiceTransport _transport;
-        private readonly JsonSerializerOptions _jsonOptions;
+        private readonly HttpClient _httpClient;
+        private readonly string _requestPath;
 
         /// <summary>
         /// 初始化远程网关客户端。
         /// </summary>
-        /// <param name="transport">远程调用传输层（来自 <c>AddLiteOrmRemote</c> 的 <see cref="IRemoteServiceTransport"/>）。</param>
-        /// <param name="jsonOptions">响应 DTO 反序列化选项；默认为 camelCase + 大小写不敏感。</param>
-        public RemoteLiteOrmMcpGateway(IRemoteServiceTransport transport, JsonSerializerOptions? jsonOptions = null)
+        /// <param name="httpClient">已配置 BaseAddress 的 HttpClient。</param>
+        /// <param name="requestPath">相对于 BaseAddress 的远程调用路径，默认为 <c>api/remote/invoke</c>。</param>
+        public RemoteLiteOrmMcpGateway(HttpClient httpClient, string requestPath = "api/remote/invoke")
         {
-            _transport = transport ?? throw new ArgumentNullException(nameof(transport));
-            _jsonOptions = jsonOptions ?? new JsonSerializerOptions(JsonSerializerDefaults.Web)
-            {
-                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-            };
+            _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+            _requestPath = string.IsNullOrWhiteSpace(requestPath) ? "api/remote/invoke" : requestPath;
         }
 
         /// <inheritdoc />
         public Task<EntityListResponse> ListEntitiesAsync(EntityListRequest request, CancellationToken cancellationToken = default)
-            => InvokeAsync<EntityListResponse>(nameof(ListEntitiesAsync), new object?[] { request }, cancellationToken);
+            => InvokeAsync<EntityListRequest, EntityListResponse>(nameof(ILiteOrmMcpGateway.ListEntitiesAsync), request, cancellationToken);
 
         /// <inheritdoc />
         public Task<EntitySchemaResponse> DescribeEntityAsync(EntitySchemaRequest request, CancellationToken cancellationToken = default)
-            => InvokeAsync<EntitySchemaResponse>(nameof(DescribeEntityAsync), new object?[] { request }, cancellationToken);
+            => InvokeAsync<EntitySchemaRequest, EntitySchemaResponse>(nameof(ILiteOrmMcpGateway.DescribeEntityAsync), request, cancellationToken);
 
         /// <inheritdoc />
         public Task<ServiceListResponse> ListServicesAsync(ServiceListRequest request, CancellationToken cancellationToken = default)
-            => InvokeAsync<ServiceListResponse>(nameof(ListServicesAsync), new object?[] { request }, cancellationToken);
+            => InvokeAsync<ServiceListRequest, ServiceListResponse>(nameof(ILiteOrmMcpGateway.ListServicesAsync), request, cancellationToken);
 
         /// <inheritdoc />
         public Task<ServiceSchemaResponse> DescribeServiceAsync(ServiceSchemaRequest request, CancellationToken cancellationToken = default)
-            => InvokeAsync<ServiceSchemaResponse>(nameof(DescribeServiceAsync), new object?[] { request }, cancellationToken);
+            => InvokeAsync<ServiceSchemaRequest, ServiceSchemaResponse>(nameof(ILiteOrmMcpGateway.DescribeServiceAsync), request, cancellationToken);
 
         /// <inheritdoc />
         public Task<ExprValidateResponse> ValidateExprAsync(ExprValidateRequest request, CancellationToken cancellationToken = default)
-            => InvokeAsync<ExprValidateResponse>(nameof(ValidateExprAsync), new object?[] { request }, cancellationToken);
+            => InvokeAsync<ExprValidateRequest, ExprValidateResponse>(nameof(ILiteOrmMcpGateway.ValidateExprAsync), request, cancellationToken);
 
         /// <inheritdoc />
         public Task<QueryResponse> QueryEntitiesAsync(QueryRequest request, CancellationToken cancellationToken = default)
-            => InvokeAsync<QueryResponse>(nameof(QueryEntitiesAsync), new object?[] { request }, cancellationToken);
+            => InvokeAsync<QueryRequest, QueryResponse>(nameof(ILiteOrmMcpGateway.QueryEntitiesAsync), request, cancellationToken);
 
         /// <inheritdoc />
         public Task<CountResponse> CountEntitiesAsync(CountRequest request, CancellationToken cancellationToken = default)
-            => InvokeAsync<CountResponse>(nameof(CountEntitiesAsync), new object?[] { request }, cancellationToken);
+            => InvokeAsync<CountRequest, CountResponse>(nameof(ILiteOrmMcpGateway.CountEntitiesAsync), request, cancellationToken);
 
         /// <inheritdoc />
         public Task<GetResponse> GetEntityAsync(GetRequest request, CancellationToken cancellationToken = default)
-            => InvokeAsync<GetResponse>(nameof(GetEntityAsync), new object?[] { request }, cancellationToken);
+            => InvokeAsync<GetRequest, GetResponse>(nameof(ILiteOrmMcpGateway.GetEntityAsync), request, cancellationToken);
 
         /// <inheritdoc />
         public Task<InsertResponse> InsertEntityAsync(InsertRequest request, CancellationToken cancellationToken = default)
-            => InvokeAsync<InsertResponse>(nameof(InsertEntityAsync), new object?[] { request }, cancellationToken);
+            => InvokeAsync<InsertRequest, InsertResponse>(nameof(ILiteOrmMcpGateway.InsertEntityAsync), request, cancellationToken);
 
         /// <inheritdoc />
         public Task<UpdateResponse> UpdateEntityAsync(UpdateRequest request, CancellationToken cancellationToken = default)
-            => InvokeAsync<UpdateResponse>(nameof(UpdateEntityAsync), new object?[] { request }, cancellationToken);
+            => InvokeAsync<UpdateRequest, UpdateResponse>(nameof(ILiteOrmMcpGateway.UpdateEntityAsync), request, cancellationToken);
 
         /// <inheritdoc />
         public Task<DeleteResponse> DeleteEntityAsync(DeleteRequest request, CancellationToken cancellationToken = default)
-            => InvokeAsync<DeleteResponse>(nameof(DeleteEntityAsync), new object?[] { request }, cancellationToken);
+            => InvokeAsync<DeleteRequest, DeleteResponse>(nameof(ILiteOrmMcpGateway.DeleteEntityAsync), request, cancellationToken);
 
         /// <inheritdoc />
         public Task<UpdateWhereResponse> UpdateWhereAsync(UpdateWhereRequest request, CancellationToken cancellationToken = default)
-            => InvokeAsync<UpdateWhereResponse>(nameof(UpdateWhereAsync), new object?[] { request }, cancellationToken);
+            => InvokeAsync<UpdateWhereRequest, UpdateWhereResponse>(nameof(ILiteOrmMcpGateway.UpdateWhereAsync), request, cancellationToken);
 
-        private async Task<TResponse> InvokeAsync<TResponse>(string methodName, object?[] arguments, CancellationToken cancellationToken)
+        private async Task<TResponse> InvokeAsync<TRequest, TResponse>(string methodName, TRequest request, CancellationToken cancellationToken)
         {
-            var method = typeof(ILiteOrmMcpGateway).GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance)
-                ?? throw new MissingMethodException(nameof(ILiteOrmMcpGateway), methodName);
-
-            var request = new RemoteInvocationRequest
+            var requestJson = BuildRequestJson(methodName, request);
+            using var content = new StringContent(requestJson, Encoding.UTF8, "application/json");
+            using var response = await _httpClient.PostAsync(_requestPath, content, cancellationToken).ConfigureAwait(false);
+            var responseJson = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
             {
-                ServiceName = nameof(ILiteOrmMcpGateway),
-                Method = method,
-                Arguments = arguments,
-            };
-
-            var response = await _transport.InvokeAsync(request, cancellationToken).ConfigureAwait(false);
-            if (response is null)
-                throw new ServiceException($"Remote gateway call '{methodName}' returned an empty response.");
-            if (!response.Success)
-                throw new ServiceException(response.Error?.Message ?? $"Remote gateway call '{methodName}' failed.");
-
-            if (response.Result is null)
-                return default!;
-            if (response.Result is TResponse typed)
-                return typed;
-            if (response.Result is JsonElement element)
-            {
-                if (element.ValueKind == JsonValueKind.Null) return default!;
-                return JsonSerializer.Deserialize<TResponse>(element.GetRawText(), _jsonOptions)!;
+                throw new ServiceException(
+                    $"Remote service returned HTTP {(int)response.StatusCode} {response.ReasonPhrase}. Body: {responseJson}");
             }
 
-            var raw = JsonSerializer.Serialize(response.Result, response.Result.GetType(), _jsonOptions);
-            return JsonSerializer.Deserialize<TResponse>(raw, _jsonOptions)!;
+            return ParseResponse<TResponse>(responseJson, methodName);
+        }
+
+        private static string BuildRequestJson<TRequest>(string methodName, TRequest request)
+        {
+            var typeInfo = LiteOrmMcpJsonContext.Default.GetTypeInfo(typeof(TRequest))
+                ?? throw new InvalidOperationException($"JSON serialization metadata for '{typeof(TRequest)}' is not registered.");
+            var argument = JsonSerializer.SerializeToElement(request, typeInfo);
+
+            using var stream = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(stream))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("RequestID", ShortId.NewId(10));
+                writer.WriteString("ServiceName", nameof(ILiteOrmMcpGateway));
+                writer.WriteString("Method", methodName);
+                writer.WritePropertyName("Arguments");
+                writer.WriteStartArray();
+                argument.WriteTo(writer);
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+            return Encoding.UTF8.GetString(stream.ToArray());
+        }
+
+        private static TResponse ParseResponse<TResponse>(string json, string methodName)
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new ServiceException($"Remote gateway call '{methodName}' returned an invalid response.");
+
+            var success = root.TryGetProperty("Success", out var successProperty) && successProperty.ValueKind == JsonValueKind.True;
+            if (!success)
+            {
+                string? message = null;
+                if (root.TryGetProperty("Error", out var errorProperty) &&
+                    errorProperty.ValueKind == JsonValueKind.Object &&
+                    errorProperty.TryGetProperty("Message", out var messageProperty) &&
+                    messageProperty.ValueKind == JsonValueKind.String)
+                {
+                    message = messageProperty.GetString();
+                }
+                throw new ServiceException(message ?? $"Remote gateway call '{methodName}' failed.");
+            }
+
+            if (!root.TryGetProperty("Result", out var resultProperty) ||
+                resultProperty.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            {
+                return default!;
+            }
+
+            if (resultProperty.ValueKind == JsonValueKind.Object &&
+                resultProperty.TryGetProperty("$value", out var wrappedValue) &&
+                resultProperty.TryGetProperty("$type", out _))
+            {
+                resultProperty = wrappedValue;
+            }
+
+            var typeInfo = LiteOrmMcpJsonContext.Default.GetTypeInfo(typeof(TResponse))
+                ?? throw new InvalidOperationException($"JSON serialization metadata for '{typeof(TResponse)}' is not registered.");
+            return (TResponse?)JsonSerializer.Deserialize(resultProperty, typeInfo)!;
         }
     }
 }

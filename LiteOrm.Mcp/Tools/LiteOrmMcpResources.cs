@@ -114,7 +114,7 @@ namespace LiteOrm.Mcp
                 throw new McpProtocolException(ex.Message, McpErrorCode.InvalidParams);
             }
 
-            var text = JsonSerializer.Serialize(payload, payload.GetType(), _jsonOptions);
+            var text = JsonSerializer.Serialize(payload, _jsonOptions.GetTypeInfo(payload.GetType()));
             return new ReadResourceResult
             {
                 Contents = new List<ResourceContents>

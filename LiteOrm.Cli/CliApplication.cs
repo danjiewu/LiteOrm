@@ -1,6 +1,5 @@
 using LiteOrm.Mcp;
-using LiteOrm.Remote;
-using Microsoft.Extensions.DependencyInjection;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
@@ -8,18 +7,12 @@ namespace LiteOrm.Cli
 {
     /// <summary>
     /// LiteOrm CLI 应用：解析命令行并调用 <see cref="ILiteOrmMcpGateway"/>
-    /// （远程模式经 <c>LiteOrm.Remote</c> 传输层访问 <c>LiteOrm.Remote.Server</c> 上的 MCP 网关）。
+    /// （远程模式经内置轻量 HTTP 客户端访问 <c>LiteOrm.Remote.Server</c> 上的 MCP 网关）。
     /// </summary>
     public static class CliApplication
     {
         private const string DefaultRemoteEnvironmentVariable = "LITEORM_REMOTE";
         private const string DefaultInvokePath = "api/remote/invoke";
-
-        private static readonly JsonSerializerOptions OutputJsonOptions = new(JsonSerializerDefaults.Web)
-        {
-            WriteIndented = true,
-            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        };
 
         private static readonly HashSet<string> FlagOptions = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -73,7 +66,7 @@ namespace LiteOrm.Cli
                     {
                         var json = result is string text
                             ? text
-                            : JsonSerializer.Serialize(result, result.GetType(), OutputJsonOptions);
+                            : SerializeOutput(result);
                         await stdout.WriteLineAsync(json).ConfigureAwait(false);
                     }
                 }
@@ -267,16 +260,32 @@ namespace LiteOrm.Cli
             var remoteUri = parsed.GetRemoteUri();
             var invokePath = parsed.GetOption("invoke-path") ?? DefaultInvokePath;
 
-            var services = new ServiceCollection();
-            services.AddLiteOrmRemote(opts =>
+            var handler = new SocketsHttpHandler
             {
-                opts.RemoteServiceUri = new Uri(remoteUri);
-                opts.RemoteServicePath = invokePath;
-                opts.AutoRegisterEntityServices = false;
-            });
-            var provider = services.BuildServiceProvider();
-            var transport = provider.GetRequiredService<IRemoteServiceTransport>();
-            return new GatewayHandle(new RemoteLiteOrmMcpGateway(transport), provider);
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+                UseCookies = false,
+            };
+            var httpClient = new HttpClient(handler) { BaseAddress = new Uri(remoteUri) };
+            return new GatewayHandle(new RemoteLiteOrmMcpGateway(httpClient, invokePath), httpClient);
+        }
+
+        private static string SerializeOutput(object result)
+        {
+            var typeInfo = LiteOrmMcpJsonContext.Default.GetTypeInfo(result.GetType())
+                ?? throw new InvalidOperationException($"JSON serialization metadata for '{result.GetType()}' is not registered.");
+            var compact = JsonSerializer.Serialize(result, typeInfo);
+
+            using var document = JsonDocument.Parse(compact);
+            using var stream = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions
+            {
+                Indented = true,
+                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            }))
+            {
+                document.RootElement.WriteTo(writer);
+            }
+            return Encoding.UTF8.GetString(stream.ToArray());
         }
 
         private static void RequireWrite(ParsedArgs parsed)
@@ -325,7 +334,7 @@ namespace LiteOrm.Cli
             }
             catch (JsonException)
             {
-                return JsonSerializer.Serialize(raw);
+                return JsonSerializer.Serialize(raw, LiteOrmMcpJsonContext.Default.GetTypeInfo(typeof(string))!);
             }
         }
 
@@ -498,19 +507,19 @@ namespace LiteOrm.Cli
 
         private sealed class GatewayHandle : IAsyncDisposable
         {
-            private readonly IDisposable _provider;
+            private readonly HttpClient _httpClient;
 
-            public GatewayHandle(ILiteOrmMcpGateway value, IDisposable provider)
+            public GatewayHandle(ILiteOrmMcpGateway value, HttpClient httpClient)
             {
                 Value = value;
-                _provider = provider;
+                _httpClient = httpClient;
             }
 
             public ILiteOrmMcpGateway Value { get; }
 
             public ValueTask DisposeAsync()
             {
-                _provider.Dispose();
+                _httpClient.Dispose();
                 return ValueTask.CompletedTask;
             }
         }
