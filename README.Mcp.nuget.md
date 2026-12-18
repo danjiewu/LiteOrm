@@ -84,12 +84,12 @@ All tools call `ILiteOrmMcpGateway` and return `content[0].text` (formatted JSON
 
 | Group | Tools |
 |-|-|
-| Metadata (read-only) | `liteorm_list_entities`, `liteorm_describe_entity`, `liteorm_list_services`, `liteorm_describe_service` |
+| Metadata (read-only) | `liteorm_list_entities`, `liteorm_describe_entity`, `liteorm_describe_entity_relations`, `liteorm_list_services`, `liteorm_describe_service` |
 | Expr validation | `liteorm_validate_expr` (`mode`: `query` default / `minimum` / `any`) |
 | Data (read-only) | `liteorm_query`, `liteorm_count`, `liteorm_get` |
 | Data (write, gated) | `liteorm_insert`, `liteorm_update`, `liteorm_delete`, `liteorm_update_where` |
 
-Resources: `liteorm://entities`, `liteorm://entities/{entity}`, `liteorm://services`, `liteorm://services/{service}`.
+Resources: `liteorm://entities`, `liteorm://entities/{entity}`, `liteorm://relations/{entity}`, `liteorm://services`, `liteorm://services/{service}`.
 
 ### Options (`LiteOrmMcpOptions`)
 
@@ -217,12 +217,12 @@ app.Run();
 
 | 分组 | 工具 |
 |-|-|
-| 元数据（只读） | `liteorm_list_entities`、`liteorm_describe_entity`、`liteorm_list_services`、`liteorm_describe_service` |
+| 元数据（只读） | `liteorm_list_entities`、`liteorm_describe_entity`、`liteorm_describe_entity_relations`、`liteorm_list_services`、`liteorm_describe_service` |
 | Expr 校验 | `liteorm_validate_expr`（`mode`：`query` 默认 / `minimum` / `any`） |
 | 数据（只读） | `liteorm_query`、`liteorm_count`、`liteorm_get` |
 | 数据（写操作，受门控） | `liteorm_insert`、`liteorm_update`、`liteorm_delete`、`liteorm_update_where` |
 
-资源：`liteorm://entities`、`liteorm://entities/{entity}`、`liteorm://services`、`liteorm://services/{service}`。
+资源：`liteorm://entities`、`liteorm://entities/{entity}`、`liteorm://relations/{entity}`、`liteorm://services`、`liteorm://services/{service}`。
 
 ### 配置项（`LiteOrmMcpOptions`）
 

@@ -121,7 +121,7 @@ namespace LiteOrm.Cli
 
         private static async Task<object?> RunEntityCommandAsync(IReadOnlyList<string> positional, ParsedArgs parsed, ILiteOrmMcpGateway gateway, CancellationToken cancellationToken)
         {
-            var sub = positional.Count > 1 ? positional[1] : throw new CliUsageException("Usage: liteorm-cli entity <list|describe>");
+            var sub = positional.Count > 1 ? positional[1] : throw new CliUsageException("Usage: liteorm-cli entity <list|describe|relations>");
             switch (sub)
             {
                 case "list":
@@ -135,8 +135,13 @@ namespace LiteOrm.Cli
                     {
                         Entity = RequireEntityValue(positional, parsed),
                     }, cancellationToken).ConfigureAwait(false);
+                case "relations":
+                    return await gateway.DescribeEntityRelationsAsync(new EntityRelationsRequest
+                    {
+                        Entity = RequireEntityValue(positional, parsed),
+                    }, cancellationToken).ConfigureAwait(false);
                 default:
-                    throw new CliUsageException($"Unknown entity sub-command '{sub}'. Expected 'list' or 'describe'.");
+                    throw new CliUsageException($"Unknown entity sub-command '{sub}'. Expected 'list', 'describe' or 'relations'.");
             }
         }
 
@@ -584,6 +589,7 @@ namespace LiteOrm.Cli
             Metadata commands:
               entity list              [--keyword <text>] [--data-source <name>]
               entity describe <name>   [--entity <name>]
+              entity relations <name>  [--entity <name>]
               service list             [--keyword <text>]
               service describe <name>  [--service <name>]
 
@@ -608,6 +614,7 @@ namespace LiteOrm.Cli
             Examples:
               liteorm-cli entity list --remote http://localhost:5000
               liteorm-cli entity describe SqliteTestUser --remote http://localhost:5000
+              liteorm-cli entity relations TestUserView --remote http://localhost:5000
               liteorm-cli entity list --remote http://localhost:5000 --api-key "your-api-key"
               liteorm-cli entity list --remote http://localhost:5000 --api-key "your-api-key" --api-key-login
               liteorm-cli entity list --remote http://localhost:5000 --username alice --password "your-password"

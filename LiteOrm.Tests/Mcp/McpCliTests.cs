@@ -20,6 +20,7 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal(0, exitCode);
             var help = stdout.ToString();
             Assert.Contains("entity list", help);
+            Assert.Contains("entity relations", help);
             Assert.Contains("expr validate", help);
             Assert.DoesNotContain("sql preview", help);
             Assert.DoesNotContain("dialect list", help);
@@ -80,6 +81,15 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal(string.Empty, listErr);
             var entities = JsonNode.Parse(listOut)!;
             Assert.Contains(entities["entities"]!.AsArray(), e => e!["name"]!.GetValue<string>() == "SqliteTestUser");
+
+            // entity relations
+            var (relationsExit, relationsOut, relationsErr) = await RunAsync(
+                new[] { "entity", "relations", "TestUser", "--remote", server.BaseAddress }, ct);
+            Assert.Equal(0, relationsExit);
+            Assert.Equal(string.Empty, relationsErr);
+            var relations = JsonNode.Parse(relationsOut)!;
+            Assert.Contains(relations["forward"]!.AsArray(), r =>
+                r!["targetEntity"]!.GetValue<string>() == "TestDepartment");
 
             // data insert
             var (insertExit, insertOut, insertErr) = await RunAsync(new[]
@@ -148,6 +158,7 @@ namespace LiteOrm.Tests.Mcp
 
             var tools = await client.ListToolsAsync(new ListToolsRequestParams(), ct);
             Assert.Contains(tools.Tools, t => t.Name == "liteorm_list_entities");
+            Assert.Contains(tools.Tools, t => t.Name == "liteorm_describe_entity_relations");
             Assert.DoesNotContain(tools.Tools, t => t.Name == "liteorm_insert");
 
             var call = await client.CallToolAsync(new CallToolRequestParams

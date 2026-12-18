@@ -173,6 +173,7 @@ curl -s http://localhost:5000/api/remote/signin \
 liteorm-cli
 ├─ entity list            [--keyword <text>] [--data-source <name>]
 ├─ entity describe <name> [--entity <name>]
+├─ entity relations <name> [--entity <name>]
 ├─ service list           [--keyword <text>]
 ├─ service describe <name>[--service <name>]
 ├─ expr validate          --expr <json|@file> [--entity <name>] [--mode query|minimum|any]
@@ -193,11 +194,13 @@ liteorm-cli
 liteorm-cli entity list --keyword User
 liteorm-cli entity list --data-source SQLite
 liteorm-cli entity describe User
+liteorm-cli entity relations User
 liteorm-cli service list --keyword User
 liteorm-cli service describe IEntityViewService
 ```
 
 - `entity describe` 展示列、主键、自增、时间戳、可插入/可更新列与关联表。
+- `entity relations` 展示实体的正向与反向关联关系（来源/目标实体及键属性映射）。
 - `service describe` 展示服务方法/参数及权限摘要，支持泛型服务名与 `[ServiceMethod]` 别名规则。
 
 ### 4.2 Expr 校验
@@ -277,7 +280,7 @@ liteorm-cli mcp serve --remote http://localhost:5000 --allow-write --api-key "al
 ```
 
 - stdout 仅输出 MCP JSON-RPC；启动信息与日志写入 stderr。
-- 不带 `--allow-write` 时仅暴露 8 个只读工具；带 `--allow-write` 时暴露全部 12 个工具，实际写入仍受服务端 `EnableWriteOperations` 约束。
+- 不带 `--allow-write` 时仅暴露 9 个只读工具；带 `--allow-write` 时暴露全部 13 个工具，实际写入仍受服务端 `EnableWriteOperations` 约束。
 - 协议层由 SDK 的 `StdioServerTransport` 提供，服务名为 `liteorm-cli-mcp`。
 - 更多 MCP 工具/资源配置见 [MCP 服务文档](./mcp.md)。
 
@@ -338,7 +341,7 @@ liteorm-cli data get --entity User --id 1
 - 协议层由 `LiteOrm.Mcp` 传递的 `ModelContextProtocol.Core` 提供：CLI 通过 `LiteOrmMcpServerBuilder.Apply` 装配 `McpServerOptions`，并使用 SDK 的 `StdioServerTransport` 与 `McpServer.Create(...)` 运行 stdio 服务，不引用 `LiteOrm.Remote.Server` 宿主包。
 - 远程调用与输出均使用源生成 `LiteOrmMcpJsonContext`（`JsonSerializerIsReflectionEnabledByDefault=false`），在 NativeAOT 下无反射序列化依赖。
 - 启动信息写 stderr，stdout 只输出 MCP JSON-RPC 响应。
-- 工具清单由本地 `LiteOrmMcpOptions` 决定：不带 `--allow-write` 时仅暴露只读工具；带 `--allow-write` 时暴露全部 12 个工具，实际写操作仍受服务端 `EnableWriteOperations` 约束。
+- 工具清单由本地 `LiteOrmMcpOptions` 决定：不带 `--allow-write` 时仅暴露只读工具；带 `--allow-write` 时暴露全部 13 个工具，实际写操作仍受服务端 `EnableWriteOperations` 约束。
 
 ### 8.4 测试与验证
 

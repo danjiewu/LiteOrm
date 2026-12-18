@@ -339,6 +339,61 @@ namespace LiteOrm.Tests.Mcp
             }
         }
 
+        [Fact]
+        public async Task DescribeEntityRelations_ShouldReturnForwardAndReverseRelations()
+        {
+            await using var host = await McpTestHost.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+            var userRelations = await host.CallToolSuccessAsync("liteorm_describe_entity_relations", Args(("entity", "TestUser")));
+            Assert.Equal("TestUser", userRelations["entity"]!.GetValue<string>());
+            var userDept = Assert.Single(userRelations["forward"]!.AsArray(), r =>
+                r!["sourceEntity"]!.GetValue<string>() == "TestUser" &&
+                r["targetEntity"]!.GetValue<string>() == "TestDepartment")!;
+            Assert.Equal(3, userDept.AsObject().Count);
+            var userDeptKey = Assert.Single(userDept["keyPairs"]!.AsArray())!;
+            Assert.Equal("DeptId", userDeptKey["sourcePropertyName"]!.GetValue<string>());
+            Assert.Equal("Id", userDeptKey["targetPropertyName"]!.GetValue<string>());
+            Assert.Null(userDept["joinType"]);
+            Assert.Null(userDept["autoExpand"]);
+
+            var viewRelations = await host.CallToolSuccessAsync("liteorm_describe_entity_relations", Args(("entity", "TestUserView")));
+            var viewForward = viewRelations["forward"]!.AsArray();
+            Assert.Contains(viewForward, r =>
+                r!["sourceEntity"]!.GetValue<string>() == "TestUserView" &&
+                r["targetEntity"]!.GetValue<string>() == "TestDepartment" &&
+                AssertKeyPair(r, "DeptId", "Id"));
+            Assert.Contains(viewForward, r =>
+                r!["sourceEntity"]!.GetValue<string>() == "TestDepartment" &&
+                r["targetEntity"]!.GetValue<string>() == "TestDepartment" &&
+                AssertKeyPair(r, "ParentId", "Id"));
+
+            var deptRelations = await host.CallToolSuccessAsync("liteorm_describe_entity_relations", Args(("entity", "TestDepartment")));
+            var deptReverse = deptRelations["reverse"]!.AsArray();
+            Assert.Contains(deptReverse, r =>
+                r!["sourceEntity"]!.GetValue<string>() == "TestUser" &&
+                r["targetEntity"]!.GetValue<string>() == "TestDepartment" &&
+                AssertKeyPair(r, "DeptId", "Id"));
+            Assert.Contains(deptReverse, r =>
+                r!["sourceEntity"]!.GetValue<string>() == "TestUserView" &&
+                r["targetEntity"]!.GetValue<string>() == "TestDepartment" &&
+                AssertKeyPair(r, "DeptId", "Id"));
+
+            var emptyRelations = await host.CallToolSuccessAsync("liteorm_describe_entity_relations", Args(("entity", SqliteTestUser)));
+            Assert.Empty(emptyRelations["forward"]!.AsArray());
+            Assert.Empty(emptyRelations["reverse"]!.AsArray());
+
+            var (isError, _, text) = await host.CallToolAsync("liteorm_describe_entity_relations", Args(("entity", "NoSuchEntity")));
+            Assert.True(isError);
+            Assert.Contains("NoSuchEntity", text);
+        }
+
+        private static bool AssertKeyPair(JsonNode? relation, string sourceProperty, string targetProperty)
+        {
+            var key = Assert.Single(relation!["keyPairs"]!.AsArray())!;
+            return key["sourcePropertyName"]!.GetValue<string>() == sourceProperty
+                && key["targetPropertyName"]!.GetValue<string>() == targetProperty;
+        }
+
         private static JsonObject Args(params (string Name, object? Value)[] pairs)
         {
             var obj = new JsonObject();

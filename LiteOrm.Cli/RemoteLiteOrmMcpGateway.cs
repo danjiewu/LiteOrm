@@ -38,6 +38,10 @@ namespace LiteOrm.Cli
             => InvokeAsync<EntitySchemaRequest, EntitySchemaResponse>(nameof(ILiteOrmMcpGateway.DescribeEntityAsync), request, cancellationToken);
 
         /// <inheritdoc />
+        public Task<EntityRelationsResponse> DescribeEntityRelationsAsync(EntityRelationsRequest request, CancellationToken cancellationToken = default)
+            => InvokeAsync<EntityRelationsRequest, EntityRelationsResponse>(nameof(ILiteOrmMcpGateway.DescribeEntityRelationsAsync), request, cancellationToken);
+
+        /// <inheritdoc />
         public Task<ServiceListResponse> ListServicesAsync(ServiceListRequest request, CancellationToken cancellationToken = default)
             => InvokeAsync<ServiceListRequest, ServiceListResponse>(nameof(ILiteOrmMcpGateway.ListServicesAsync), request, cancellationToken);
 

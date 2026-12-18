@@ -45,6 +45,7 @@ namespace LiteOrm.Tests.Mcp
 
             Assert.Contains("liteorm_list_entities", names);
             Assert.Contains("liteorm_describe_entity", names);
+            Assert.Contains("liteorm_describe_entity_relations", names);
             Assert.Contains("liteorm_validate_expr", names);
             Assert.DoesNotContain("liteorm_list_dialects", names);
             Assert.DoesNotContain("liteorm_expr_to_sql", names);
@@ -54,7 +55,7 @@ namespace LiteOrm.Tests.Mcp
             Assert.DoesNotContain("liteorm_update", names);
             Assert.DoesNotContain("liteorm_delete", names);
             Assert.DoesNotContain("liteorm_update_where", names);
-            Assert.Equal(8, names.Count);
+            Assert.Equal(9, names.Count);
         }
 
         [Fact]
@@ -67,7 +68,7 @@ namespace LiteOrm.Tests.Mcp
             Assert.Contains("liteorm_update", names);
             Assert.Contains("liteorm_delete", names);
             Assert.Contains("liteorm_update_where", names);
-            Assert.Equal(12, names.Count);
+            Assert.Equal(13, names.Count);
         }
 
         [Fact]
@@ -120,6 +121,7 @@ namespace LiteOrm.Tests.Mcp
             var templates = await host.Client.ListResourceTemplatesAsync(new ListResourceTemplatesRequestParams(), ct);
             var templateUris = templates.ResourceTemplates.Select(r => r.UriTemplate).ToList();
             Assert.Contains("liteorm://entities/{entity}", templateUris);
+            Assert.Contains("liteorm://relations/{entity}", templateUris);
             Assert.Contains("liteorm://services/{service}", templateUris);
 
             var read = await host.Client.ReadResourceAsync(new ReadResourceRequestParams { Uri = "liteorm://entities/SqliteTestUser" }, ct);
@@ -131,6 +133,13 @@ namespace LiteOrm.Tests.Mcp
             var index = await host.Client.ReadResourceAsync(new ReadResourceRequestParams { Uri = "liteorm://entities" }, ct);
             var indexContent = Assert.IsType<TextResourceContents>(index.Contents[0]);
             Assert.Contains("SqliteTestUser", indexContent.Text);
+
+            var relationsRead = await host.Client.ReadResourceAsync(new ReadResourceRequestParams { Uri = "liteorm://relations/TestUser" }, ct);
+            var relationsContent = Assert.IsType<TextResourceContents>(relationsRead.Contents[0]);
+            var relations = JsonNode.Parse(relationsContent.Text!)!;
+            Assert.Contains(relations["forward"]!.AsArray(), r =>
+                r!["sourceEntity"]!.GetValue<string>() == "TestUser" &&
+                r["targetEntity"]!.GetValue<string>() == "TestDepartment");
         }
 
         private static async Task<List<string>> GetToolNamesAsync(McpTestHost host)

@@ -2,6 +2,10 @@
 
 ## v8.2.8 (2026-12-18)
 
+### 新特性
+
+- **MCP 表关联关系元数据**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`）：新增 `DescribeEntityRelationsAsync` 网关方法、`liteorm_describe_entity_relations` 工具、`liteorm://relations/{entity}` 资源与 CLI `entity relations` 命令，返回实体的正向与反向关联（来源/目标实体及键属性映射）。
+
 ### 改进
 
 - **MCP 数据访问异步化**（`LiteOrm.Remote.Server`）：改为调用 `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>` 异步接口，每次数据访问使用异步 DI 作用域并传递 `CancellationToken`。

@@ -25,6 +25,9 @@ namespace LiteOrm.Mcp
         /// <summary>描述单个实体的完整表结构（列、主键、自增、时间戳、可写列、关联表）。</summary>
         Task<EntitySchemaResponse> DescribeEntityAsync(EntitySchemaRequest request, CancellationToken cancellationToken = default);
 
+        /// <summary>查询单个实体的正向与反向表关联关系。</summary>
+        Task<EntityRelationsResponse> DescribeEntityRelationsAsync(EntityRelationsRequest request, CancellationToken cancellationToken = default);
+
         /// <summary>列出带 <see cref="ServiceAttribute"/> 的服务接口摘要。</summary>
         Task<ServiceListResponse> ListServicesAsync(ServiceListRequest request, CancellationToken cancellationToken = default);
 
@@ -228,6 +231,49 @@ namespace LiteOrm.Mcp
 
         /// <summary>连接类型。</summary>
         public string JoinType { get; set; } = string.Empty;
+    }
+
+    /// <summary>实体关联关系请求。</summary>
+    public sealed class EntityRelationsRequest
+    {
+        /// <summary>实体名称（短名、全名或类型名）。</summary>
+        public string Entity { get; set; } = string.Empty;
+    }
+
+    /// <summary>实体关联关系响应：正向与反向关联图。</summary>
+    public sealed class EntityRelationsResponse
+    {
+        /// <summary>实体短名。</summary>
+        public string Entity { get; set; } = string.Empty;
+
+        /// <summary>当前实体声明的正向关联（来源实体 → 目标实体）。</summary>
+        public List<EntityRelationDto> Forward { get; set; } = new();
+
+        /// <summary>指向当前实体的反向关联（引用实体 → 当前实体）。</summary>
+        public List<EntityRelationDto> Reverse { get; set; } = new();
+    }
+
+    /// <summary>实体关联边。</summary>
+    public sealed class EntityRelationDto
+    {
+        /// <summary>关联来源实体短名。</summary>
+        public string SourceEntity { get; set; } = string.Empty;
+
+        /// <summary>关联目标实体短名。</summary>
+        public string TargetEntity { get; set; } = string.Empty;
+
+        /// <summary>关联键属性映射（来源属性 → 目标属性）。</summary>
+        public List<RelationKeyPairDto> KeyPairs { get; set; } = new();
+    }
+
+    /// <summary>关联键属性映射。</summary>
+    public sealed class RelationKeyPairDto
+    {
+        /// <summary>来源实体属性名。</summary>
+        public string SourcePropertyName { get; set; } = string.Empty;
+
+        /// <summary>目标实体属性名。</summary>
+        public string TargetPropertyName { get; set; } = string.Empty;
     }
 
     /// <summary>服务列表请求。</summary>

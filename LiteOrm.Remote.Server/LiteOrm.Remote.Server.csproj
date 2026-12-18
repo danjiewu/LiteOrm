@@ -12,6 +12,7 @@
     <PackageReleaseNotes>
       8.2.8:
       - MCP 数据访问改为调用 Common 异步接口（IEntityViewServiceAsync / IEntityServiceAsync）。
+      - 新增 DescribeEntityRelationsAsync，返回实体正向与反向表关联关系。
     </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
     <PackageIcon>icon.png</PackageIcon>

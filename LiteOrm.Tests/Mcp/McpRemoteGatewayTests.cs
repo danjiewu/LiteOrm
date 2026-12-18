@@ -219,6 +219,17 @@ namespace LiteOrm.Tests.Mcp
                 var localExpr = await local.ValidateExprAsync(exprRequest, ct);
                 Assert.Equal(localExpr.Valid, remoteExpr.Valid);
                 Assert.Equal(localExpr.ExprType, remoteExpr.ExprType);
+
+                var relationsRequest = new EntityRelationsRequest { Entity = "TestUserView" };
+                var remoteRelations = await remote.DescribeEntityRelationsAsync(relationsRequest, ct);
+                var localRelations = await local.DescribeEntityRelationsAsync(relationsRequest, ct);
+                Assert.Equal(localRelations.Entity, remoteRelations.Entity);
+                Assert.Equal(localRelations.Forward.Count, remoteRelations.Forward.Count);
+                Assert.Equal(localRelations.Reverse.Count, remoteRelations.Reverse.Count);
+                var remoteParent = Assert.Single(remoteRelations.Forward, r =>
+                    r.SourceEntity == "TestDepartment" && r.TargetEntity == "TestDepartment");
+                Assert.Contains(remoteParent.KeyPairs, p =>
+                    p.SourcePropertyName == "ParentId" && p.TargetPropertyName == "Id");
             }
             finally
             {

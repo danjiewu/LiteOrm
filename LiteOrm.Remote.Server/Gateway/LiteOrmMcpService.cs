@@ -150,6 +150,57 @@ namespace LiteOrm.Remote.Server
         }
 
         /// <inheritdoc />
+        public Task<EntityRelationsResponse> DescribeEntityRelationsAsync(EntityRelationsRequest request, CancellationToken cancellationToken = default)
+        {
+            if (request is null) throw new ArgumentNullException(nameof(request));
+            var type = _catalog.ResolveEntity(request.Entity);
+            var def = GetDefinition(type);
+
+            var response = new EntityRelationsResponse { Entity = type.Name };
+
+            var view = TableInfoProvider.Instance.GetTableView(type);
+            if (view is not null)
+            {
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var joined in view.JoinedTables)
+                {
+                    AddRelation(response.Forward, seen, BuildRelation(type, joined));
+                }
+            }
+
+            var candidates = new List<Type>(_catalog.GetEntityTypes());
+            if (!candidates.Contains(type)) candidates.Add(type);
+
+            var reverseSeen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var candidate in candidates)
+            {
+                TableDefinition candidateDef;
+                TableView? candidateView;
+                try
+                {
+                    candidateDef = GetDefinition(candidate);
+                    candidateView = TableInfoProvider.Instance.GetTableView(candidate);
+                }
+                catch
+                {
+                    // 单个实体的关联元数据配置有误时不影响整体关系查询
+                    continue;
+                }
+                if (candidateView is null) continue;
+
+                foreach (var joined in candidateView.JoinedTables)
+                {
+                    if (!ReferencesTarget(joined, type, def)) continue;
+                    AddRelation(response.Reverse, reverseSeen, BuildRelation(candidate, joined));
+                }
+            }
+
+            SortRelations(response.Forward);
+            SortRelations(response.Reverse);
+            return Task.FromResult(response);
+        }
+
+        /// <inheritdoc />
         public Task<ServiceListResponse> ListServicesAsync(ServiceListRequest request, CancellationToken cancellationToken = default)
         {
             request ??= new ServiceListRequest();
@@ -567,6 +618,63 @@ namespace LiteOrm.Remote.Server
         private static IEntityServiceAsync ResolveWriteService(IServiceProvider serviceProvider, Type entityType)
         {
             return (IEntityServiceAsync)serviceProvider.GetRequiredService(typeof(IEntityServiceAsync<>).MakeGenericType(entityType));
+        }
+
+        private static bool ReferencesTarget(JoinedTable joined, Type targetType, TableDefinition targetDef)
+        {
+            var joinedDef = joined.TableDefinition;
+            if (joinedDef is null) return false;
+            if (joinedDef.ObjectType == targetType) return true;
+            return !string.IsNullOrEmpty(joinedDef.Name)
+                && !string.IsNullOrEmpty(targetDef.Name)
+                && string.Equals(joinedDef.Name, targetDef.Name, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static EntityRelationDto BuildRelation(Type ownerType, JoinedTable joined)
+        {
+            var foreignKeys = joined.ForeignKeys;
+            var targetKeys = joined.ForeignPrimeKeys;
+            var firstSource = foreignKeys.Count > 0 ? foreignKeys[0] : null;
+
+            var relation = new EntityRelationDto
+            {
+                SourceEntity = firstSource?.Table?.TableDefinition?.ObjectType?.Name ?? ownerType.Name,
+                TargetEntity = joined.TableDefinition.ObjectType?.Name ?? string.Empty,
+            };
+
+            int count = Math.Min(foreignKeys.Count, targetKeys.Count);
+            for (int i = 0; i < count; i++)
+            {
+                relation.KeyPairs.Add(new RelationKeyPairDto
+                {
+                    SourcePropertyName = foreignKeys[i].Column.PropertyName,
+                    TargetPropertyName = targetKeys[i].Column.PropertyName,
+                });
+            }
+            return relation;
+        }
+
+        private static void AddRelation(List<EntityRelationDto> relations, HashSet<string> seen, EntityRelationDto relation)
+        {
+            if (seen.Add(BuildRelationKey(relation)))
+                relations.Add(relation);
+        }
+
+        private static string BuildRelationKey(EntityRelationDto relation)
+        {
+            var pairs = string.Join(",", relation.KeyPairs.Select(k => $"{k.SourcePropertyName}>{k.TargetPropertyName}"));
+            return $"{relation.SourceEntity}|{relation.TargetEntity}|{pairs}";
+        }
+
+        private static void SortRelations(List<EntityRelationDto> relations)
+        {
+            relations.Sort((a, b) =>
+            {
+                var result = string.Compare(a.SourceEntity, b.SourceEntity, StringComparison.OrdinalIgnoreCase);
+                if (result != 0) return result;
+                result = string.Compare(a.TargetEntity, b.TargetEntity, StringComparison.OrdinalIgnoreCase);
+                return result != 0 ? result : string.Compare(BuildRelationKey(a), BuildRelationKey(b), StringComparison.Ordinal);
+            });
         }
 
         private LogicExpr BuildKeyFilter(Type entityType, object[] keys)

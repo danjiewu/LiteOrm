@@ -62,6 +62,14 @@ namespace LiteOrm.Mcp
                     },
                     new ResourceTemplate
                     {
+                        UriTemplate = "liteorm://relations/{entity}",
+                        Name = "entity-relations",
+                        Title = "Entity Relations",
+                        Description = "Forward and reverse table relationships of the specified entity (source/target entities and key property mappings)",
+                        MimeType = "application/json",
+                    },
+                    new ResourceTemplate
+                    {
                         UriTemplate = "liteorm://services/{service}",
                         Name = "service-schema",
                         Title = "Service Schema",
@@ -94,6 +102,9 @@ namespace LiteOrm.Mcp
                         break;
                     case "entities":
                         payload = await _gateway.DescribeEntityAsync(new EntitySchemaRequest { Entity = name }, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case "relations":
+                        payload = await _gateway.DescribeEntityRelationsAsync(new EntityRelationsRequest { Entity = name }, cancellationToken).ConfigureAwait(false);
                         break;
                     case "services" when name.Length == 0:
                         payload = await _gateway.ListServicesAsync(new ServiceListRequest(), cancellationToken).ConfigureAwait(false);

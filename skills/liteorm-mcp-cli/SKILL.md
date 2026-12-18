@@ -89,6 +89,7 @@ stdio 代理常用启动参数：
 |------|------|------|------|
 | `liteorm_list_entities` | 无 | `keyword`, `dataSource` | `entities[]`：`name`、`typeName`、`fullName`、`description`、`tableName`、`dataSource`、`columnCount`、`primaryKeyColumns` |
 | `liteorm_describe_entity` | `entity` | 无 | 实体结构：`description`、`tableName`、`dataSource`、`columns[]`（含 `description`）、`primaryKeyColumns`、`identityColumn`、`timestampColumn`、`insertableColumns`、`updatableColumns`、`joins[]` 等 |
+| `liteorm_describe_entity_relations` | `entity` | 无 | 实体正向/反向表关联图：`forward[]`、`reverse[]`，每条边含 `sourceEntity`、`targetEntity`、`keyPairs[]`（`sourcePropertyName`/`targetPropertyName`） |
 | `liteorm_list_services` | 无 | `keyword` | `services[]`：`name`、`fullName`、`description`、`methodCount`、`allowAnonymous`、`allowRoles` |
 | `liteorm_describe_service` | `service` | 无 | 服务结构：`description`、`methods[]`（`name`、`declaredName`、`returnType`、`description`、`isAsync`、`parameters[]` 含 `description`） |
 
@@ -133,6 +134,17 @@ stdio 代理常用启动参数：
 - `description`：实体描述（来自实体类型上的 `System.ComponentModel.DescriptionAttribute`；列、关联表、服务、方法、参数也有对应 `description`，未声明时为 `null`）。
 - `columns[]`：`propertyName`（Expr 中 `#` 必须用它）、`columnName`、`propertyType`、`description`、`dbType`、`mode`、`isPrimaryKey`、`isIdentity`、`isComputed`、`isTimestamp`、`isIndex`、`isUnique`、`allowNull`、`length`、`defaultValue`、`hasExpression`、`hasConstantFilter`。
 - 写操作参考 `insertableColumns` / `updatableColumns` / `identityColumn` / `timestampColumn`；不要写入未列出的列（计算列、只读列）。
+
+**`liteorm_describe_entity_relations` 调用：**
+
+```json
+{
+  "name": "liteorm_describe_entity_relations",
+  "arguments": {"entity": "Order"}
+}
+```
+
+返回实体关系图：`entity`、`forward[]`（当前实体声明的关联）、`reverse[]`（引用当前实体的关联）。每条关联边包含 `sourceEntity`、`targetEntity` 与 `keyPairs[]`（`sourcePropertyName` → `targetPropertyName`），用于理解实体间如何关联并在构造条件时选择正确的属性。
 
 **`liteorm_list_services` / `liteorm_describe_service` 调用：**
 
@@ -360,6 +372,7 @@ stdio 代理常用启动参数：
 |-----|------|
 | `liteorm://entities` | 实体目录摘要（等同 `liteorm_list_entities`） |
 | `liteorm://entities/{entity}` | 实体结构（等同 `liteorm_describe_entity`） |
+| `liteorm://relations/{entity}` | 实体正向/反向关联关系（等同 `liteorm_describe_entity_relations`） |
 | `liteorm://services` | 服务目录摘要（等同 `liteorm_list_services`） |
 | `liteorm://services/{service}` | 服务结构（等同 `liteorm_describe_service`） |
 
@@ -368,7 +381,7 @@ stdio 代理常用启动参数：
 ## 3. 推荐调用流程与安全约束
 
 推荐流程：
-1. 不确定实体/字段时，先调用 `liteorm_list_entities` / `liteorm_describe_entity`（或读取对应资源）；不要猜字段名。
+1. 不确定实体/字段时，先调用 `liteorm_list_entities` / `liteorm_describe_entity`（或读取对应资源）；需要理解实体关系时调用 `liteorm_describe_entity_relations`；不要猜字段名。
 2. 构造 `filter` 后先调用 `liteorm_validate_expr` 校验；需要计数时用 `liteorm_count`，分页用 `liteorm_query` 的 `skip`/`take`，必要时 `includeTotal=true`。
 3. 写操作（`insert`/`update`/`delete`/`update_where`）必须获得用户明确确认；执行前复述操作对象与条件，执行后向用户报告成功与否、影响行数或回写主键；写工具只在服务端（及代理）开启写能力时可用，不存在则不要尝试调用。
 4. 任何错误先根据错误文本修正参数；`401/403` 不要盲目重试。

@@ -186,6 +186,7 @@ app.MapLiteOrmMcp("/mcp");
 |-|-|-|-|
 | `liteorm_list_entities` | 无 | `keyword`, `dataSource` | `[Table]` 实体摘要：短名、类型名、全名、表名、数据源、列数、主键属性名 |
 | `liteorm_describe_entity` | `entity` | 无 | 实体表结构：列定义、主键、自增列、时间戳列、可插入/可更新列、关联表 |
+| `liteorm_describe_entity_relations` | `entity` | 无 | 实体正向与反向表关联关系：来源/目标实体与键属性映射 |
 | `liteorm_list_services` | 无 | `keyword` | `[Service]` 服务接口摘要：名称、方法数、权限摘要 |
 | `liteorm_describe_service` | `service` | 无 | 服务接口方法、参数元数据；支持泛型服务名（如 `IEntityViewService<User>`）与 `[ServiceMethod]` 别名规则 |
 
@@ -193,6 +194,7 @@ app.MapLiteOrmMcp("/mcp");
 
 - `liteorm_list_entities`：`entities[]` 含 `name`、`typeName`、`fullName`、`description`、`tableName`、`dataSource`、`columnCount`、`primaryKeyColumns`。
 - `liteorm_describe_entity`：`description`、`tableName`、`dataSource`、`syncTable`、`columns[]`（`propertyName`/`columnName`/`propertyType`/`description`/`dbType`/`mode`、主键/自增/计算列/时间戳/索引/唯一/可空/长度/默认值、`hasExpression`、`hasConstantFilter`）、`primaryKeyColumns`、`identityColumn`、`timestampColumn`、`insertableColumns`、`updatableColumns`、`joins[]`（含 `description`）。
+- `liteorm_describe_entity_relations`：`entity`、`forward[]`、`reverse[]`；每条关联边含 `sourceEntity`、`targetEntity`、`keyPairs[]`（`sourcePropertyName`/`targetPropertyName`）。`forward` 返回当前实体声明的全部关联，`reverse` 返回引用当前实体的关联。
 - `liteorm_list_services`：`services[]` 含 `name`（`[Service].Name` 或类型名）、`fullName`、`description`、`methodCount`、`allowAnonymous`、`allowRoles`。
 - `liteorm_describe_service`：`name`、`fullName`、`description`、`isGeneric`、`allowAnonymous`、`allowRoles`、`methods[]`（`name` 为 `[ServiceMethod].MethodName` 别名或方法名、`declaredName`、`returnType`、`description`、`isAsync`、`parameters[]` 含 `description`/`hasOutArgument`/`isCancellationToken`）。
 - 上述 `description` 字段均来自 `System.ComponentModel.DescriptionAttribute`（可标注在实体类、属性、服务接口、方法或参数上），未声明时为 `null`。
@@ -300,10 +302,11 @@ var query = await client.CallToolAsync(new CallToolRequestParams
 |-|-|
 | `liteorm://entities` | 实体目录摘要（等同 `liteorm_list_entities`） |
 | `liteorm://entities/{entity}` | 实体结构（等同 `liteorm_describe_entity`） |
+| `liteorm://relations/{entity}` | 实体正向/反向关联关系（等同 `liteorm_describe_entity_relations`） |
 | `liteorm://services` | 服务目录摘要（等同 `liteorm_list_services`） |
 | `liteorm://services/{service}` | 服务结构（等同 `liteorm_describe_service`） |
 
-`resources/list` 返回两个索引资源，`resources/templates/list` 返回两个模板，`resources/read` 返回 `application/json` 文本（`contents[0].text`）。资源读取失败（实体不存在等）按 `-32602` 参数错误返回。
+`resources/list` 返回两个索引资源，`resources/templates/list` 返回三个模板，`resources/read` 返回 `application/json` 文本（`contents[0].text`）。资源读取失败（实体不存在等）按 `-32602` 参数错误返回。
 
 ## 五、配置项
 
@@ -423,7 +426,7 @@ builder.Services.AddLiteOrmMcp(options =>
 | 服务端信息 | `serverInfo` / `instructions` | 由 `LiteOrmMcpOptions.ServerName` / `ServerVersion` / `Instructions` 映射到 SDK `McpServerOptions` |
 | 能力声明 | SDK `capabilities.tools`、`capabilities.resources` | 由 SDK 依据已注册的工具/资源处理器生成 |
 | 工具 | `tools/list`、`tools/call` | 保留手工编写的 JSON Schema；结果返回 `content[0].text`（格式化 JSON）、`structuredContent`（对象）与 `isError` |
-| 资源 | `resources/list`、`resources/templates/list`、`resources/read` | `liteorm://entities[/{entity}]`、`liteorm://services[/{service}]` |
+| 资源 | `resources/list`、`resources/templates/list`、`resources/read` | `liteorm://entities[/{entity}]`、`liteorm://relations/{entity}`、`liteorm://services[/{service}]` |
 | 协议错误 | SDK `McpProtocolException` | 未知工具等参数错误按 SDK 标准 JSON-RPC 错误返回；工具业务执行错误仍以 `result.isError=true` 返回 |
 
 双传输语义：
@@ -441,8 +444,8 @@ builder.Services.AddLiteOrmMcp(options =>
 | `LiteOrmMcpServerBuilder.cs` | 不依赖 DI 的装配辅助：`Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions)` 设置服务信息并注册工具/资源处理器，供 Server 宿主与 CLI 共用 |
 | `Gateway/McpContracts.cs` | `ILiteOrmMcpGateway` 契约与全部请求/响应 DTO（`[Service(Name = nameof(ILiteOrmMcpGateway))]`、`[ServicePermission(false)]`） |
 | `Serialization/LiteOrmMcpJsonContext.cs` | 契约 DTO 的源生成 `JsonSerializerContext`（覆盖全部请求/响应/嵌套 DTO），供工具、资源、CLI 远程调用与输出序列化在 NativeAOT 下使用 |
-| `Tools/LiteOrmMcpTools.cs` | 12 个 MCP 工具的定义、手工 JSON Schema、`ListToolsHandler` / `CallToolHandler` 适配与写工具过滤（按 `JsonTypeInfo` 序列化） |
-| `Tools/LiteOrmMcpResources.cs` | 实体/服务资源与模板的 `ListResourcesHandler` / `ListResourceTemplatesHandler` / `ReadResourceHandler` 适配（按 `JsonTypeInfo` 序列化） |
+| `Tools/LiteOrmMcpTools.cs` | 13 个 MCP 工具的定义、手工 JSON Schema、`ListToolsHandler` / `CallToolHandler` 适配与写工具过滤（按 `JsonTypeInfo` 序列化） |
+| `Tools/LiteOrmMcpResources.cs` | 实体/关联关系/服务资源与模板的 `ListResourcesHandler` / `ListResourceTemplatesHandler` / `ReadResourceHandler` 适配（按 `JsonTypeInfo` 序列化） |
 | `Tools/LiteOrmMcpArguments.cs` | 工具入参访问器（字符串/整数/布尔/数组/OrderBy/JSON 值） |
 
 `LiteOrm.Remote.Server`（类库，`net8.0;net10.0;net11.0`，保留 `LiteOrm.Common` 与 `Microsoft.AspNetCore.App`，引用 `LiteOrm.Mcp` 与 `ModelContextProtocol.AspNetCore` `2.4.1`）：
@@ -507,10 +510,10 @@ await provider.RunStdioAsync();
 |-|-|
 | `McpTestHost.cs` | 隔离的临时 SQLite 文件数据库、`AddLiteOrm` + `AddLiteOrmMcp` 宿主；基于 SDK `StreamServerTransport` / `StreamClientTransport` 与 `McpClient` 的进程内会话与工具调用辅助 |
 | `McpProtocolTests.cs` | SDK 客户端 initialize 后的 serverInfo/指令/能力、当前规范 `2026-07-28` 与旧版 `2025-06-18` 兼容、tools/list 写工具过滤与 schema、未知工具参数错误、工具缺参 `isError`、resources 列表/模板/读取 |
-| `McpToolTests.cs` | 实体列表与过滤、实体结构（列/主键/自增/可写列）、服务列表与结构（含 `[ServiceMethod]` 别名/隐藏方法/泛型服务名）、`EntityFilter` / `ServiceFilter` / `MethodFilter` 筛选、Expr 校验、insert → query/count/get → update → update-where → delete 全流程、写禁用与参数错误处理、`LiteOrm.Mcp` 最小依赖程序集边界断言 |
+| `McpToolTests.cs` | 实体列表与过滤、实体结构（列/主键/自增/可写列）、实体正向/反向关联关系（来源/目标实体与键属性映射）、服务列表与结构（含 `[ServiceMethod]` 别名/隐藏方法/泛型服务名）、`EntityFilter` / `ServiceFilter` / `MethodFilter` 筛选、Expr 校验、insert → query/count/get → update → update-where → delete 全流程、写禁用与参数错误处理、`LiteOrm.Mcp` 最小依赖程序集边界断言 |
 | `McpRemoteGatewayTests.cs` | 进程内 `HttpMessageHandler` 经 `RemoteServiceDispatcher` 验证元数据/Expr 校验/数据 CRUD/错误传播的 JSON 协议往返；`RemoteLiteOrmMcpGateway` 经 SDK 服务端/客户端驱动工具与资源；远程与进程内结果一致性 |
 | `McpHttpTestServer.cs` + `McpHttpEndpointTests.cs` | Kestrel 临时端口挂载 `MapLiteOrmMcp`（SDK `MapMcp`）与 `MapRemoteInvokeEndpoint`；通过 SDK `HttpClientTransport` + `McpClient` 验证 Streamable HTTP 端到端 initialize、工具列表/调用、资源读取 |
-| `McpCliTests.cs` + `McpApiKeyAuthTests.cs` | `--help` / `--version`、缺少 `--remote`、写命令缺少 `--allow-write`；经真实 HTTP 调用远程网关验证 CLI `entity list`、`data insert/query/get/delete`；经 `StdioClientTransport` 启动 `liteorm-cli mcp serve` 验证 stdio MCP 端到端；API Key 直接携带/登录换取票据、用户名密码登录与 CLI 依赖边界断言 |
+| `McpCliTests.cs` + `McpApiKeyAuthTests.cs` | `--help` / `--version`、缺少 `--remote`、写命令缺少 `--allow-write`；经真实 HTTP 调用远程网关验证 CLI `entity list/relations`、`data insert/query/get/delete`；经 `StdioClientTransport` 启动 `liteorm-cli mcp serve` 验证 stdio MCP 端到端；API Key 直接携带/登录换取票据、用户名密码登录与 CLI 依赖边界断言 |
 
 运行 MCP 测试：
 
@@ -520,7 +523,7 @@ dotnet test LiteOrm.Tests/LiteOrm.Tests.csproj -f net11.0 -m:1 --filter "FullyQu
 
 ## 十一、扩展与演进
 
-- **Prompts 能力**：SDK 已支持 prompts 原语，可通过 `McpServerOptions.PromptCollection` / `WithPrompts` 增加 `prompts/list` / `prompts/get`，预置如“根据实体结构生成 Expr 查询”“排查慢查询 SQL”等模板（当前 LiteOrm 业务侧保留现有 12 个工具与 2 类资源，不伪造业务 prompts）。
+- **Prompts 能力**：SDK 已支持 prompts 原语，可通过 `McpServerOptions.PromptCollection` / `WithPrompts` 增加 `prompts/list` / `prompts/get`，预置如“根据实体结构生成 Expr 查询”“排查慢查询 SQL”等模板（当前 LiteOrm 业务侧保留现有 13 个工具与 3 个资源模板，不伪造业务 prompts）。
 - **服务调用工具**：增加 `liteorm_service_invoke`（服务名 + 方法 + 参数），复用 `RemoteServiceDispatcher` 的调用规则，并通过 `EnableWriteOperations` 与 `[ServicePermission]` 控制。
 - **投影与聚合查询**：在 `liteorm_query` 中增加 `selectExpr`（SelectExpr JSON）或 `columns`，由 `ObjectViewDAO<T>.SearchAs` 返回投影结果。
 - **更多远程能力**：`RemoteLiteOrmMcpGateway` 直接基于 `HttpClient` 实现远程调用 JSON 协议，可扩展自定义传输（如 gRPC/命名管道）或增加流式推送；需要供多客户端复用时，可从 `LiteOrm.Cli` 抽离为独立包 `LiteOrm.Mcp.Remote`。

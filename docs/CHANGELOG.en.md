@@ -2,6 +2,10 @@
 
 ## v8.2.8 (2026-12-18)
 
+### New Features
+
+- **MCP table relationship metadata** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`): added `DescribeEntityRelationsAsync` gateway method, `liteorm_describe_entity_relations` tool, `liteorm://relations/{entity}` resource, and CLI `entity relations` command, returning forward and reverse relationships (source/target entities and key property mappings).
+
 ### Improvements
 
 - **Async MCP data access** (`LiteOrm.Remote.Server`): data tools now call the `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>` async interfaces, using an async DI scope per data access and passing `CancellationToken`.
