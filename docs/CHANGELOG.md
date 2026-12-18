@@ -2,11 +2,6 @@
 
 ## v8.2.8 (2026-12-18)
 
-### 新特性
-
-- **MCP 元数据描述**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：实体、列、关联表、服务接口、服务方法与参数元数据新增 `Description` 字段，读取 `[Description]` 特性。
-- **CLI 多目标框架**（`LiteOrm.Cli`）：新增 `net10.0` 目标，与 `net11.0` 并行，均支持 NativeAOT 发布。
-
 ### 改进
 
 - **MCP 数据访问异步化**（`LiteOrm.Remote.Server`）：改为调用 `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>` 异步接口，每次数据访问使用异步 DI 作用域并传递 `CancellationToken`。
@@ -22,6 +17,7 @@
 ### 新特性
 
 - **MCP 服务**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：支持 stdio 与 Streamable HTTP，提供元数据、Expr 校验、数据访问工具、`liteorm://` 资源及实体/服务/方法筛选。
+- **MCP 元数据描述**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：实体、列、关联表、服务接口、服务方法与参数元数据新增 `Description` 字段，读取 `[Description]` 特性。
 - **CLI 工具**（`LiteOrm.Cli`）：新增 `liteorm-cli`，支持 `entity` / `service` / `expr` / `data` / `mcp serve` 命令及 NativeAOT 发布（`net10.0` / `net11.0`）。
 - **统一鉴权**（`LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`）：支持用户名密码与 API Key（请求头直接携带或登录换取 Bearer 票据）。
 - **联合索引**（`LiteOrm.Common` / `LiteOrm` / `LiteOrm.Generators`）：新增 `[TableIndex]` 与 `IndexDefinition` / `IndexInfo` 元数据，支持源生成与 AOT；建表及表结构同步时自动创建联合/唯一索引。

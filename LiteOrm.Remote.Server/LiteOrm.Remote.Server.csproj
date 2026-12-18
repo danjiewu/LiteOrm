@@ -11,7 +11,6 @@
     <VersionPrefix>8.2.8</VersionPrefix>
     <PackageReleaseNotes>
       8.2.8:
-      - MCP 元数据（实体/列/关联/服务/方法/参数）新增 Description 字段。
       - MCP 数据访问改为调用 Common 异步接口（IEntityViewServiceAsync / IEntityServiceAsync）。
     </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>

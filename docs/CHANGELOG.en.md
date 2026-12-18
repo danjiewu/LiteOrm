@@ -2,11 +2,6 @@
 
 ## v8.2.8 (2026-12-18)
 
-### New Features
-
-- **MCP metadata descriptions** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server`): added `Description` fields to entity, column, join, service interface, service method, and parameter metadata, read from `[Description]`.
-- **CLI multi-target frameworks** (`LiteOrm.Cli`): added the `net10.0` target alongside `net11.0`; both support NativeAOT publishing.
-
 ### Improvements
 
 - **Async MCP data access** (`LiteOrm.Remote.Server`): data tools now call the `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>` async interfaces, using an async DI scope per data access and passing `CancellationToken`.
@@ -22,6 +17,7 @@
 ### New Features
 
 - **MCP service** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server`): supports stdio and Streamable HTTP, with metadata, Expr validation, data access tools, `liteorm://` resources, and entity/service/method filtering.
+- **MCP metadata descriptions** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server`): added `Description` fields to entity, column, join, service interface, service method, and parameter metadata, read from `[Description]`.
 - **Unified authentication** (`LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`): supports username/password and API Key (direct header or sign-in for a Bearer ticket).
 - **CLI tool** (`LiteOrm.Cli`): adds `liteorm-cli` with `entity` / `service` / `expr` / `data` / `mcp serve` commands and NativeAOT publishing (`net10.0` / `net11.0`).
 - **Composite indexes** (`LiteOrm.Common` / `LiteOrm` / `LiteOrm.Generators`): added `[TableIndex]` attribute and `IndexDefinition` / `IndexInfo` metadata with source generation and AOT support; composite/unique indexes are created during table creation and schema synchronization.

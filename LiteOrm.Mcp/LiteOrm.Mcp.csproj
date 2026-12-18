@@ -13,7 +13,7 @@
     <Description>LiteOrm MCP contracts, tool/resource adapters and options built on the official Model Context Protocol SDK</Description>
     <PackageReleaseNotes>
       8.2.8:
-      - MCP 元数据 DTO 新增 Description 字段，支持实体/列/关联/服务/方法/参数描述。
+      - 同步 LiteOrm 8.2.8 版本。
     </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
     <PackageIcon>icon.png</PackageIcon>
