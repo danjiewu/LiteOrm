@@ -229,6 +229,7 @@ namespace LiteOrm
         /// <returns>自定义类型的集合。</returns>
         public virtual EnumerableResult<TResult> SearchAs<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(SelectExpr selectExpr, Func<AutoLockDataReader, TResult>? readerFunc = null)
         {
+            selectExpr = ToSelectExpr(selectExpr);
             var prepared = selectExpr.ToPreparedSql(CreateSqlBuildContext());
             return new EnumerableResult<TResult>(this, prepared, readerFunc);
         }
@@ -240,6 +241,7 @@ namespace LiteOrm
         /// <returns>每行一个按列名/别名作为 key 的字典集合。</returns>
         public virtual EnumerableResult<Dictionary<string, object?>> SearchAsDict(SelectExpr selectExpr)
         {
+            selectExpr = ToSelectExpr(selectExpr);
             var prepared = selectExpr.ToPreparedSql(CreateSqlBuildContext());
             return new EnumerableResult<Dictionary<string, object?>>(this, prepared, DataReaderConverter.CreateDictionaryRowReader());
         }

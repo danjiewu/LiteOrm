@@ -519,6 +519,62 @@ namespace LiteOrm.Tests.Mcp
             var dynRow = Assert.Single(dynamic["items"]!.AsArray());
             Assert.Equal("view-user", dynRow!["UserName"]!.GetValue<string>());
             Assert.Equal("Dept A", dynRow["DeptName"]!.GetValue<string>());
+
+            // 省略 $table 时默认使用 entity 解析出的查询类型（优先 viewType）
+            var dynamicWithoutTable = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
+            {
+                ["entity"] = "TestUser",
+                ["selectExpr"] = JsonNode.Parse(
+                    "{\"$select\":{\"$where\":null,\"Where\":{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"view-user\"}}},\"Selects\":[{\"Alias\":\"DeptName\",\"Value\":{\"#\":\"DeptName\"}}]}"),
+            });
+            Assert.Equal("Dept A", Assert.Single(dynamicWithoutTable["items"]!.AsArray())!["DeptName"]!.GetValue<string>());
+        }
+
+        [Fact]
+        public async Task QueryDynamicAndUpdateWhere_WithoutTable_ShouldDefaultToEntityType()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var host = await McpTestHost.CreateAsync(enableWrite: true, cancellationToken: ct);
+            await host.CallToolSuccessAsync("liteorm_insert", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["data"] = new JsonObject { ["name"] = "alice", ["age"] = 18, ["createTime"] = "2024-01-02T03:04:05" },
+            });
+
+            // 动态查询：省略 $table（$where 无来源），默认使用 entity 对应类型
+            var dynamic = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["selectExpr"] = JsonNode.Parse(
+                    "{\"$select\":{\"$where\":null,\"Where\":{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"alice\"}}},\"Selects\":[{\"Alias\":\"UserName\",\"Value\":{\"#\":\"Name\"}},{\"Alias\":\"UserAge\",\"Value\":{\"#\":\"Age\"}}]}"),
+            });
+            var row = Assert.Single(dynamic["items"]!.AsArray());
+            Assert.Equal("alice", row!["UserName"]!.GetValue<string>());
+            Assert.Equal(18, row["UserAge"]!.GetValue<int>());
+
+            // 动态查询：完全省略来源（$select 为 null）也可默认实体类型
+            var dynamicNoSource = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["selectExpr"] = JsonNode.Parse(
+                    "{\"$select\":null,\"Selects\":[{\"Alias\":\"UserName\",\"Value\":{\"#\":\"Name\"}}]}"),
+            });
+            Assert.Equal("alice", Assert.Single(dynamicNoSource["items"]!.AsArray())!["UserName"]!.GetValue<string>());
+
+            // update_where：省略 $table（$update 为空对象），默认使用 entity 对应实体
+            var update = await host.CallToolSuccessAsync("liteorm_update_where", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["updateExpr"] = JsonNode.Parse(
+                    "{\"$update\":{},\"Sets\":[{\"Age\":{\"@\":19}}],\"Where\":{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"alice\"}}}"),
+            });
+            Assert.Equal(1, update["affected"]!.GetValue<int>());
+            var updated = await host.CallToolSuccessAsync("liteorm_query", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["filter"] = JsonNode.Parse("{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"alice\"}}"),
+            });
+            Assert.Equal(19, Assert.Single(updated["items"]!.AsArray())!["age"]!.GetValue<int>());
         }
 
         [Fact]

@@ -390,7 +390,6 @@ namespace LiteOrm.Remote.Server
                 ?? throw new ArgumentException("SelectExpr is required for dynamic queries.");
             if (selectExpr.Selects is null || selectExpr.Selects.Count == 0)
                 throw new ArgumentException("SelectExpr must contain at least one select item.");
-            NormalizeSelectExprSourceType(selectExpr, entityType, queryType);
 
             await using var scope = _scopeFactory.CreateAsyncScope();
             IList items;
@@ -422,26 +421,6 @@ namespace LiteOrm.Remote.Server
                 Skip = section?.Skip ?? 0,
                 Take = section?.Take ?? items.Count,
             };
-        }
-
-        private static void NormalizeSelectExprSourceType(SelectExpr selectExpr, Type entityType, Type queryType)
-        {
-            if (entityType == queryType) return;
-            SqlSegment? segment = selectExpr.Source;
-            while (segment is not null)
-            {
-                if (segment is FromExpr from && from.Source is TableExpr fromTable && fromTable.Type == entityType)
-                {
-                    fromTable.Type = queryType;
-                    return;
-                }
-                if (segment is TableExpr table && table.Type == entityType)
-                {
-                    table.Type = queryType;
-                    return;
-                }
-                segment = segment.Source;
-            }
         }
 
         private static async Task<IList> InvokeSearchAsAsync(

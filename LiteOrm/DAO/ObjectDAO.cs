@@ -833,6 +833,8 @@ namespace LiteOrm
         /// <returns>更新的记录数</returns>
         public virtual int Update(UpdateExpr expr)
         {
+            if (expr is null) throw new ArgumentNullException(nameof(expr));
+            expr.Table = new TableExpr(ObjectType) { TableArgs = expr.Table?.TableArgs };
             using var command = MakeExprCommand(expr);
             return command.ExecuteNonQuery();
         }
@@ -1343,6 +1345,8 @@ namespace LiteOrm
         /// <returns>表示异步操作的任务，任务结果包含更新的记录数</returns>
         public async virtual Task<int> UpdateAsync(UpdateExpr expr, CancellationToken cancellationToken = default)
         {
+            if (expr is null) throw new ArgumentNullException(nameof(expr));
+            expr.Table = new TableExpr(ObjectType) { TableArgs = expr.Table?.TableArgs };
             using var command = await MakeExprCommandAsync(expr, false, cancellationToken).ConfigureAwait(false);
             return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }

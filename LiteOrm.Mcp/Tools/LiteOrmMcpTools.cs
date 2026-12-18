@@ -246,7 +246,7 @@ namespace LiteOrm.Mcp
             yield return new ToolDefinition
             {
                 Name = "liteorm_query_dynamic",
-                Description = "Execute a dynamic projection query from a SelectExpr JSON. Returns dictionary rows keyed by column name/alias via SearchAsDict when resultType is omitted or blank; when resultType is specified, returns typed projection rows via SearchAs<TResult>.",
+                Description = "Execute a dynamic projection query from a SelectExpr JSON. $table/source may be omitted to default to the query type resolved from 'entity' (view type preferred). Returns dictionary rows keyed by column name/alias via SearchAsDict when resultType is omitted or blank; when resultType is specified, returns typed projection rows via SearchAs<TResult>.",
                 InputSchema = Schema(
                     ("entity", Str("Entity name"), true),
                     ("selectExpr", JsonOrString("Complete SelectExpr JSON (object or JSON string) including source, filter, ordering, paging, and selected columns"), true),
@@ -350,10 +350,10 @@ namespace LiteOrm.Mcp
             yield return new ToolDefinition
             {
                 Name = "liteorm_update_where",
-                Description = "Batch update rows matching an UpdateExpr JSON (requires write operations enabled on the server). Returns the affected row count.",
+                Description = "Batch update rows matching an UpdateExpr JSON (requires write operations enabled on the server). Returns the affected row count. $table may be omitted (e.g. {\"$update\": {}}) to default to the base entity resolved from 'entity'.",
                 InputSchema = Schema(
                     ("entity", Str("Entity name"), true),
-                    ("updateExpr", JsonOrString("UpdateExpr JSON (including Sets and Where)"), true),
+                    ("updateExpr", JsonOrString("UpdateExpr JSON (including $update, Sets and Where; $table may be omitted to default to the entity type)"), true),
                     ("tableArgs", StrArray("Sharding table name arguments"), false)),
                 Handler = async (args, ct) => await gateway.UpdateWhereAsync(new UpdateWhereRequest
                 {

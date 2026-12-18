@@ -569,7 +569,7 @@ namespace LiteOrm
         protected SelectExpr ToSelectExpr(Expr expr)
         {
             if (expr is null) expr = Expr.From(ObjectType, TableArgs!);
-            if (expr is SelectExpr selectExpr) return selectExpr;
+            if (expr is SelectExpr selectExpr) return (SelectExpr)selectExpr.ToSource(ObjectType);
             return new SelectExpr()
             {
                 Source = expr.ToSource(ObjectType),

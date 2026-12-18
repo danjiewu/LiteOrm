@@ -234,9 +234,9 @@ app.MapLiteOrmMcp("/mcp");
 - **分页**：`skip` 默认 0；`take` 未传时取 `MaxRows`（默认 200），传入值超过上限时截断到上限。
 - **分表**：`tableArgs` 透传到 Common 异步接口的 `IEntityViewServiceAsync<T>.SearchAsync/CountAsync/SearchOneAsync/GetObjectAsync` 与 `IEntityServiceAsync.DeleteIDAsync/DeleteAllAsync/UpdateAllAsync`；`insert`/`update` 仅当实体实现 `IArged` 时按其 `TableArgs` 分表。
 - **过滤/排序**：工具入参 `filter` 在 MCP 边界解析并校验为强类型 `LogicExpr`（仅接受逻辑表达式，非法 JSON、属性/常量等非逻辑表达式会返回明确错误）；`orderBy` 转为 `OrderByItemExpr`；查询表达式按 `Expr.From(type) → Where(filter) → OrderBy(...) → Section(skip, take)` 组合后交给 `IEntityViewServiceAsync<T>.SearchAsync` 执行。
-- **动态投影查询**：常规查询与动态查询分离。`liteorm_query_dynamic` 的 `selectExpr` 为完整强类型 `SelectExpr`（包含来源、过滤、排序、分页与投影列），且必须至少包含一个 `SelectItemExpr`；未指定 `resultType`（或为空白）时调用 `SearchAsDictAsync` 返回按列名/别名索引的字典行，指定 `resultType` 时解析目标类型并调用 `SearchAsAsync<TResult>` 返回类型投影结果（`resultType` 指向字典类型会被拒绝）。`includeTotal` 按 `selectExpr` 中的 `Where` 条件统计总数，`skip`/`take` 取 `selectExpr` 的 `Section`（无 `Section` 时分别为 0 与 `items.Count`）。
+- **动态投影查询**：常规查询与动态查询分离。`liteorm_query_dynamic` 的 `selectExpr` 为完整强类型 `SelectExpr`（包含来源、过滤、排序、分页与投影列），且必须至少包含一个 `SelectItemExpr`；`$table`/来源可省略，省略时默认使用 `entity` 解析出的查询类型（存在 `viewType` 时优先视图类型）；未指定 `resultType`（或为空白）时调用 `SearchAsDictAsync` 返回按列名/别名索引的字典行，指定 `resultType` 时解析目标类型并调用 `SearchAsAsync<TResult>` 返回类型投影结果（`resultType` 指向字典类型会被拒绝）。`includeTotal` 按 `selectExpr` 中的 `Where` 条件统计总数，`skip`/`take` 取 `selectExpr` 的 `Section`（无 `Section` 时分别为 0 与 `items.Count`）。
 - **写门控（双重）**：`EnableWriteOperations` 默认 `false`。关闭时 4 个写工具不会出现在 `tools/list`，网关方法也会抛出 `InvalidOperationException` 拒绝调用。CLI 侧额外的 `--allow-write` 用于本地显式确认。
-- **删除保护**：`delete` 未提供 `id` 且未提供 `filter` 时直接拒绝，不执行整表删除；`update_where` 必须提供完整 `UpdateExpr`。
+- **删除保护**：`delete` 未提供 `id` 且未提供 `filter` 时直接拒绝，不执行整表删除；`update_where` 必须提供完整 `UpdateExpr`，其 `$table` 可省略，更新操作始终强制以 `entity` 对应的基础实体为目标表。
 - **实体 JSON**：默认使用 `JsonSerializerDefaults.Web`（camelCase 输出、大小写不敏感读取），与实体属性名对应；`liteorm_get` 的主键值按主键属性的 CLR 类型反序列化，复合主键按主键列顺序传数组。
 - **错误返回**：参数/业务错误以 `isError = true` 工具结果返回；未知工具等协议级错误按 SDK JSON-RPC 错误返回。
 
