@@ -278,6 +278,29 @@ var count = await viewService.SearchAsAsync<int>(
 
 需要原生 SQL 投影（`ExprString`）时切到 DAO；Lambda 投影在 Service 已直接支持（见 [Lambda 查询指南](./lambda-guide.md#6-投影查询searchas-searchoneas)）。
 
+#### 3.2.7 动态字典投影：`SearchAsDict` / `SearchOneAsDict`
+
+当需要动态列投影时，使用 `SearchAsDict` / `SearchAsDictAsync` 将每行投影为 `Dictionary<string, object?>`；`SearchOneAsDict` / `SearchOneAsDictAsync` 返回首行字典，未命中返回 `null`：
+
+```csharp
+var rows = await viewService.SearchAsDictAsync(
+    From(typeof(UserView)).Where(Prop("Age") >= 18).Select(
+        Prop("UserName").As("Name"),
+        Prop("Age").As("Age")
+    )
+);
+
+foreach (var row in rows)
+{
+    var name = row["Name"]; // 按列名/别名访问，key 不区分大小写
+    var age = row["Age"];
+}
+```
+
+- 字典 key 为结果列名（`SelectExpr` 的别名优先），比较器为 `StringComparer.OrdinalIgnoreCase`；重复列名时后出现的列覆盖先出现的列。
+- value 固定为 `object?`，直接取数据库原始列值；`DBNull` 转为 `null`，且该 key 始终存在。
+- DAO 提供 `SearchAsDict(SelectExpr)` 与 `SearchAsDict(ref ExprString)`，单行可用 `FirstOrDefault()` / `FirstOrDefaultAsync()` 获取。
+
 ## 4. 一次查询内部走了哪些路
 
 ```mermaid

@@ -82,6 +82,30 @@ namespace LiteOrm.Service
         TResult? SearchOneAs<
             [DynamicallyAccessedMembers(Constants.RegistedMemberTypes)]
             TResult>([Description("Full query expression")] SelectExpr? selectExpr = null, [Description("Sharding table name arguments")] params string[]? tableArgs);
+
+        /// <summary>
+        /// 根据查询表达式获取字典投影结果列表。
+        /// </summary>
+        /// <param name="selectExpr">完整查询表达式</param>
+        /// <param name="tableArgs">表名参数</param>
+        /// <returns>按列名/别名作为 key 的字典列表</returns>
+        [ServiceMethod]
+        [Description("Queries using the full select expression and returns rows as dictionaries keyed by column name or alias.")]
+        List<Dictionary<string, object?>> SearchAsDict(
+            [Description("Full query expression")] SelectExpr? selectExpr = null,
+            [Description("Sharding table name arguments")] params string[]? tableArgs);
+
+        /// <summary>
+        /// 根据查询表达式获取单个字典投影结果。
+        /// </summary>
+        /// <param name="selectExpr">完整查询表达式</param>
+        /// <param name="tableArgs">表名参数</param>
+        /// <returns>按列名/别名作为 key 的字典，若不存在则返回 null</returns>
+        [ServiceMethod]
+        [Description("Queries using the full select expression and returns the first matching row as a dictionary keyed by column name or alias; returns null if not found.")]
+        Dictionary<string, object?>? SearchOneAsDict(
+            [Description("Full query expression")] SelectExpr? selectExpr = null,
+            [Description("Sharding table name arguments")] params string[]? tableArgs);
     }
 
     /// <summary>

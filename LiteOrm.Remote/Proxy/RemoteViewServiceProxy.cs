@@ -44,6 +44,12 @@ namespace LiteOrm.Remote
         public TResult? SearchOneAs<TResult>(SelectExpr? selectExpr = null, params string[]? tableArgs) => _proxy.SearchOneAs<TResult>(selectExpr, tableArgs);
 
         /// <inheritdoc />
+        public List<Dictionary<string, object?>> SearchAsDict(SelectExpr? selectExpr = null, params string[]? tableArgs) => _proxy.SearchAsDict(selectExpr, tableArgs);
+
+        /// <inheritdoc />
+        public Dictionary<string, object?>? SearchOneAsDict(SelectExpr? selectExpr = null, params string[]? tableArgs) => _proxy.SearchOneAsDict(selectExpr, tableArgs);
+
+        /// <inheritdoc />
         public bool ExistsID(object id, params string[]? tableArgs) => _proxy.ExistsID(id, tableArgs);
 
         /// <inheritdoc />

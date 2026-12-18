@@ -279,6 +279,29 @@ If `TResult` is an entity type registered in `TableInfoProvider` (e.g. using `Se
 
 Switch to the DAO only for raw SQL projection (`ExprString`); Lambda projection is now supported directly on the Service (see [Lambda Guide](./lambda-guide.en.md#6-projection-queries-searchas-searchoneas)).
 
+#### 3.2.7 Dynamic dictionary projection: `SearchAsDict` / `SearchOneAsDict`
+
+For dynamic column projections, use `SearchAsDict` / `SearchAsDictAsync` to project each row as `Dictionary<string, object?>`; `SearchOneAsDict` / `SearchOneAsDictAsync` returns the first matching row as a dictionary, or `null` when no row matches:
+
+```csharp
+var rows = await viewService.SearchAsDictAsync(
+    From(typeof(UserView)).Where(Prop("Age") >= 18).Select(
+        Prop("UserName").As("Name"),
+        Prop("Age").As("Age")
+    )
+);
+
+foreach (var row in rows)
+{
+    var name = row["Name"]; // Access by column name/alias; keys are case-insensitive
+    var age = row["Age"];
+}
+```
+
+- Dictionary keys are result column names (`SelectExpr` aliases take precedence), using `StringComparer.OrdinalIgnoreCase`; duplicate column names are overwritten by later columns.
+- Values are fixed to `object?` and read directly from the raw database column value; `DBNull` becomes `null` and the key is always present.
+- The DAO provides `SearchAsDict(SelectExpr)` and `SearchAsDict(ref ExprString)`; use `FirstOrDefault()` / `FirstOrDefaultAsync()` for a single row.
+
 ## 4. What happens during one query
 
 ```mermaid

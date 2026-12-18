@@ -175,6 +175,28 @@ namespace LiteOrm.Service
         {
             return ObjectViewDAO.WithArgs(tableArgs).SearchAs<TResult>(selectExpr!).ToList();
         }
+
+        /// <summary>
+        /// 根据查询表达式获取字典投影结果列表。
+        /// </summary>
+        /// <param name="selectExpr">完整查询表达式</param>
+        /// <param name="tableArgs">表名参数</param>
+        /// <returns>按列名/别名作为 key 的字典列表</returns>
+        public virtual List<Dictionary<string, object?>> SearchAsDict(SelectExpr? selectExpr = null, params string[]? tableArgs)
+        {
+            return ObjectViewDAO.WithArgs(tableArgs).SearchAsDict(selectExpr!).ToList();
+        }
+
+        /// <summary>
+        /// 根据查询表达式获取单个字典投影结果。
+        /// </summary>
+        /// <param name="selectExpr">完整查询表达式</param>
+        /// <param name="tableArgs">表名参数</param>
+        /// <returns>按列名/别名作为 key 的字典，若不存在则返回 null</returns>
+        public virtual Dictionary<string, object?>? SearchOneAsDict(SelectExpr? selectExpr = null, params string[]? tableArgs)
+        {
+            return ObjectViewDAO.WithArgs(tableArgs).SearchAsDict(selectExpr!).FirstOrDefault();
+        }
         /// <summary>
         /// 根据条件获取单个符合条件的实体，并将结果转换为指定类型的对象。
         /// </summary>
@@ -349,6 +371,30 @@ namespace LiteOrm.Service
         public async virtual Task<TResult?> SearchOneAsAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(SelectExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
             return await ObjectViewDAO.WithArgs(tableArgs).SearchAs<TResult>(selectExpr!).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// 异步查询并获取字典投影结果列表。
+        /// </summary>
+        /// <param name="selectExpr">完整查询表达式</param>
+        /// <param name="tableArgs">表名参数</param>
+        /// <param name="cancellationToken">取消令牌</param>
+        /// <returns>按列名/别名作为 key 的字典列表</returns>
+        public async virtual Task<List<Dictionary<string, object?>>> SearchAsDictAsync(SelectExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        {
+            return await ObjectViewDAO.WithArgs(tableArgs).SearchAsDict(selectExpr!).ToListAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// 异步查询并获取单个字典投影结果。
+        /// </summary>
+        /// <param name="selectExpr">完整查询表达式</param>
+        /// <param name="tableArgs">表名参数</param>
+        /// <param name="cancellationToken">取消令牌</param>
+        /// <returns>按列名/别名作为 key 的字典，若不存在则返回 null</returns>
+        public async virtual Task<Dictionary<string, object?>?> SearchOneAsDictAsync(SelectExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        {
+            return await ObjectViewDAO.WithArgs(tableArgs).SearchAsDict(selectExpr!).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
         #endregion

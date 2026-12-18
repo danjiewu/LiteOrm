@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -141,6 +142,12 @@ namespace LiteOrm.Common
         /// <returns>自定义类型的集合。</returns>
         EnumerableResult<TResult> SearchAs<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(SelectExpr selectExpr, Func<AutoLockDataReader, TResult>? readerFunc = null);
         /// <summary>
+        /// 根据自定义 SELECT 表达式查询并返回按列名投影的字典集合。
+        /// </summary>
+        /// <param name="selectExpr">SELECT 表达式。</param>
+        /// <returns>每行一个按列名/别名作为 key 的字典集合。</returns>
+        EnumerableResult<Dictionary<string, object?>> SearchAsDict(SelectExpr selectExpr);
+        /// <summary>
         /// 使用带参数的SQL查询
         /// </summary>
         /// <param name="sqlBody">完整的查询SQL，使用插值字符串格式，可插入普通变量或 Expr。<see cref="LiteOrm.Common.ExprString"/></param>
@@ -151,6 +158,12 @@ namespace LiteOrm.Common
         /// </code>
         /// </example>
         EnumerableResult<TResult> SearchAs<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>([InterpolatedStringHandlerArgument("")] ref ExprString sqlBody);
+        /// <summary>
+        /// 使用带参数的 SQL 查询并返回按列名投影的字典集合。
+        /// </summary>
+        /// <param name="sqlBody">完整的查询SQL，使用插值字符串格式，可插入普通变量或 Expr。<see cref="LiteOrm.Common.ExprString"/></param>
+        /// <returns>每行一个按列名/别名作为 key 的字典集合。</returns>
+        EnumerableResult<Dictionary<string, object?>> SearchAsDict([InterpolatedStringHandlerArgument("")] ref ExprString sqlBody);
     }
     #endregion
 }

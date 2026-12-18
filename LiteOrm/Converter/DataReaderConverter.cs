@@ -394,6 +394,29 @@ namespace LiteOrm
             return handler;
         }
 
+        /// <summary>
+        /// 创建将每行读取为按列名索引的字典行的委托。
+        /// 键为读取器列名/别名，值为原始列值（<see cref="DBNull"/> 转为 <c>null</c>）。
+        /// </summary>
+        internal static Func<AutoLockDataReader, Dictionary<string, object?>> CreateDictionaryRowReader()
+        {
+            string[]? names = null;
+            return reader =>
+            {
+                if (names is null)
+                {
+                    int fieldCount = reader.FieldCount;
+                    names = new string[fieldCount];
+                    for (int i = 0; i < fieldCount; i++)
+                        names[i] = reader.GetName(i);
+                }
+                var dict = new Dictionary<string, object?>(names.Length, StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < names.Length; i++)
+                    dict[names[i]] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                return dict;
+            };
+        }
+
         private static ColumnReadSpec BuildColumnReadSpecFromColumn(int ordinal, SqlColumn column, PropertyInfo prop, IDbConverter dbConverter)
         {
             DbConverterHelper.GetColumnReadDbType(column, prop.PropertyType, dbConverter, out DbValueType dbValueType);

@@ -444,6 +444,77 @@ namespace LiteOrm.Tests
             Assert.Equal("ObjectViewSearchAs", exprStringResult);
         }
 
+        [Fact]
+        public async Task ObjectViewDAO_SearchAsDict_SelectExpr_ShouldReturnDictionaryRows()
+        {
+            var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
+            var dao = ServiceProvider.GetRequiredService<ObjectViewDAO<TestUser>>();
+            var users = new List<TestUser>
+            {
+                new TestUser { Name = "DictDao 1", Age = 29, CreateTime = DateTime.Now, Avatar = null },
+                new TestUser { Name = "DictDao 2", Age = 35, CreateTime = DateTime.Now, Avatar = new byte[] { 1, 2 } }
+            };
+            await service.BatchInsertAsync(users, TestContext.Current.CancellationToken);
+
+            var selectExpr = Expr.From(typeof(TestUser))
+                .Where(Expr.Prop("Name").StartsWith("DictDao"))
+                .Select(
+                    Expr.Prop("Name").As("UserName"),
+                    Expr.Prop("Age").As("UserAge"),
+                    Expr.Prop("Avatar").As("Avatar"));
+
+            var rows = await dao.SearchAsDict(selectExpr).ToListAsync(TestContext.Current.CancellationToken);
+
+            Assert.Equal(2, rows.Count);
+            var row1 = Assert.Single(rows, r => Equals(r["UserName"], "DictDao 1"));
+            Assert.Equal(29, Convert.ToInt32(row1["UserAge"]));
+            Assert.True(row1.ContainsKey("Avatar"));
+            Assert.Null(row1["Avatar"]);
+            Assert.Equal("DictDao 1", row1["username"]);
+            var row2 = Assert.Single(rows, r => Equals(r["UserName"], "DictDao 2"));
+            Assert.Equal(35, Convert.ToInt32(row2["UserAge"]));
+            Assert.Equal(new byte[] { 1, 2 }, Assert.IsType<byte[]>(row2["Avatar"]));
+        }
+
+        [Fact]
+        public async Task ObjectViewDAO_SearchAsDict_ExprString_ShouldReturnDictionaryRows()
+        {
+            var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
+            var dao = ServiceProvider.GetRequiredService<ObjectViewDAO<TestUser>>();
+            await service.InsertAsync(new TestUser { Name = "DictSql 1", Age = 31, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
+
+            string name = "DictSql 1";
+            var rows = await dao.SearchAsDict($"SELECT Name, Age FROM TestUsers WHERE Name = {name}")
+                .ToListAsync(TestContext.Current.CancellationToken);
+
+            var row = Assert.Single(rows);
+            Assert.Equal("DictSql 1", row["Name"]);
+            Assert.Equal(31, Convert.ToInt32(row["Age"]));
+            Assert.Equal(31, Convert.ToInt32(row["age"]));
+        }
+
+        [Fact]
+        public async Task ObjectViewDAO_SearchAsDict_DuplicateColumnsAndNoMatch_ShouldWork()
+        {
+            var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
+            var dao = ServiceProvider.GetRequiredService<ObjectViewDAO<TestUser>>();
+            await service.InsertAsync(new TestUser { Name = "DictDup 1", Age = 42, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
+
+            var duplicateExpr = Expr.From(typeof(TestUser))
+                .Where(Expr.Prop("Name") == "DictDup 1")
+                .Select(Expr.Prop("Name").As("X"), Expr.Prop("Age").As("X"));
+            var row = await dao.SearchAsDict(duplicateExpr).FirstOrDefaultAsync(TestContext.Current.CancellationToken);
+            Assert.NotNull(row);
+            Assert.Equal(42, Convert.ToInt32(row!["X"]));
+
+            var noMatchExpr = Expr.From(typeof(TestUser))
+                .Where(Expr.Prop("Name") == "DictDup Missing")
+                .Select(Expr.Prop("Name").As("UserName"));
+            var empty = await dao.SearchAsDict(noMatchExpr).ToListAsync(TestContext.Current.CancellationToken);
+            Assert.Empty(empty);
+            Assert.Null(await dao.SearchAsDict(noMatchExpr).FirstOrDefaultAsync(TestContext.Current.CancellationToken));
+        }
+
         private static string ReadNameAndAge(DbDataReader reader)
         {
             return $"{reader.GetString(0)}:{reader.GetInt32(1)}";

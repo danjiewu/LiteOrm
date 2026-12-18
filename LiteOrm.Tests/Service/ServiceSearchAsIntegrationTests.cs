@@ -192,6 +192,69 @@ namespace LiteOrm.Tests
             Assert.Equal(30, result.Age);
         }
 
+        [Fact]
+        public async Task ViewService_SearchAsDict_And_SearchOneAsDict_ShouldReturnDictionaries()
+        {
+            var userService = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
+            var viewService = ServiceProvider.GetRequiredService<IEntityViewService<TestUser>>();
+            await userService.InsertAsync(new TestUser { Name = "DictSvc 1", Age = 31, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
+            await userService.InsertAsync(new TestUser { Name = "DictSvc 2", Age = 32, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
+
+            var selectExpr = new SelectExpr(
+                Expr.From(typeof(TestUser)).Where(Expr.Prop("Name").StartsWith("DictSvc")),
+                Expr.Prop("Name").As("UserName"),
+                Expr.Prop("Age").As("UserAge"));
+            var rows = viewService.SearchAsDict(selectExpr);
+            Assert.Equal(2, rows.Count);
+            var row = Assert.Single(rows, r => Equals(r["UserName"], "DictSvc 1"));
+            Assert.Equal(31, Convert.ToInt32(row["UserAge"]));
+            Assert.Equal("DictSvc 1", row["USERNAME"]);
+
+            var one = viewService.SearchOneAsDict(new SelectExpr(
+                Expr.From(typeof(TestUser)).Where(Expr.Prop("Name") == "DictSvc 2"),
+                Expr.Prop("Name").As("UserName"),
+                Expr.Prop("Age").As("UserAge")));
+            Assert.NotNull(one);
+            Assert.Equal("DictSvc 2", one["UserName"]);
+            Assert.Equal(32, Convert.ToInt32(one["UserAge"]));
+
+            var missing = viewService.SearchOneAsDict(new SelectExpr(
+                Expr.From(typeof(TestUser)).Where(Expr.Prop("Name") == "DictSvc Missing"),
+                Expr.Prop("Name").As("UserName")));
+            Assert.Null(missing);
+        }
+
+        [Fact]
+        public async Task ViewService_SearchAsDictAsync_And_SearchOneAsDictAsync_ShouldReturnDictionaries()
+        {
+            var userService = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
+            var viewService = ServiceProvider.GetRequiredService<IEntityViewServiceAsync<TestUser>>();
+            await userService.InsertAsync(new TestUser { Name = "DictAsync 1", Age = 41, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
+            await userService.InsertAsync(new TestUser { Name = "DictAsync 2", Age = 42, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
+
+            var selectExpr = new SelectExpr(
+                Expr.From(typeof(TestUser)).Where(Expr.Prop("Name").StartsWith("DictAsync")),
+                Expr.Prop("Name").As("UserName"),
+                Expr.Prop("Age").As("UserAge"));
+            var rows = await viewService.SearchAsDictAsync(selectExpr, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.Equal(2, rows.Count);
+            var row = Assert.Single(rows, r => Equals(r["UserName"], "DictAsync 2"));
+            Assert.Equal(42, Convert.ToInt32(row["UserAge"]));
+
+            var one = await viewService.SearchOneAsDictAsync(new SelectExpr(
+                Expr.From(typeof(TestUser)).Where(Expr.Prop("Name") == "DictAsync 1"),
+                Expr.Prop("Name").As("UserName"),
+                Expr.Prop("Age").As("UserAge")), cancellationToken: TestContext.Current.CancellationToken);
+            Assert.NotNull(one);
+            Assert.Equal("DictAsync 1", one["UserName"]);
+            Assert.Equal(41, Convert.ToInt32(one["UserAge"]));
+
+            var missing = await viewService.SearchOneAsDictAsync(new SelectExpr(
+                Expr.From(typeof(TestUser)).Where(Expr.Prop("Name") == "DictAsync Missing"),
+                Expr.Prop("Name").As("UserName")), cancellationToken: TestContext.Current.CancellationToken);
+            Assert.Null(missing);
+        }
+
         private class UserNameAge
         {
             public string? Name { get; set; }

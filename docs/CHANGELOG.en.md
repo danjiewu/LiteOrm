@@ -5,10 +5,12 @@
 ### New Features
 
 - **MCP table relationship metadata** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`): added `DescribeEntityRelationsAsync` gateway method, `liteorm_describe_entity_relations` tool, `liteorm://relations/{entity}` resource, and CLI `entity relations` command, returning forward and reverse relationships (source/target entities and key property mappings).
+- **Dictionary projection queries** (`LiteOrm` / `LiteOrm.Common` / `LiteOrm.Remote`): added `SearchAsDict` / `SearchAsDictAsync`, `SearchOneAsDict` / `SearchOneAsDictAsync`, and DAO `SearchAsDict(SelectExpr / ref ExprString)`, projecting each row to `Dictionary<string, object?>` (keys are column names/aliases, case-insensitive; values are raw column values with `DBNull` mapped to `null`).
 
 ### Improvements
 
 - **Async MCP data access** (`LiteOrm.Remote.Server`): data tools now call the `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>` async interfaces, using an async DI scope per data access and passing `CancellationToken`.
+- **Built-in service interface descriptions and nullable annotations** (`LiteOrm.Common` / `LiteOrm` / `LiteOrm.Remote` / `LiteOrm.Demo`): completed English `Description` metadata for entity view/mutation service interfaces, methods, and parameters, and corrected nullable type annotations for `GetObject`, `SearchOne`, `SearchOneAs`, their async counterparts, and extension methods.
 
 ***
 

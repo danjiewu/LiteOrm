@@ -234,6 +234,17 @@ namespace LiteOrm
         }
 
         /// <summary>
+        /// 根据自定义 SELECT 表达式查询并返回按列名投影的字典集合。
+        /// </summary>
+        /// <param name="selectExpr">SELECT 表达式。</param>
+        /// <returns>每行一个按列名/别名作为 key 的字典集合。</returns>
+        public virtual EnumerableResult<Dictionary<string, object?>> SearchAsDict(SelectExpr selectExpr)
+        {
+            var prepared = selectExpr.ToPreparedSql(CreateSqlBuildContext());
+            return new EnumerableResult<Dictionary<string, object?>>(this, prepared, DataReaderConverter.CreateDictionaryRowReader());
+        }
+
+        /// <summary>
         /// 执行 Lambda 表达式，并返回自定义类型集合。
         /// </summary>
         /// <typeparam name="TResult">结果类型</typeparam>
@@ -402,6 +413,16 @@ namespace LiteOrm
         public virtual EnumerableResult<TResult> SearchAs<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>([InterpolatedStringHandlerArgument("")] ref ExprString sqlBody)
         {
             return new EnumerableResult<TResult>(this, sqlBody.GetResult());
+        }
+
+        /// <summary>
+        /// 使用带参数的 SQL 查询并返回按列名投影的字典集合。
+        /// </summary>
+        /// <param name="sqlBody">完整的查询SQL，使用插值字符串格式，可插入普通变量或 Expr。<see cref="LiteOrm.Common.ExprString"/></param>
+        /// <returns>每行一个按列名/别名作为 key 的字典集合。</returns>
+        public virtual EnumerableResult<Dictionary<string, object?>> SearchAsDict([InterpolatedStringHandlerArgument("")] ref ExprString sqlBody)
+        {
+            return new EnumerableResult<Dictionary<string, object?>>(this, sqlBody.GetResult(), DataReaderConverter.CreateDictionaryRowReader());
         }
 
         #endregion

@@ -5,10 +5,12 @@
 ### 新特性
 
 - **MCP 表关联关系元数据**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`）：新增 `DescribeEntityRelationsAsync` 网关方法、`liteorm_describe_entity_relations` 工具、`liteorm://relations/{entity}` 资源与 CLI `entity relations` 命令，返回实体的正向与反向关联（来源/目标实体及键属性映射）。
+- **字典投影查询**（`LiteOrm` / `LiteOrm.Common` / `LiteOrm.Remote`）：新增 `SearchAsDict` / `SearchAsDictAsync`、`SearchOneAsDict` / `SearchOneAsDictAsync` 及 DAO `SearchAsDict(SelectExpr / ref ExprString)`，将每行投影为 `Dictionary<string, object?>`（key 为列名/别名，大小写不敏感；value 为原始列值，`DBNull` 转为 `null`）。
 
 ### 改进
 
 - **MCP 数据访问异步化**（`LiteOrm.Remote.Server`）：改为调用 `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>` 异步接口，每次数据访问使用异步 DI 作用域并传递 `CancellationToken`。
+- **内置服务接口描述与可空标注**（`LiteOrm.Common` / `LiteOrm` / `LiteOrm.Remote` / `LiteOrm.Demo`）：补全实体查询/更改服务接口及方法、参数的英文 `Description` 元数据，并修正 `GetObject`、`SearchOne`、`SearchOneAs` 及其异步版本与扩展方法的可空类型标注。
 
 ***
 
