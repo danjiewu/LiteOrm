@@ -5,6 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 using System.Collections;
 using System.ComponentModel;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
+using System.Security.Principal;
 using System.Text.Json;
 
 namespace LiteOrm.Remote.Server
@@ -284,6 +286,55 @@ namespace LiteOrm.Remote.Server
             }
 
             return Task.FromResult(response);
+        }
+
+        /// <inheritdoc />
+        public async Task<ServiceInvokeResponse> InvokeServiceAsync(ServiceInvokeRequest request, CancellationToken cancellationToken = default)
+        {
+            EnsureWriteEnabled();
+            if (request is null) throw new ArgumentNullException(nameof(request));
+            if (string.IsNullOrWhiteSpace(request.Service))
+                throw new ArgumentException("Service name is required.");
+            if (string.IsNullOrWhiteSpace(request.Method))
+                throw new ArgumentException("Method name is required.");
+
+            var serviceType = _catalog.ResolveService(request.Service.Trim());
+            if (serviceType.ContainsGenericParameters)
+                throw new ArgumentException($"Service '{request.Service}' is an open generic type. Specify type arguments, for example '{serviceType.Name}<Entity>'.");
+
+            var method = ResolveServiceMethod(serviceType, request.Method.Trim());
+
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            EnsureServicePermission(serviceType, method, scope.ServiceProvider, request.Service);
+
+            var argumentsElement = ParseServiceArguments(request.ArgumentsJson);
+            var parameters = method.GetParameters();
+            var invocationArguments = BuildServiceArguments(method, parameters, argumentsElement, cancellationToken);
+
+            var service = scope.ServiceProvider.GetService(serviceType)
+                ?? throw new InvalidOperationException($"No service implementation is registered for '{serviceType.FullName}'. Register the implementation in DI before invoking it.");
+
+            object? rawResult;
+            try
+            {
+                rawResult = method.Invoke(service, invocationArguments);
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is not null)
+            {
+                ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                throw;
+            }
+
+            var result = await UnwrapServiceResultAsync(method, rawResult).ConfigureAwait(false);
+            var response = new ServiceInvokeResponse();
+            if (result is not null)
+                response.Result = JsonSerializer.SerializeToElement(result, result.GetType(), _jsonOptions);
+
+            var outArguments = BuildServiceOutArguments(scope.ServiceProvider, parameters, invocationArguments);
+            if (outArguments.Count > 0)
+                response.OutArguments = outArguments;
+
+            return response;
         }
 
         #endregion
@@ -606,6 +657,392 @@ namespace LiteOrm.Remote.Server
             if (!_options.EnableWriteOperations)
                 throw new InvalidOperationException(
                     "Write operations are disabled. Set LiteOrmMcpOptions.EnableWriteOperations = true (or start the CLI with --allow-write) to enable them.");
+        }
+
+        private static readonly Lazy<Type?> UserContextType = new(FindUserContextType);
+
+        private static Type? FindUserContextType()
+        {
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                var type = assembly.GetType("LiteOrm.Service.IUserContext", throwOnError: false);
+                if (type is not null) return type;
+            }
+            return null;
+        }
+
+        private static void EnsureServicePermission(Type serviceType, MethodInfo method, IServiceProvider serviceProvider, string requestedService)
+        {
+            var permission = GetServicePermissionAttribute(method, serviceType);
+            if (permission is null || permission.AllowAnonymous) return;
+
+            var userContextType = UserContextType.Value;
+            var userContext = userContextType is null ? null : serviceProvider.GetService(userContextType);
+            if (userContext is null) return;
+
+            var principal = userContextType!.GetProperty("UserPrincipal")?.GetValue(userContext) as IPrincipal;
+            var serviceName = !string.IsNullOrEmpty(GetServiceName(serviceType)) ? GetServiceName(serviceType) : requestedService;
+            if (principal?.Identity?.IsAuthenticated != true)
+                throw new ServicePermissionException($"Access to '{serviceName}.{method.Name}' requires an authenticated user.");
+
+            var roles = (permission.AllowRoles ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (roles.Length > 0 && !roles.Any(principal.IsInRole))
+                throw new ServicePermissionException($"Access to '{serviceName}.{method.Name}' requires one of the roles: {string.Join(", ", roles)}.");
+        }
+
+        private static string GetServiceName(Type serviceType)
+        {
+            var attr = serviceType.GetCustomAttribute<ServiceAttribute>(true);
+            return !string.IsNullOrEmpty(attr?.Name) ? attr!.Name! : TypeResolverHelper.GetName(serviceType);
+        }
+
+        private static ServicePermissionAttribute? GetServicePermissionAttribute(MethodInfo method, Type serviceType)
+        {
+            var permission = method.GetCustomAttribute<ServicePermissionAttribute>(true);
+            if (permission is not null) return permission;
+            if (method.DeclaringType is not null)
+            {
+                permission = method.DeclaringType.GetCustomAttribute<ServicePermissionAttribute>(true);
+                if (permission is not null) return permission;
+            }
+            permission = serviceType.GetCustomAttribute<ServicePermissionAttribute>(true);
+            if (permission is not null) return permission;
+            foreach (var interfaceType in serviceType.GetInterfaces())
+            {
+                permission = interfaceType.GetCustomAttribute<ServicePermissionAttribute>(true);
+                if (permission is not null) return permission;
+            }
+            return null;
+        }
+
+        private MethodInfo ResolveServiceMethod(Type serviceType, string methodName)
+        {
+            var (baseName, genericArgumentNames) = ParseGenericMethodName(methodName);
+            var methods = _catalog.GetServiceMethods(serviceType);
+            var candidates = methods.Where(m => string.Equals(m.WireName, baseName, StringComparison.Ordinal)).ToList();
+            if (candidates.Count == 0)
+            {
+                candidates = methods.Where(m => string.Equals(m.WireName, baseName, StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+
+            if (candidates.Count == 0)
+            {
+                var available = methods.Select(m => m.WireName).Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.Ordinal);
+                throw new KeyNotFoundException(
+                    $"Method '{baseName}' was not found on service '{serviceType.Name}'. Available methods: {string.Join(", ", available)}.");
+            }
+            if (candidates.Count > 1)
+            {
+                var signatures = candidates.Select(c => FormatMethodSignature(c.Method));
+                throw new AmbiguousMatchException(
+                    $"Method name '{baseName}' matches multiple methods on service '{serviceType.Name}': {string.Join("; ", signatures)}. Use [ServiceMethod(MethodName=...)] aliases to disambiguate.");
+            }
+
+            var method = candidates[0].Method;
+            if (!method.ContainsGenericParameters) return method;
+            if (genericArgumentNames is null || genericArgumentNames.Length == 0)
+                throw new ArgumentException(
+                    $"Method '{baseName}' on service '{serviceType.Name}' is generic and requires type arguments, for example '{baseName}<T>'.");
+
+            var typeArguments = genericArgumentNames.Select(ResolveGenericTypeArgument).ToArray();
+            try
+            {
+                return method.MakeGenericMethod(typeArguments);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new ArgumentException(
+                    $"Generic type arguments for method '{baseName}' on service '{serviceType.Name}' are invalid: {ex.Message}", ex);
+            }
+        }
+
+        private static (string BaseName, string[]? GenericArgumentNames) ParseGenericMethodName(string methodName)
+        {
+            var name = methodName.Trim();
+            int index = name.IndexOf('<');
+            if (index < 0) return (name, null);
+            if (!name.EndsWith('>'))
+                throw new ArgumentException($"Invalid generic method name '{methodName}'.");
+
+            var baseName = name[..index].Trim();
+            var argsText = name[(index + 1)..^1].Trim();
+            if (baseName.Length == 0 || argsText.Length == 0)
+                throw new ArgumentException($"Invalid generic method name '{methodName}'.");
+
+            var arguments = new List<string>();
+            int depth = 0;
+            int start = 0;
+            for (int i = 0; i < argsText.Length; i++)
+            {
+                char c = argsText[i];
+                if (c == '<') depth++;
+                else if (c == '>')
+                {
+                    if (--depth < 0) throw new ArgumentException($"Invalid generic method name '{methodName}'.");
+                }
+                else if (c == ',' && depth == 0)
+                {
+                    arguments.Add(argsText[start..i].Trim());
+                    start = i + 1;
+                }
+            }
+            if (depth != 0) throw new ArgumentException($"Invalid generic method name '{methodName}'.");
+            arguments.Add(argsText[start..].Trim());
+            if (arguments.Any(string.IsNullOrWhiteSpace))
+                throw new ArgumentException($"Invalid generic method name '{methodName}'.");
+
+            return (baseName, arguments.ToArray());
+        }
+
+        private static readonly Dictionary<string, Type> CSharpAliasTypes = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["bool"] = typeof(bool),
+            ["byte"] = typeof(byte),
+            ["sbyte"] = typeof(sbyte),
+            ["char"] = typeof(char),
+            ["decimal"] = typeof(decimal),
+            ["double"] = typeof(double),
+            ["float"] = typeof(float),
+            ["int"] = typeof(int),
+            ["uint"] = typeof(uint),
+            ["long"] = typeof(long),
+            ["ulong"] = typeof(ulong),
+            ["short"] = typeof(short),
+            ["ushort"] = typeof(ushort),
+            ["object"] = typeof(object),
+            ["string"] = typeof(string),
+        };
+
+        private static Type ResolveGenericTypeArgument(string name)
+        {
+            var typeName = name.Trim();
+            var type = TypeResolverHelper.FindType(typeName)
+                ?? Type.GetType(typeName, throwOnError: false);
+            if (type is null && CSharpAliasTypes.TryGetValue(typeName, out var aliasType))
+                type = aliasType;
+            if (type is null && typeName.IndexOf('.') < 0)
+                type = Type.GetType($"System.{char.ToUpperInvariant(typeName[0])}{typeName[1..]}", throwOnError: false);
+            return type ?? throw new ArgumentException($"Unable to resolve generic type argument '{name}'.");
+        }
+
+        private static string FormatMethodSignature(MethodInfo method)
+        {
+            var parameters = string.Join(", ", method.GetParameters().Select(p => $"{TypeResolverHelper.GetName(p.ParameterType)} {p.Name}"));
+            return $"{method.Name}({parameters})";
+        }
+
+        private static JsonElement? ParseServiceArguments(string? argumentsJson)
+        {
+            if (string.IsNullOrWhiteSpace(argumentsJson)) return null;
+            try
+            {
+                using var document = JsonDocument.Parse(argumentsJson);
+                var root = document.RootElement.Clone();
+                return root.ValueKind == JsonValueKind.Null ? null : root;
+            }
+            catch (JsonException ex)
+            {
+                throw new ArgumentException($"Invalid service arguments JSON: {ex.Message}", ex);
+            }
+        }
+
+        private object?[] BuildServiceArguments(MethodInfo method, ParameterInfo[] parameters, JsonElement? argumentsElement, CancellationToken cancellationToken)
+        {
+            var result = new object?[parameters.Length];
+            var nonCancellationParameters = new List<ParameterInfo>();
+            foreach (var parameter in parameters)
+            {
+                if (parameter.ParameterType == typeof(CancellationToken))
+                    result[parameter.Position] = cancellationToken;
+                else
+                    nonCancellationParameters.Add(parameter);
+            }
+
+            if (argumentsElement is null || argumentsElement.Value.ValueKind == JsonValueKind.Null)
+            {
+                foreach (var parameter in nonCancellationParameters)
+                {
+                    if (parameter.HasDefaultValue)
+                        result[parameter.Position] = parameter.DefaultValue;
+                    else
+                        throw new ArgumentException($"Missing required argument '{parameter.Name}' for service method '{method.Name}'.");
+                }
+                return result;
+            }
+
+            var root = argumentsElement.Value;
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                var matched = new HashSet<ParameterInfo>();
+                foreach (var property in root.EnumerateObject())
+                {
+                    if (parameters.Any(p => p.ParameterType == typeof(CancellationToken) && string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase)))
+                        throw new ArgumentException($"CancellationToken parameter '{property.Name}' is injected by the server and must be omitted.");
+
+                    var parameter = FindParameter(nonCancellationParameters, property.Name);
+                    if (parameter is null)
+                    {
+                        throw new ArgumentException(
+                            $"Unknown argument '{property.Name}' for service method '{method.Name}'. Available parameters: {FormatParameterNames(nonCancellationParameters)}.");
+                    }
+                    if (!matched.Add(parameter))
+                        throw new ArgumentException($"Argument '{parameter.Name}' was specified more than once.");
+
+                    result[parameter.Position] = DeserializeServiceArgument(property.Value, parameter, method.Name);
+                }
+
+                foreach (var parameter in nonCancellationParameters)
+                {
+                    if (matched.Contains(parameter)) continue;
+                    if (parameter.HasDefaultValue)
+                        result[parameter.Position] = parameter.DefaultValue;
+                    else
+                        throw new ArgumentException($"Missing required argument '{parameter.Name}' for service method '{method.Name}'.");
+                }
+                return result;
+            }
+
+            if (root.ValueKind == JsonValueKind.Array)
+            {
+                var items = root.EnumerateArray().ToList();
+                if (items.Count > nonCancellationParameters.Count)
+                {
+                    throw new ArgumentException(
+                        $"Too many arguments for service method '{method.Name}': expected at most {nonCancellationParameters.Count}, got {items.Count}.");
+                }
+                for (int i = 0; i < nonCancellationParameters.Count; i++)
+                {
+                    var parameter = nonCancellationParameters[i];
+                    if (i < items.Count)
+                        result[parameter.Position] = DeserializeServiceArgument(items[i], parameter, method.Name);
+                    else if (parameter.HasDefaultValue)
+                        result[parameter.Position] = parameter.DefaultValue;
+                    else
+                        throw new ArgumentException($"Missing required argument '{parameter.Name}' for service method '{method.Name}'.");
+                }
+                return result;
+            }
+
+            throw new ArgumentException("Service arguments must be a JSON object keyed by parameter name or a JSON array in parameter order.");
+        }
+
+        private object? DeserializeServiceArgument(JsonElement value, ParameterInfo parameter, string methodName)
+        {
+            var parameterType = parameter.ParameterType;
+            if (value.ValueKind == JsonValueKind.Null)
+            {
+                if (parameterType.IsValueType && Nullable.GetUnderlyingType(parameterType) is null)
+                    throw new ArgumentException($"Argument '{parameter.Name}' for service method '{methodName}' cannot be null.");
+                return null;
+            }
+
+            try
+            {
+                return JsonSerializer.Deserialize(value.GetRawText(), parameterType, _jsonOptions);
+            }
+            catch (JsonException ex)
+            {
+                throw new ArgumentException(
+                    $"Invalid value for argument '{parameter.Name}' of service method '{methodName}': {ex.Message}", ex);
+            }
+        }
+
+        private static ParameterInfo? FindParameter(List<ParameterInfo> parameters, string name)
+        {
+            foreach (var parameter in parameters)
+            {
+                if (string.Equals(parameter.Name, name, StringComparison.Ordinal))
+                    return parameter;
+            }
+
+            ParameterInfo? match = null;
+            foreach (var parameter in parameters)
+            {
+                if (string.Equals(parameter.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (match is not null) return null;
+                    match = parameter;
+                }
+            }
+            return match;
+        }
+
+        private static string FormatParameterNames(IEnumerable<ParameterInfo> parameters)
+        {
+            var names = parameters.Select(p => p.Name).Where(n => !string.IsNullOrEmpty(n)).ToList();
+            return names.Count > 0 ? string.Join(", ", names) : "(none)";
+        }
+
+        private static async Task<object?> UnwrapServiceResultAsync(MethodInfo method, object? rawResult)
+        {
+            if (rawResult is null) return null;
+            if (rawResult is Task task)
+            {
+                await task.ConfigureAwait(false);
+                var returnType = method.ReturnType;
+                if (returnType.IsGenericType && returnType.GetGenericTypeDefinition() == typeof(Task<>))
+                    return returnType.GetProperty(nameof(Task<object>.Result))!.GetValue(task);
+                return null;
+            }
+            if (rawResult is ValueTask valueTask)
+            {
+                await valueTask.ConfigureAwait(false);
+                return null;
+            }
+
+            var runtimeType = rawResult.GetType();
+            if (runtimeType.IsGenericType && runtimeType.GetGenericTypeDefinition() == typeof(ValueTask<>))
+            {
+                var asTaskMethod = runtimeType.GetMethod(nameof(ValueTask<int>.AsTask), Type.EmptyTypes)
+                    ?? throw new InvalidOperationException($"Cannot await return type '{runtimeType}' for method '{method.Name}'.");
+                var genericTask = (Task)asTaskMethod.Invoke(rawResult, null)!;
+                await genericTask.ConfigureAwait(false);
+                return genericTask.GetType().GetProperty(nameof(Task<object>.Result))!.GetValue(genericTask);
+            }
+
+            return rawResult;
+        }
+
+        private List<ServiceOutArgumentDto> BuildServiceOutArguments(IServiceProvider serviceProvider, ParameterInfo[] parameters, object?[] arguments)
+        {
+            var outArguments = new List<ServiceOutArgumentDto>();
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                var parameter = parameters[i];
+                var attribute = parameter.GetCustomAttribute<ArgumentOutAttribute>(true);
+                if (attribute is null) continue;
+
+                var argument = arguments[i];
+                if (argument is null) continue;
+                var handler = ArgumentOutHandlerResolver.Resolve(attribute, serviceProvider);
+                if (handler is null) continue;
+
+                object? returnValue;
+                if (attribute.Mode == ArgumentMode.Collection && argument is IEnumerable collection)
+                {
+                    var list = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(attribute.ReturnType))!;
+                    foreach (var item in collection)
+                    {
+                        var itemValue = handler.GenerateReturnValue(item);
+                        if (itemValue is not null)
+                            list.Add(itemValue);
+                    }
+                    returnValue = list;
+                }
+                else
+                {
+                    returnValue = handler.GenerateReturnValue(argument);
+                }
+
+                if (returnValue is null) continue;
+                outArguments.Add(new ServiceOutArgumentDto
+                {
+                    Name = parameter.Name ?? $"arg{i}",
+                    Value = JsonSerializer.SerializeToElement(returnValue, returnValue.GetType(), _jsonOptions),
+                });
+            }
+            return outArguments;
         }
 
         private static bool MatchesKeyword(Type type, Type? viewType, string? tableName, string keyword)

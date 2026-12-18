@@ -70,7 +70,7 @@ namespace LiteOrm.Mcp
         public Func<MethodInfo, bool>? MethodFilter { get; set; }
 
         /// <summary>
-        /// 是否启用写操作（insert / update / delete / update-where）。
+        /// 是否启用写操作（insert / update / delete / update-where）以及自定义服务方法调用（liteorm_service_invoke）。
         /// 默认为 <c>false</c>：只暴露元数据、Expr 校验与只读数据访问工具。
         /// </summary>
         public bool EnableWriteOperations { get; set; }

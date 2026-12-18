@@ -116,7 +116,8 @@ namespace LiteOrm.Tests.Mcp
             bool enableWrite = true,
             Action<LiteOrmMcpOptions>? configure = null,
             McpClientOptions? clientOptions = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            Action<IServiceCollection>? configureServices = null)
         {
             var dbPath = Path.Combine(Path.GetTempPath(), $"liteorm-mcp-{Guid.NewGuid():N}.db");
 
@@ -131,6 +132,7 @@ namespace LiteOrm.Tests.Mcp
                 options.MaxRows = 50;
                 configure?.Invoke(options);
             });
+            configureServices?.Invoke(services);
 
             var provider = services.BuildServiceProvider();
             var gateway = provider.GetRequiredService<ILiteOrmMcpGateway>();

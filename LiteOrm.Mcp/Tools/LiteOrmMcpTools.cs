@@ -126,6 +126,8 @@ namespace LiteOrm.Mcp
             tools.AddRange(CreateMetadataTools(gateway));
             tools.AddRange(CreateExprTools(gateway));
             tools.AddRange(CreateDataTools(gateway, options.EnableWriteOperations));
+            if (options.EnableWriteOperations)
+                tools.Add(CreateServiceInvokeTool(gateway));
             return tools;
         }
 
@@ -205,6 +207,34 @@ namespace LiteOrm.Mcp
                     ExprJson = args.RequireJsonString("expr"),
                     Entity = args.GetString("entity"),
                     Mode = args.GetString("mode"),
+                }, ct).ConfigureAwait(false),
+            };
+        }
+
+        private static ToolDefinition CreateServiceInvokeTool(ILiteOrmMcpGateway gateway)
+        {
+            return new ToolDefinition
+            {
+                Name = "liteorm_service_invoke",
+                Description = "Invoke a public method on a [Service] interface (requires write operations enabled on the server). Use liteorm_list_services and liteorm_describe_service to discover service names, method call names, and parameter metadata. 'method' is the call name from describe_service methods[].name; generic methods use Name<Type,...>. 'arguments' is a JSON object keyed by parameter name (case-insensitive) or a JSON array in parameter declaration order; CancellationToken parameters are injected by the server and must be omitted. [ServicePermission] authorization and [ArgumentOut] parameter outputs are honored. Returns the method result (null for void/Task methods) and outArguments when present.",
+                InputSchema = Schema(
+                    ("service", Str("Service name (non-generic short/full name, [Service].Name alias, or generic service name such as IEntityViewService<User>)"), true),
+                    ("method", Str("Method call name from describe_service methods[].name ([ServiceMethod].MethodName or declared method name); generic methods use Name<Type,...>"), true),
+                    ("arguments", new JsonObject
+                    {
+                        ["description"] = "Argument values as a JSON object keyed by parameter name (case-insensitive), a JSON array in parameter declaration order, or a JSON string containing either; omit for parameterless methods",
+                        ["oneOf"] = new JsonArray(new JsonNode?[]
+                        {
+                            new JsonObject { ["type"] = "object" },
+                            new JsonObject { ["type"] = "array" },
+                            new JsonObject { ["type"] = "string" },
+                        }),
+                    }, false)),
+                Handler = async (args, ct) => await gateway.InvokeServiceAsync(new ServiceInvokeRequest
+                {
+                    Service = args.RequireString("service"),
+                    Method = args.RequireString("method"),
+                    ArgumentsJson = args.GetJsonString("arguments") ?? args.GetJsonString("parameters") ?? args.GetJsonString("args"),
                 }, ct).ConfigureAwait(false),
             };
         }

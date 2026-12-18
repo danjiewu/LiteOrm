@@ -35,6 +35,9 @@ namespace LiteOrm.Mcp
         /// <summary>描述单个服务接口的方法与参数元数据。</summary>
         Task<ServiceSchemaResponse> DescribeServiceAsync(ServiceSchemaRequest request, CancellationToken cancellationToken = default);
 
+        /// <summary>调用自定义服务接口的方法（需要启用写操作）。</summary>
+        Task<ServiceInvokeResponse> InvokeServiceAsync(ServiceInvokeRequest request, CancellationToken cancellationToken = default);
+
         /// <summary>反序列化并校验 Expr JSON。</summary>
         Task<ExprValidateResponse> ValidateExprAsync(ExprValidateRequest request, CancellationToken cancellationToken = default);
 
@@ -393,6 +396,39 @@ namespace LiteOrm.Mcp
 
         /// <summary>是否为取消令牌参数。</summary>
         public bool IsCancellationToken { get; set; }
+    }
+
+    /// <summary>服务方法调用请求。</summary>
+    public sealed class ServiceInvokeRequest
+    {
+        /// <summary>服务名称（非泛型短名/全名/<c>[Service].Name</c>，或泛型服务名）。</summary>
+        public string Service { get; set; } = string.Empty;
+
+        /// <summary>调用名（<see cref="ServiceMethodAttribute.MethodName"/> 或方法名；泛型方法可写 <c>Method&lt;T&gt;</c>）。</summary>
+        public string Method { get; set; } = string.Empty;
+
+        /// <summary>参数 JSON：按参数名传参的对象，或按参数声明顺序传参的数组；为空表示无参数。</summary>
+        public string? ArgumentsJson { get; set; }
+    }
+
+    /// <summary>服务方法调用响应。</summary>
+    public sealed class ServiceInvokeResponse
+    {
+        /// <summary>方法返回值；返回类型为 void/Task 时为 null。</summary>
+        public JsonElement? Result { get; set; }
+
+        /// <summary>带 <see cref="ArgumentOutAttribute"/> 标记参数的输出值列表。</summary>
+        public List<ServiceOutArgumentDto>? OutArguments { get; set; }
+    }
+
+    /// <summary>服务方法输出参数值。</summary>
+    public sealed class ServiceOutArgumentDto
+    {
+        /// <summary>参数名。</summary>
+        public string Name { get; set; } = string.Empty;
+
+        /// <summary>输出值。</summary>
+        public JsonElement Value { get; set; }
     }
 
     #endregion

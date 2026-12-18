@@ -50,6 +50,10 @@ namespace LiteOrm.Cli
             => InvokeAsync<ServiceSchemaRequest, ServiceSchemaResponse>(nameof(ILiteOrmMcpGateway.DescribeServiceAsync), request, cancellationToken);
 
         /// <inheritdoc />
+        public Task<ServiceInvokeResponse> InvokeServiceAsync(ServiceInvokeRequest request, CancellationToken cancellationToken = default)
+            => InvokeAsync<ServiceInvokeRequest, ServiceInvokeResponse>(nameof(ILiteOrmMcpGateway.InvokeServiceAsync), request, cancellationToken);
+
+        /// <inheritdoc />
         public Task<ExprValidateResponse> ValidateExprAsync(ExprValidateRequest request, CancellationToken cancellationToken = default)
             => InvokeAsync<ExprValidateRequest, ExprValidateResponse>(nameof(ILiteOrmMcpGateway.ValidateExprAsync), request, cancellationToken);
 

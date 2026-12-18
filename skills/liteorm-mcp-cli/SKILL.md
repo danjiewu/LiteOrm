@@ -1,6 +1,6 @@
 ---
 name: liteorm-mcp-cli
-description: 通过 LiteOrm MCP 服务远程发现实体/服务元数据、校验 LiteOrm Expr JSON 并查询或维护业务数据（含动态投影查询）。包含 LiteOrm MCP 的接入与鉴权、全部工具的参数与返回示例、Expr JSON 极简格式、内置函数参考及常见错误排查。当外部 agent 需要连接 LiteOrm MCP 服务、构造过滤条件、查询数据或按用户确认执行写操作时使用。
+description: 通过 LiteOrm MCP 服务远程发现实体/服务元数据、校验 LiteOrm Expr JSON、查询或维护业务数据（含动态投影查询）以及调用自定义服务方法。包含 LiteOrm MCP 的接入与鉴权、全部工具的参数与返回示例、Expr JSON 极简格式、内置函数参考及常见错误排查。当外部 agent 需要连接 LiteOrm MCP 服务、构造过滤条件、查询数据、调用业务服务或按用户确认执行写操作时使用。
 ---
 
 # LiteOrm MCP 使用指南
@@ -11,7 +11,7 @@ description: 通过 LiteOrm MCP 服务远程发现实体/服务元数据、校�
 
 ## 1. 接入 LiteOrm MCP 服务
 
-LiteOrm MCP 服务以 `liteorm_` 开头的工具和 `liteorm://` 资源对外提供能力：元数据查询、Expr 校验、数据查询与（可选开启的）数据写入。使用支持 MCP 的客户端连接部署方提供的地址即可。
+LiteOrm MCP 服务以 `liteorm_` 开头的工具和 `liteorm://` 资源对外提供能力：元数据查询、Expr 校验、数据查询与（可选开启的）数据写入、自定义服务方法调用。使用支持 MCP 的客户端连接部署方提供的地址即可。
 
 ### 1.1 Streamable HTTP
 
@@ -69,7 +69,7 @@ stdio 代理常用启动参数：
 ### 1.3 鉴权
 
 - 鉴权为可选项，由服务端部署配置。需要时优先在请求头携带 API Key（默认请求头 `X-Api-Key`）。
-- 需要 Bearer 票据时，可先调用登录接口 `POST /api/remote/signin`（默认路径，可用服务端配置或 CLI `--signin-path` 调整），请求体为 `{"grantType":0,"username":"alice","password":"<password>"}`（`grantType`：`0`=用户名密码，`1`=API Key，字段为 `apiKey`）；成功返回 `{"Success":true,"Ticket":"<ticket>"}`，后续请求携带 `Authorization: Bearer <ticket>`。使用 stdio 代理时可直接传 `--api-key-login`、`--username`/`--password`，由代理自动登录。
+- 需要 Bearer 票据时，可先调用登录接口 `POST /api/remote/signin`（默认路径，可用服务端配置或 CLI `--signin-path` 调整），请求体为 `{"grantType":0,"username":"alice","password":"<password>"}`（`grantType`：`0`=用户名密码，`1`=API Key，字段为 `apiKey`）；成功返回 `{"Success":true,"Ticket":"<ticket>"}`，后续请求携带 `Authorization: Bearer <ticket>`。使用 stdio 代理时可直接传 `--api-key-login`（需配合 `--api-key`）、`--username`/`--password`，由代理自动登录；`--api-key` 与 `--username`/`--password` 不能同时使用，`--header` 可重复用于附加自定义请求头。
 - HTTP `401`：缺少或无效凭据，重新提供 API Key / Bearer 票据或重新登录。
 - HTTP `403`：已认证但无权限（角色/策略不足），停止重试并提示用户。
 
@@ -80,10 +80,10 @@ stdio 代理常用启动参数：
 - 工具返回 JSON 结果；若客户端仅以文本展示，则解析文本中的 JSON。对象结果同时通过 `structuredContent` 返回（客户端支持时可直接读取）。
 - 工具业务/参数错误通过结果中的 `isError=true` 与文本消息返回，根据错误信息修正后重试；未知工具名、无效资源 URI 等协议级错误返回 MCP error（`Invalid params`）。
 - 若服务端下发业务约束说明（`instructions`），其中可能包含写前确认、禁止改价等要求，必须遵守。
-- JSON 参数（`filter`、`expr`、`selectExpr`、`updateExpr`）既可传 JSON 对象，也可传 JSON 字符串；推荐直接传对象，避免二次转义。
-- `entity` 参数使用 `liteorm_list_entities` 返回的基础实体短名 `entityType`（写操作使用），也可使用对应的视图短名 `viewType` 或类型全名（查询类工具会优先使用视图类型）；Expr 的 `$table` / `$update.$table` 可省略，默认使用 `entity` 对应的类型（查询类优先 `viewType`，写操作使用基础实体）；显式指定时使用 `liteorm_list_entities` 返回的基础实体 `fullName`。
+- JSON 参数（`filter`、`expr`、`selectExpr`、`updateExpr`、`arguments`）既可传 JSON 对象（`arguments` 也可传数组），也可传 JSON 字符串；推荐直接传对象，避免二次转义。
+- `entity` 参数推荐使用 `liteorm_list_entities` 返回的基础实体短名 `entityType`（尤其是写操作，写操作仍使用基础实体类型）；查询类工具也可传对应的视图短名 `viewType` 或类型全名，并会自动优先使用视图类型。Expr 的 `$table` / `$update.$table` 可省略，默认使用 `entity` 对应的类型（查询类优先 `viewType`，写操作使用基础实体）；显式指定时使用 `liteorm_list_entities` 返回的基础实体 `fullName`。
 - `data` 为实体 JSON 对象，属性名 camelCase 或 PascalCase 均可（默认输出 camelCase）。
-- 所有 `tableArgs` 仅在分表实体需要时使用，数组元素为字符串；`insert`/`update` 的 `tableArgs` 仅对实现 `IArged` 的实体生效。
+- 所有 `tableArgs` 仅在分表实体需要时使用，数组元素为字符串；`query` / `query_dynamic` / `count` / `get` / `delete` / `update_where` 会将该参数传入 LiteOrm 执行；`insert` / `update` 的分表参数由实体对象自身提供（实现 `IArged` 时），请求中的 `tableArgs` 当前不会传入调用。
 
 ### 2.1 元数据（只读）
 
@@ -169,8 +169,8 @@ stdio 代理常用启动参数：
 }
 ```
 
-- `liteorm_list_services` 只列出非泛型定义的服务接口；`name` 为 `[Service].Name`（未配置时为接口名，与远程调用服务名一致），`keyword` 不区分大小写匹配 `name` 与 `fullName`；`allowAnonymous`/`allowRoles` 反映权限配置。目录可能受服务端 `ServiceFilter` 筛选。
-- `liteorm_describe_service` 的 `service` 支持非泛型短名/全名和 `IEntityViewService<Order>` 这样的泛型形式；返回 `name`、`fullName`、`description`、`isGeneric`、`allowAnonymous`、`allowRoles`、`methods[]`。`methods[]` 含 `name`（`[ServiceMethod].MethodName` 或方法名，即调用名）、`declaredName`（声明方法名）、`returnType`、`description`、`isAsync`、`parameters[]`；参数含 `name`、`type`、`description`、`hasOutArgument`、`isCancellationToken`。标注 `[ServiceMethod(IsService=false)]` 的方法不会暴露。
+- `liteorm_list_services` 只列出非泛型定义的服务接口；`name` 为 `[Service].Name`（未配置时为接口名，与远程调用服务名一致），`keyword` 不区分大小写匹配接口类型名与 `fullName`（若 `[Service].Name` 与接口名不同，不会按该别名匹配）；`allowAnonymous`/`allowRoles` 反映权限配置。目录可能受服务端 `ServiceFilter` 筛选。
+- `liteorm_describe_service` 的 `service` 支持非泛型短名/全名、`[Service].Name` 别名，以及 `IEntityViewService<Order>` 这样的泛型形式；返回 `name`、`fullName`、`description`、`isGeneric`、`allowAnonymous`、`allowRoles`、`methods[]`。`methods[]` 含 `name`（`[ServiceMethod].MethodName` 或方法名，即调用名）、`declaredName`（声明方法名）、`returnType`、`description`、`isAsync`、`parameters[]`；参数含 `name`、`type`、`description`、`hasOutArgument`、`isCancellationToken`。标注 `[ServiceMethod(IsService=false)]` 的方法不会暴露。调用服务方法使用 `liteorm_service_invoke`（见 2.5）；泛型方法在 `method` 中写成 `Method<Type,...>` 形式。
 
 ### 2.2 Expr 校验
 
@@ -199,7 +199,8 @@ stdio 代理常用启动参数：
 }
 ```
 
-成功结果示例：`{"valid": true, "exprType": "AndExpr"}`（`exprType` 为解析出的表达式类型名）。失败时 `valid=false` 且带 `error`。该工具只校验表达式结构与实体存在性，不生成或执行 SQL；校验通过后仍需字段名正确。
+成功结果示例：`{"valid": true, "exprType": "And"}`（`exprType` 为 `ExprType` 枚举名，常见值有 `And`、`Or`、`Property`、`Table`、`Where`、`Select`、`Update`、`Delete`）。失败时 `valid=false` 且带 `error`。该工具只校验表达式结构与实体存在性，不生成或执行 SQL；校验通过后仍需字段名正确。
+- `entity` 可选参数支持 `entityType`、`viewType` 或类型全名；实体不存在时返回 `valid=false` 与 `error`。
 - `query` 模式仅允许 SELECT 查询相关节点，不能校验 `UpdateExpr`/`DeleteExpr`；校验这类完整语句请用 `any` 模式（仅验证可反序列化，不校验节点类型）。
 - `mode` 非法或 `entity` 不存在时同样返回 `valid=false` 与 `error`，不会抛出工具级错误。
 
@@ -274,8 +275,9 @@ stdio 代理常用启动参数：
 
 参数与返回约定：
 - `selectExpr` 必须是完整 `SelectExpr`（不要传 `filter` 的 LogicExpr）；列引用 `#` 使用实体属性名 `propertyName`。
-- `$table` 可以省略（例如 `$from: null`、`$where` 无来源或 `"$select": null`），省略时默认使用 `entity` 解析出的查询类型（存在 `viewType` 时优先视图类型）；显式指定时使用 `liteorm_list_entities` 返回的基础实体 `fullName`。
+- `$table` 可以省略（例如 `$from: null`、`$where` 无来源或 `"$select": null`），省略时默认使用 `entity` 解析出的查询类型（存在 `viewType` 时优先视图类型）；显式指定时使用 `liteorm_list_entities` 返回的基础实体 `fullName`。查询的根表类型最终始终由 `entity` 解析出的查询类型决定（即使 `$table` 显式写了其他实体类型也会被替换），不要依赖 `$table` 切换查询实体。
 - `entity` 传基础实体短名时可查询并投影视图关联列（如 `DeptName`）；`$table` 显式指定为该基础实体 `fullName` 时同样会按对应视图类型解析。
+- `selectExpr` 顶层结构中 `$select` 的值是源片段，`Selects` 与 `$select` 同级；不要将 `Selects` 放进 `$select` 的值对象内部。
 - `Section` 提供分页；返回的 `skip` 默认 0，`take` 在无 `Section` 时为 `items.Count`。`count` 为当页行数，`total` 仅在 `includeTotal=true` 时返回。
 - 字典结果键保持投影别名/列名大小写；强类型结果按 `resultType` 的 CLR 类型反序列化后序列化。
 
@@ -336,15 +338,13 @@ stdio 代理常用启动参数：
     "entity": "Order",
     "selectExpr": {
       "$select": {
-        "$where": {
-          "$from": {"$table": "MyApp.Models.Order"},
-          "Where": {"==": [{"#": "Status"}, {"@": "Paid"}]}
-        },
-        "Selects": [
-          {"Alias": "OrderNo", "Value": {"#": "OrderNo"}},
-          {"Alias": "Amount", "Value": {"#": "Amount"}}
-        ]
-      }
+        "$where": {"$from": {"$table": "MyApp.Models.Order"}},
+        "Where": {"==": [{"#": "Status"}, {"@": "Paid"}]}
+      },
+      "Selects": [
+        {"Alias": "OrderNo", "Value": {"#": "OrderNo"}},
+        {"Alias": "Amount", "Value": {"#": "Amount"}}
+      ]
     },
     "resultType": "MyApp.Models.OrderSummary"
   }
@@ -381,7 +381,7 @@ stdio 代理常用启动参数：
 
 ### 2.4 数据写入（需服务端开启写工具 + 用户确认）
 
-四个写工具均仅在开放写能力时出现；调用前先列出工具确认其存在，并向用户确认影响范围。写工具不会出现在只读实例中。
+四个数据写工具均仅在开放写能力时出现；调用前先列出工具确认其存在，并向用户确认影响范围。写工具不会出现在只读实例中。自定义服务方法调用工具 `liteorm_service_invoke` 同样只在开启写能力时暴露，说明见 2.5。
 
 | 工具 | 必填 | 可选 | 返回 |
 |------|------|------|------|
@@ -472,7 +472,59 @@ stdio 代理常用启动参数：
 
 返回：`{"affected": 3}`。`updateExpr` 必须是完整 UpdateExpr JSON，包含 `$update`（`$table` 可省略，如写作 `{"$update": {}}` 或 `"$update": null`；写操作始终强制以 `entity` 对应的基础实体为目标表）、`Sets`、`Where`；显式指定 `$table` 时仍建议使用 `liteorm_list_entities` 返回的基础实体 `fullName`。
 
-### 2.5 资源（只读）
+### 2.5 自定义服务方法调用（需服务端开启写工具 + 用户确认）
+
+`liteorm_service_invoke` 仅在服务端启用写能力（且 stdio 代理带 `--allow-write`）时出现在工具列表中，用于调用 `[Service]` 接口的公开方法。服务方法可能执行数据写入或其它有副作用的操作，调用前必须向用户确认目标服务、方法及参数。先用 `liteorm_list_services` / `liteorm_describe_service` 确认服务名、调用名和参数，不要猜测方法名；服务实现必须已在服务端 DI 容器注册（通过 `AddLiteOrm()` 自动注册或手动注册）。
+
+| 参数 | 必填 | 说明 |
+|------|------|------|
+| `service` | 是 | 服务名：非泛型短名/全名/`[Service].Name`，或 `IEntityViewService<Order>` 等泛型服务名 |
+| `method` | 是 | 调用名（`liteorm_describe_service` 返回的 `methods[].name`，即 `[ServiceMethod].MethodName` 或声明方法名）；泛型方法写成 `GetConfig<string,Order>` |
+| `arguments` | 否 | 参数 JSON：按参数名传参的对象（大小写不敏感，推荐）或按声明顺序传参的数组，也可传 JSON 字符串；无参数方法可省略。`CancellationToken` 参数由服务端自动注入，不要传；可选参数省略时使用默认值 |
+
+调用示例（命名参数）：
+
+```json
+{
+  "name": "liteorm_service_invoke",
+  "arguments": {
+    "service": "McpCustomService",
+    "method": "greet",
+    "arguments": {"name": "Alice"}
+  }
+}
+```
+
+位置参数与泛型方法示例：
+
+```json
+{
+  "name": "liteorm_service_invoke",
+  "arguments": {
+    "service": "McpCustomService",
+    "method": "greet",
+    "arguments": ["Bob", 2]
+  }
+}
+```
+
+```json
+{
+  "name": "liteorm_service_invoke",
+  "arguments": {
+    "service": "McpCustomService",
+    "method": "echoGeneric<string>",
+    "arguments": {"value": "hello"}
+  }
+}
+```
+
+返回：`{"result": <方法返回值>, "outArguments": [{"name": "<参数名>", "value": <输出值>}]}`。方法返回 `void`/`Task` 时 `result` 为 `null`；仅当存在带 `[ArgumentOut]` 标记且产生非空输出值的参数时返回 `outArguments`。
+
+- **鉴权**：服务或方法上的 `[ServicePermission]` 由 MCP 网关强制执行：`AllowAnonymous=true` 放行；未注册 `IUserContext` 时放行；否则要求 `UserPrincipal.Identity.IsAuthenticated` 为 true，并在声明 `AllowRoles` 时要求命中其中任一角色，不满足返回权限错误。MCP 调用不依赖 AOP 代理即可生效（宿主仍可叠加其它远程鉴权）。
+- **参数校验**：缺少必填参数、未知参数（拼写错误）、参数无法反序列化、数组参数过多、方法不存在或同名方法有歧义都会返回 `isError=true` 与明确错误文本；未注册实现也会返回明确错误。服务方法抛出的业务异常会解包后作为工具错误返回。
+
+### 2.6 资源（只读）
 
 | URI | 内容 |
 |-----|------|
@@ -489,7 +541,7 @@ stdio 代理常用启动参数：
 推荐流程：
 1. 不确定实体/字段时，先调用 `liteorm_list_entities` / `liteorm_describe_entity`（或读取对应资源）；需要理解实体关系时调用 `liteorm_describe_entity_relations`；不要猜字段名。
 2. 构造 `filter` 后先调用 `liteorm_validate_expr` 校验；需要计数时用 `liteorm_count`，分页用 `liteorm_query` 的 `skip`/`take`，必要时 `includeTotal=true`；需要自定义投影、聚合或完整 SelectExpr 时使用 `liteorm_query_dynamic`（用法见 2.3，可先用 `liteorm_validate_expr` 的 `query` 模式校验 `selectExpr` 结构）。
-3. 写操作（`insert`/`update`/`delete`/`update_where`）必须获得用户明确确认；执行前复述操作对象与条件，执行后向用户报告成功与否、影响行数或回写主键；写工具只在服务端（及代理）开启写能力时可用，不存在则不要尝试调用。
+3. 写操作（`insert`/`update`/`delete`/`update_where`）以及自定义服务方法调用（`liteorm_service_invoke`）必须获得用户明确确认；执行前复述操作对象、条件、服务方法与参数，执行后向用户报告结果、成功与否、影响行数、回写主键或输出参数；写工具只在服务端（及代理）开启写能力时可用，不存在则不要尝试调用。
 4. 任何错误先根据错误文本修正参数；`401/403` 不要盲目重试。
 
 安全约束：
@@ -937,7 +989,10 @@ LiteOrm 为各数据库注册了常用函数处理器；未注册函数走默认
 - **`Substring`/`IndexOf` 索引偏移错误**：按 0 基书写，引擎/方言处理器负责转换，不要手动 +1/-1。
 - **`liteorm_query_dynamic` 报 SelectExpr 错误**：`selectExpr` 必须是完整 SelectExpr（含至少一个 `Selects`），不能传 LogicExpr/filter；`resultType` 省略时按字典读取，指定时须为具体 CLR 类型名；`$table` 可省略并默认使用 `entity` 对应类型，显式指定时用 `liteorm_list_entities` 返回的基础实体 `fullName`。
 - **`id` 找不到记录**：单主键传标量；复合主键按 `primaryKeyColumns` 顺序传数组；数字主键不要传成带空格的字符串。
-- **写工具不存在**：服务端未开启 `EnableWriteOperations` 或 stdio 代理未加 `--allow-write`；只读场景不要尝试写。
+- **写工具不存在**：服务端未开启 `EnableWriteOperations` 或 stdio 代理未加 `--allow-write`；只读场景不要尝试写。`liteorm_service_invoke` 同样只在开启写能力时暴露。
+- **`liteorm_service_invoke` 报未注册服务**：服务实现未在服务端 DI 容器注册（需通过 `AddLiteOrm()` 的 `[AutoRegister]` 自动注册或手动注册实现类）。
+- **`liteorm_service_invoke` 报参数/方法错误**：先用 `liteorm_describe_service` 核对 `methods[].name`、参数名与类型；`CancellationToken` 不要传；泛型方法写成 `Method<Type>`，自定义类型需可被服务端类型解析器解析或使用全名。
+- **`liteorm_service_invoke` 报权限不足**：`[ServicePermission]` 要求已认证用户及指定角色；检查宿主是否注册 `IUserContext` 且用户主体已认证、角色匹配（未注册 `IUserContext` 时放行）。
 - **`tableArgs` 无效**：仅分表实体（通常实现 `IArged`）需要，按分表字段对应顺序传字符串数组；无法确认是否为分表实体或参数顺序时不要传，先询问部署方。
 - **`includeTotal` 开销大**：只在需要总数时设为 `true`；大表分页可改用 `liteorm_count` 单独计数。
 - **HTTP 401/403**：401 检查 API Key/Bearer 票据或重新登录；403 为权限/角色不足，停止重试并告知用户。

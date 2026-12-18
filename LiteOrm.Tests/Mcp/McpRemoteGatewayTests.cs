@@ -40,6 +40,7 @@ namespace LiteOrm.Tests.Mcp
                 {
                     options.Assemblies = new[] { typeof(ILiteOrmMcpGateway).Assembly };
                 });
+                services.AddSingleton<IMcpCustomService>(new McpCustomService());
 
                 using var provider = services.BuildServiceProvider();
                 using var scope = provider.CreateScope();
@@ -54,6 +55,15 @@ namespace LiteOrm.Tests.Mcp
                 var schema = await remote.DescribeEntityAsync(new EntitySchemaRequest { Entity = SqliteTestUser }, ct);
                 Assert.Equal("SqliteTestUsers", schema.TableName);
                 Assert.Contains(schema.Columns, c => c.PropertyName == "Id" && c.IsPrimaryKey && c.IsIdentity);
+
+                var invoked = await remote.InvokeServiceAsync(new ServiceInvokeRequest
+                {
+                    Service = "McpCustomService",
+                    Method = "greet",
+                    ArgumentsJson = "{\"name\":\"Remote\"}",
+                }, ct);
+                Assert.NotNull(invoked.Result);
+                Assert.Equal("Hello Remote", invoked.Result!.Value.GetString());
 
                 // 2. Expr 校验
                 var validation = await remote.ValidateExprAsync(new ExprValidateRequest

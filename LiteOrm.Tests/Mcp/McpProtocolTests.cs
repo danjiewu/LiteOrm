@@ -56,6 +56,7 @@ namespace LiteOrm.Tests.Mcp
             Assert.DoesNotContain("liteorm_update", names);
             Assert.DoesNotContain("liteorm_delete", names);
             Assert.DoesNotContain("liteorm_update_where", names);
+            Assert.DoesNotContain("liteorm_service_invoke", names);
             Assert.Equal(10, names.Count);
         }
 
@@ -69,7 +70,8 @@ namespace LiteOrm.Tests.Mcp
             Assert.Contains("liteorm_update", names);
             Assert.Contains("liteorm_delete", names);
             Assert.Contains("liteorm_update_where", names);
-            Assert.Equal(14, names.Count);
+            Assert.Contains("liteorm_service_invoke", names);
+            Assert.Equal(15, names.Count);
         }
 
         [Fact]
@@ -97,6 +99,14 @@ namespace LiteOrm.Tests.Mcp
             Assert.True(dynamicProps.ContainsKey("resultType"));
             Assert.False(dynamicProps.ContainsKey("asDict"));
             Assert.Contains("selectExpr", dynamicSchema["required"]!.AsArray().Select(n => n!.GetValue<string>()));
+
+            var invokeSchema = JsonNode.Parse(result.Tools.First(t => t.Name == "liteorm_service_invoke").InputSchema.GetRawText())!;
+            var invokeProps = invokeSchema["properties"]!.AsObject();
+            Assert.True(invokeProps.ContainsKey("service"));
+            Assert.True(invokeProps.ContainsKey("method"));
+            Assert.True(invokeProps.ContainsKey("arguments"));
+            Assert.Contains("service", invokeSchema["required"]!.AsArray().Select(n => n!.GetValue<string>()));
+            Assert.Contains("method", invokeSchema["required"]!.AsArray().Select(n => n!.GetValue<string>()));
         }
 
         [Fact]

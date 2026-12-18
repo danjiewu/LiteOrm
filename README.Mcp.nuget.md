@@ -86,8 +86,9 @@ All tools call `ILiteOrmMcpGateway` and return `content[0].text` (formatted JSON
 |-|-|
 | Metadata (read-only) | `liteorm_list_entities`, `liteorm_describe_entity`, `liteorm_describe_entity_relations`, `liteorm_list_services`, `liteorm_describe_service` |
 | Expr validation | `liteorm_validate_expr` (`mode`: `query` default / `minimum` / `any`) |
-| Data (read-only) | `liteorm_query`, `liteorm_count`, `liteorm_get` |
+| Data (read-only) | `liteorm_query`, `liteorm_query_dynamic`, `liteorm_count`, `liteorm_get` |
 | Data (write, gated) | `liteorm_insert`, `liteorm_update`, `liteorm_delete`, `liteorm_update_where` |
+| Custom service invocation (gated) | `liteorm_service_invoke` (service + method + arguments; honors `[ServicePermission]` and `[ArgumentOut]`) |
 
 Resources: `liteorm://entities`, `liteorm://entities/{entity}`, `liteorm://relations/{entity}`, `liteorm://services`, `liteorm://services/{service}`.
 
@@ -103,7 +104,7 @@ Resources: `liteorm://entities`, `liteorm://entities/{entity}`, `liteorm://relat
 | `EntityFilter` | none | `Func<Type, bool>` entity filter; applies to scanning, `EntityTypes`, and name resolution |
 | `ServiceFilter` | none | `Func<Type, bool>` service interface filter (generic interfaces passed as generic type definitions) |
 | `MethodFilter` | none | `Func<MethodInfo, bool>` service method filter, applied after `[ServiceMethod(IsService = false)]` |
-| `EnableWriteOperations` | `false` | Expose and allow the four write tools |
+| `EnableWriteOperations` | `false` | Expose and allow the four data write tools and `liteorm_service_invoke` |
 | `MaxRows` | `200` | Maximum rows returned per query |
 | `JsonSerializerOptions` | Web/camelCase + `LiteOrmMcpJsonContext` | Entity/result JSON options; default keeps JIT reflection resolver for arbitrary entity types |
 
@@ -125,7 +126,7 @@ Filtered-out entities/services/methods are absent from catalog/schema tools and 
 
 ### Security and Authentication
 
-- **Read-only by default**: `EnableWriteOperations = false` hides the four write tools and rejects gateway writes.
+- **Read-only by default**: `EnableWriteOperations = false` hides the four data write tools and `liteorm_service_invoke` and rejects gateway calls; `[ServicePermission]` rules are enforced for custom service invocation.
 - **No raw SQL**: only structured Expr validation and Common service interfaces; no SQL execution/preview.
 - **Delete protection**: `liteorm_delete` requires `id` or `filter`; `update_where` requires a full `UpdateExpr`.
 - **Optional unified authentication**: configure `RemoteServerOptions.Authentication.ValidateApiKey` / `ValidateCredentials` (API key or username/password) and call `app.UseRemoteAuthentication()`. `LiteOrm.Remote`, `LiteOrm.Cli`, and MCP clients share the same requests headers/sign-in protocol.
@@ -219,8 +220,9 @@ app.Run();
 |-|-|
 | 元数据（只读） | `liteorm_list_entities`、`liteorm_describe_entity`、`liteorm_describe_entity_relations`、`liteorm_list_services`、`liteorm_describe_service` |
 | Expr 校验 | `liteorm_validate_expr`（`mode`：`query` 默认 / `minimum` / `any`） |
-| 数据（只读） | `liteorm_query`、`liteorm_count`、`liteorm_get` |
+| 数据（只读） | `liteorm_query`、`liteorm_query_dynamic`、`liteorm_count`、`liteorm_get` |
 | 数据（写操作，受门控） | `liteorm_insert`、`liteorm_update`、`liteorm_delete`、`liteorm_update_where` |
+| 自定义服务调用（受门控） | `liteorm_service_invoke`（服务名 + 方法 + 参数；支持 `[ServicePermission]` 与 `[ArgumentOut]`） |
 
 资源：`liteorm://entities`、`liteorm://entities/{entity}`、`liteorm://relations/{entity}`、`liteorm://services`、`liteorm://services/{service}`。
 
@@ -236,7 +238,7 @@ app.Run();
 | `EntityFilter` | 无 | `Func<Type, bool>` 实体筛选委托；作用于扫描、`EntityTypes` 与名称解析 |
 | `ServiceFilter` | 无 | `Func<Type, bool>` 服务接口筛选委托（泛型接口以泛型类型定义传入） |
 | `MethodFilter` | 无 | `Func<MethodInfo, bool>` 服务方法筛选委托，在 `[ServiceMethod(IsService = false)]` 之后应用 |
-| `EnableWriteOperations` | `false` | 是否暴露并允许 4 个写工具 |
+| `EnableWriteOperations` | `false` | 是否暴露并允许 4 个数据写工具以及 `liteorm_service_invoke` |
 | `MaxRows` | `200` | 单次查询最大返回行数上限 |
 | `JsonSerializerOptions` | Web/camelCase + `LiteOrmMcpJsonContext` | 实体与结果 JSON 选项；默认保留 JIT 反射解析器以支持任意实体类型 |
 
@@ -258,7 +260,7 @@ builder.Services.AddLiteOrmMcp(options =>
 
 ### 安全与鉴权
 
-- **默认只读**：`EnableWriteOperations = false` 时隐藏 4 个写工具，网关方法也会拒绝写入；
+- **默认只读**：`EnableWriteOperations = false` 时隐藏 4 个数据写工具与 `liteorm_service_invoke`，对应网关方法也会拒绝调用；自定义服务调用会按 `[ServicePermission]` 校验权限；
 - **不执行原始 SQL**：仅提供 Expr 校验与 Common 服务接口数据访问，不提供 SQL 执行/预览；
 - **删除保护**：`liteorm_delete` 必须提供 `id` 或 `filter`；`liteorm_update_where` 必须提供完整 `UpdateExpr`；
 - **可选统一鉴权**：在 `LiteOrm.Remote.Server` 中配置 `RemoteServerOptions.Authentication.ValidateApiKey` / `ValidateCredentials`（API Key 或用户名密码）并调用 `app.UseRemoteAuthentication()`；`LiteOrm.Remote`、`LiteOrm.Cli` 与 MCP 客户端共用同一套请求头/登录协议。

@@ -94,7 +94,7 @@ CLI connection settings:
 | `--password <password>` | Remote sign-in password; falls back to `LITEORM_PASSWORD` |
 | `--signin-path <path>` | Remote sign-in path, default `api/remote/signin`; falls back to `LITEORM_SIGNIN_PATH` |
 | `--header <Name: Value>` | Additional HTTP request header; may be repeated (e.g. `--header "Authorization: Bearer <token>"`) |
-| `--allow-write` | Allow write data commands or expose write tools to MCP clients |
+| `--allow-write` | Allow write data commands or expose write tools (including `liteorm_service_invoke`) to MCP clients |
 | `--help`, `-h` | Show help |
 | `--version`, `-v` | Show version |
 
@@ -290,7 +290,7 @@ Example client configuration:
 ```
 
 - stdout carries only MCP JSON-RPC; startup messages and logs go to stderr.
-- Without `--allow-write`, only the 10 read-only tools are exposed; with `--allow-write`, all 14 tools are exposed, and actual writes remain subject to the server's `EnableWriteOperations`.
+- Without `--allow-write`, only the 10 read-only tools are exposed; with `--allow-write`, all 15 tools (data write tools and `liteorm_service_invoke`) are exposed, and actual writes/service calls remain subject to the server's `EnableWriteOperations`.
 - The protocol layer is provided by the SDK's `StdioServerTransport`; the server name is `liteorm-cli-mcp`.
 - For more MCP tool/resource configuration, see [MCP Service](./mcp.en.md).
 
@@ -351,7 +351,7 @@ liteorm-cli data get --entity User --id 1
 - The protocol layer comes from `ModelContextProtocol.Core` transitively via `LiteOrm.Mcp`: the CLI builds `McpServerOptions` through `LiteOrmMcpServerBuilder.Apply` and runs stdio using SDK `StdioServerTransport` and `McpServer.Create(...)`, without referencing `LiteOrm.Remote.Server`.
 - Remote calls and output use source-generated `LiteOrmMcpJsonContext` (`JsonSerializerIsReflectionEnabledByDefault=false`), so NativeAOT requires no reflection-based serialization.
 - Startup messages go to stderr; stdout carries only MCP JSON-RPC responses.
-- The tool list is determined by local `LiteOrmMcpOptions`: without `--allow-write`, only read-only tools are exposed; with `--allow-write`, all 14 tools are exposed, and actual writes remain subject to the server's `EnableWriteOperations`.
+- The tool list is determined by local `LiteOrmMcpOptions`: without `--allow-write`, only read-only tools are exposed; with `--allow-write`, all 15 tools (including `liteorm_service_invoke`) are exposed, and actual writes/service calls remain subject to the server's `EnableWriteOperations`.
 
 ### 8.4 Tests and Verification
 
