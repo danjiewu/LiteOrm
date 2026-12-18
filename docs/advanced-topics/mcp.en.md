@@ -373,9 +373,9 @@ Entities, services, or methods rejected by the filters are absent from `liteorm_
 - `LiteOrm.Mcp` enables `IsAotCompatible=true`; contract DTOs and tool/resource results use `LiteOrmMcpJsonContext` source-generated serialization.
 - For custom `LiteOrmMcpOptions.JsonSerializerOptions` under AOT, provide a custom `TypeInfoResolver`/source-generated context.
 - `LiteOrm.Remote.Server` still relies on runtime reflection for entity/service scanning, service method enumeration, and gateway reflection calls, so the server is currently deployed with JIT; when trimming is required, explicitly provide `Assemblies` / `EntityTypes` and preserve the related metadata, or use the CLI as an AOT client against a JIT server.
-- On the client side, `LiteOrm.Cli` is a single `net10.0` executable that does not depend on `LiteOrm.Remote`/Castle/DI and supports NativeAOT publishing:
+- On the client side, `LiteOrm.Cli` is a multi-target `net10.0` / `net11.0` executable that does not depend on `LiteOrm.Remote`/Castle/DI and supports NativeAOT publishing:
   ```bash
-  dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 --self-contained
+  dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 -f net10.0 --self-contained
   ```
   See [CLI Guide](./cli.en.md).
 
@@ -524,7 +524,7 @@ dotnet test LiteOrm.Tests/LiteOrm.Tests.csproj -f net11.0 -m:1 --filter "FullyQu
 - **Projection and aggregation**: add `selectExpr` (SelectExpr JSON) or `columns` to `liteorm_query`, returning projected results through `ObjectViewDAO<T>.SearchAs`.
 - **More remote capabilities**: `RemoteLiteOrmMcpGateway` implements the remote invocation JSON protocol directly over `HttpClient`; custom transports (e.g. gRPC/named pipes) or streaming can be added, and an optional `LiteOrm.Mcp.Remote` package can be extracted from the CLI for reuse.
 - **HTTP enhancements**: `WithHttpTransport` in `LiteOrm.Remote.Server` can be configured for stateful sessions, SSE, and SDK authentication/authorization filters.
-- **Packaging**: `LiteOrm.Mcp` is published as a minimal-dependency NuGet package (only `ModelContextProtocol.Core` and `LiteOrm.Common`); full MCP hosting ships with `LiteOrm.Remote.Server` (including `ModelContextProtocol.AspNetCore`); `LiteOrm.Cli` is a separate `net10.0` executable supporting NativeAOT.
+- **Packaging**: `LiteOrm.Mcp` is published as a minimal-dependency NuGet package (only `ModelContextProtocol.Core` and `LiteOrm.Common`); full MCP hosting ships with `LiteOrm.Remote.Server` (including `ModelContextProtocol.AspNetCore`); `LiteOrm.Cli` is a separate `net10.0` / `net11.0` executable supporting NativeAOT.
 
 ## Related Links
 

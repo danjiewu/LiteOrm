@@ -2,7 +2,7 @@
 
 `liteorm-cli` is an independent command-line client for LiteOrm. It shares the same gateway contract `ILiteOrmMcpGateway` with the MCP tools, supporting entity/service metadata queries, Expr JSON validation, data reads/writes, and running as an MCP stdio server.
 
-- Single target framework `net10.0`, with `IsAotCompatible=true` and `PublishAot=true`; supports NativeAOT publishing directly.
+- Multi-target frameworks `net10.0` / `net11.0`, with `IsAotCompatible=true` and `PublishAot=true`; supports NativeAOT publishing directly.
 - Does not depend on `LiteOrm.Remote` / Castle DynamicProxy / DI containers; only depends on `LiteOrm.Mcp` (which transitively brings `LiteOrm.Common` + `ModelContextProtocol.Core`).
 - Remote calls use a built-in lightweight `HttpClient` and speak the `RemoteInvocationRequest` JSON protocol to `LiteOrm.Remote.Server`.
 - For application scenarios and unified authentication examples, see [Data Access for AI Assistants (MCP and CLI)](../typical-applications/mcp-ai-data-access.en.md); for MCP service architecture and protocols, see [MCP Service](./mcp.en.md).
@@ -24,10 +24,10 @@ dotnet build LiteOrm.Cli/LiteOrm.Cli.csproj -c Release
 ### 1.2 NativeAOT Publishing
 
 ```bash
-dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 --self-contained
+dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 -f net10.0 --self-contained
 ```
 
-The published artifact is located at `LiteOrm.Cli/bin/Release/net10.0/win-x64/publish/liteorm-cli.exe`, a native executable with no JIT runtime dependency. The CLI disables reflection-based JSON serialization (`JsonSerializerIsReflectionEnabledByDefault=false`); remote calls and output use the source-generated `LiteOrmMcpJsonContext` from `LiteOrm.Mcp`.
+Use `-f` to choose `net10.0` or `net11.0`. For `net10.0`, the published artifact is located at `LiteOrm.Cli/bin/Release/net10.0/win-x64/publish/liteorm-cli.exe`, a native executable with no JIT runtime dependency. The CLI disables reflection-based JSON serialization (`JsonSerializerIsReflectionEnabledByDefault=false`); remote calls and output use the source-generated `LiteOrmMcpJsonContext` from `LiteOrm.Mcp`.
 
 ## 2. Server Setup
 
@@ -319,7 +319,7 @@ liteorm-cli data get --entity User --id 1
 
 ### 8.1 Project and Dependency Boundaries
 
-`LiteOrm.Cli` (console program, assembly `liteorm-cli`, single target framework `net10.0`, `IsAotCompatible=true`, `PublishAot=true`, `TrimMode=full`, `JsonSerializerIsReflectionEnabledByDefault=false`; references only `LiteOrm.Mcp`, with no `LiteOrm.Remote`, DI, or server host packages):
+`LiteOrm.Cli` (console program, assembly `liteorm-cli`, multi-target frameworks `net10.0` / `net11.0`, `IsAotCompatible=true`, `PublishAot=true`, `TrimMode=full`, `JsonSerializerIsReflectionEnabledByDefault=false`; references only `LiteOrm.Mcp`, with no `LiteOrm.Remote`, DI, or server host packages):
 
 | File | Responsibility |
 |-|-|

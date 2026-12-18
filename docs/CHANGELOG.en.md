@@ -10,7 +10,7 @@
 
 - **MCP service** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server`): supports stdio and Streamable HTTP, with metadata, Expr validation, data access tools, `liteorm://` resources, and entity/service/method filtering.
 - **Unified authentication** (`LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`): supports username/password and API Key (direct header or sign-in for a Bearer ticket).
-- **CLI tool** (`LiteOrm.Cli`): adds `liteorm-cli` with `entity` / `service` / `expr` / `data` / `mcp serve` commands and NativeAOT publishing (`net11.0`).
+- **CLI tool** (`LiteOrm.Cli`): adds `liteorm-cli` with `entity` / `service` / `expr` / `data` / `mcp serve` commands and NativeAOT publishing (`net10.0` / `net11.0`).
 
 ### Improvements
 

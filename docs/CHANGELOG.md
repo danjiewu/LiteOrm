@@ -9,7 +9,7 @@
 ### 新特性
 
 - **MCP 服务**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：支持 stdio 与 Streamable HTTP，提供元数据、Expr 校验、数据访问工具、`liteorm://` 资源及实体/服务/方法筛选。
-- **CLI 工具**（`LiteOrm.Cli`）：新增 `liteorm-cli`，支持 `entity` / `service` / `expr` / `data` / `mcp serve` 命令及 NativeAOT 发布（`net11.0`）。
+- **CLI 工具**（`LiteOrm.Cli`）：新增 `liteorm-cli`，支持 `entity` / `service` / `expr` / `data` / `mcp serve` 命令及 NativeAOT 发布（`net10.0` / `net11.0`）。
 - **统一鉴权**（`LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`）：支持用户名密码与 API Key（请求头直接携带或登录换取 Bearer 票据）。
 
 ### 改进

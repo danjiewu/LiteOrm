@@ -134,7 +134,7 @@ Filtered-out entities/services/methods are absent from catalog/schema tools and 
 
 - `LiteOrm.Mcp` has `IsAotCompatible=true`; DTO serialization uses source-generated `LiteOrmMcpJsonContext` (no reflection required under AOT).
 - `LiteOrm.Remote.Server` still relies on runtime reflection for entity/service scanning and gateway dispatch (JIT server); provide `Assemblies` / `EntityTypes` and preserve metadata when trimming.
-- `LiteOrm.Cli` is a single `net10.0` executable and supports NativeAOT publishing.
+- `LiteOrm.Cli` is a multi-target `net10.0` / `net11.0` executable and supports NativeAOT publishing.
 
 ---
 
@@ -267,7 +267,7 @@ builder.Services.AddLiteOrmMcp(options =>
 
 - `LiteOrm.Mcp` 已启用 `IsAotCompatible=true`，DTO 序列化使用源生成 `LiteOrmMcpJsonContext`，AOT 下不依赖反射；
 - `LiteOrm.Remote.Server` 的实体/服务扫描与网关分发仍依赖运行时反射（服务端按 JIT 部署），裁剪时请显式提供 `Assemblies` / `EntityTypes` 并保留相关元数据；
-- `LiteOrm.Cli` 为单一 `net10.0` 可执行程序，支持 NativeAOT 发布。
+- `LiteOrm.Cli` 为 `net10.0` / `net11.0` 多目标可执行程序，支持 NativeAOT 发布。
 
 ---
 

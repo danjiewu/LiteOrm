@@ -4,10 +4,10 @@
 
 > 注意：`LiteOrm.DependencyInjection` 基于 Autofac / Castle DynamicProxy，依赖运行时反射与动态程序集生成，**不支持 NativeAOT**。AOT 场景请使用基础库 `AddLiteOrm()` 进行纯 MS DI 注册。
 >
-> `LiteOrm.Remote` / `LiteOrm.Remote.Server` 同样不支持 NativeAOT。`LiteOrm.Cli` 是例外：它不引用 `LiteOrm.Remote`/Castle/DI，只依赖 `LiteOrm.Mcp`（`IsAotCompatible`，提供源生成 `LiteOrmMcpJsonContext`），内置轻量 `HttpClient` 远程调用客户端，可单一 `net10.0` 目标通过 NativeAOT 发布：
+> `LiteOrm.Remote` / `LiteOrm.Remote.Server` 同样不支持 NativeAOT。`LiteOrm.Cli` 是例外：它不引用 `LiteOrm.Remote`/Castle/DI，只依赖 `LiteOrm.Mcp`（`IsAotCompatible`，提供源生成 `LiteOrmMcpJsonContext`），内置轻量 `HttpClient` 远程调用客户端，支持 `net10.0` / `net11.0` 目标通过 NativeAOT 发布：
 >
 > ```bash
-> dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 --self-contained
+> dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 -f net10.0 --self-contained
 > ```
 
 本文讲两件事：NativeAOT 与 JIT 的用法差在哪里，以及迁过去之前要注意什么。

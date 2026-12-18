@@ -2,7 +2,7 @@
 
 `liteorm-cli` 是 LiteOrm 的独立命令行客户端，与 MCP 工具共享同一网关契约 `ILiteOrmMcpGateway`，用于查询实体/服务元数据、校验 Expr JSON、执行数据读写，以及作为 MCP stdio 服务端运行。
 
-- 单一目标框架 `net10.0`，`IsAotCompatible=true`、`PublishAot=true`，可直接 NativeAOT 发布。
+- 多目标框架 `net10.0` / `net11.0`，`IsAotCompatible=true`、`PublishAot=true`，可直接 NativeAOT 发布。
 - 不依赖 `LiteOrm.Remote` / Castle 动态代理 / DI 容器，仅依赖 `LiteOrm.Mcp`（传递 `LiteOrm.Common` + `ModelContextProtocol.Core`）。
 - 远程调用使用内置轻量 `HttpClient`，按 `RemoteInvocationRequest` JSON 协议访问 `LiteOrm.Remote.Server`。
 - 应用场景与统一鉴权示例见 [AI 助手数据访问（MCP 与 CLI）](../typical-applications/mcp-ai-data-access.md)，MCP 服务架构与协议见 [MCP 服务](./mcp.md)。
@@ -24,10 +24,10 @@ dotnet build LiteOrm.Cli/LiteOrm.Cli.csproj -c Release
 ### 1.2 NativeAOT 发布
 
 ```bash
-dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 --self-contained
+dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 -f net10.0 --self-contained
 ```
 
-发布产物位于 `LiteOrm.Cli/bin/Release/net10.0/win-x64/publish/liteorm-cli.exe`，为原生可执行文件，无 JIT 运行时依赖。CLI 关闭了反射式 JSON 序列化（`JsonSerializerIsReflectionEnabledByDefault=false`），远程调用与输出均使用 `LiteOrm.Mcp` 的源生成 `LiteOrmMcpJsonContext`。
+`-f` 可指定 `net10.0` 或 `net11.0`。以 `net10.0` 为例，发布产物位于 `LiteOrm.Cli/bin/Release/net10.0/win-x64/publish/liteorm-cli.exe`，为原生可执行文件，无 JIT 运行时依赖。CLI 关闭了反射式 JSON 序列化（`JsonSerializerIsReflectionEnabledByDefault=false`），远程调用与输出均使用 `LiteOrm.Mcp` 的源生成 `LiteOrmMcpJsonContext`。
 
 ## 二、服务端准备
 
@@ -319,7 +319,7 @@ liteorm-cli data get --entity User --id 1
 
 ### 8.1 项目与依赖边界
 
-`LiteOrm.Cli`（控制台程序，程序集 `liteorm-cli`，单一目标框架 `net10.0`，`IsAotCompatible=true`、`PublishAot=true`、`TrimMode=full`、`JsonSerializerIsReflectionEnabledByDefault=false`；项目仅引用 `LiteOrm.Mcp`，不引用 `LiteOrm.Remote`、DI 或服务端宿主包）：
+`LiteOrm.Cli`（控制台程序，程序集 `liteorm-cli`，多目标框架 `net10.0` / `net11.0`，`IsAotCompatible=true`、`PublishAot=true`、`TrimMode=full`、`JsonSerializerIsReflectionEnabledByDefault=false`；项目仅引用 `LiteOrm.Mcp`，不引用 `LiteOrm.Remote`、DI 或服务端宿主包）：
 
 | 文件 | 职责 |
 |-|-|

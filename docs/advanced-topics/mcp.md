@@ -373,9 +373,9 @@ builder.Services.AddLiteOrmMcp(options =>
 - `LiteOrm.Mcp` 已启用 `IsAotCompatible=true`，契约 DTO 与工具/资源结果通过 `LiteOrmMcpJsonContext` 源生成序列化。
 - 如自定义 `LiteOrmMcpOptions.JsonSerializerOptions`，AOT 场景需同时提供自定义 `TypeInfoResolver`/源生成上下文。
 - `LiteOrm.Remote.Server` 的实体/服务扫描、服务方法枚举与网关反射调用仍依赖运行时反射，服务端当前按 JIT 部署；需要裁剪时显式提供 `Assemblies` / `EntityTypes` 并保留相关元数据，或仅将 CLI 作为 AOT 客户端连接 JIT 服务端。
-- 客户端侧 `LiteOrm.Cli` 为单一 `net10.0` 可执行程序，不依赖 `LiteOrm.Remote`/Castle/DI，支持 NativeAOT 发布：
+- 客户端侧 `LiteOrm.Cli` 为 `net10.0` / `net11.0` 多目标可执行程序，不依赖 `LiteOrm.Remote`/Castle/DI，支持 NativeAOT 发布：
   ```bash
-  dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 --self-contained
+  dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 -f net10.0 --self-contained
   ```
   详见 [CLI 使用指南](./cli.md)。
 
@@ -524,7 +524,7 @@ dotnet test LiteOrm.Tests/LiteOrm.Tests.csproj -f net11.0 -m:1 --filter "FullyQu
 - **投影与聚合查询**：在 `liteorm_query` 中增加 `selectExpr`（SelectExpr JSON）或 `columns`，由 `ObjectViewDAO<T>.SearchAs` 返回投影结果。
 - **更多远程能力**：`RemoteLiteOrmMcpGateway` 直接基于 `HttpClient` 实现远程调用 JSON 协议，可扩展自定义传输（如 gRPC/命名管道）或增加流式推送；需要供多客户端复用时，可从 `LiteOrm.Cli` 抽离为独立包 `LiteOrm.Mcp.Remote`。
 - **HTTP 增强**：可按需在 `LiteOrm.Remote.Server` 的 `WithHttpTransport` 中切换有状态会话、SSE 与 SDK 认证/授权过滤器。
-- **打包**：`LiteOrm.Mcp` 作为最小依赖 NuGet 包发布（仅 `ModelContextProtocol.Core` 与 `LiteOrm.Common`），完整 MCP 宿主能力随 `LiteOrm.Remote.Server` 发布（含 `ModelContextProtocol.AspNetCore`）；`LiteOrm.Cli` 为单独 `net10.0` 可执行程序，支持 NativeAOT 发布。
+- **打包**：`LiteOrm.Mcp` 作为最小依赖 NuGet 包发布（仅 `ModelContextProtocol.Core` 与 `LiteOrm.Common`），完整 MCP 宿主能力随 `LiteOrm.Remote.Server` 发布（含 `ModelContextProtocol.AspNetCore`）；`LiteOrm.Cli` 为单独的 `net10.0` / `net11.0` 可执行程序，支持 NativeAOT 发布。
 
 ## 相关链接
 
