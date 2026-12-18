@@ -6,13 +6,13 @@
     <Nullable>enable</Nullable>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
     <Description>LiteOrm 远程调用服务端</Description>
-    <AssemblyVersion>8.2.7.0</AssemblyVersion>
-    <FileVersion>8.2.7.0</FileVersion>
-    <VersionPrefix>8.2.7</VersionPrefix>
+    <AssemblyVersion>8.2.8.0</AssemblyVersion>
+    <FileVersion>8.2.8.0</FileVersion>
+    <VersionPrefix>8.2.8</VersionPrefix>
     <PackageReleaseNotes>
-      8.2.7:
-      - 新增可选统一鉴权（API Key / 用户名密码），支持直接请求头与 SignIn 票据两种方式。
-      - 集成标准 MCP 服务端宿主（ModelContextProtocol.AspNetCore 2.4.1），提供 Streamable HTTP、stdio 与进程内网关。
+      8.2.8:
+      - MCP 元数据（实体/列/关联/服务/方法/参数）新增 Description 字段。
+      - MCP 数据访问改为调用 Common 异步接口（IEntityViewServiceAsync / IEntityServiceAsync）。
     </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
     <PackageIcon>icon.png</PackageIcon>

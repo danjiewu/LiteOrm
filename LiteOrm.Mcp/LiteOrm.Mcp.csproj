@@ -7,14 +7,13 @@
     <LangVersion>14.0</LangVersion>
     <IsAotCompatible>true</IsAotCompatible>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
-    <AssemblyVersion>8.2.7.0</AssemblyVersion>
-    <FileVersion>8.2.7.0</FileVersion>
-    <VersionPrefix>8.2.7</VersionPrefix>
+    <AssemblyVersion>8.2.8.0</AssemblyVersion>
+    <FileVersion>8.2.8.0</FileVersion>
+    <VersionPrefix>8.2.8</VersionPrefix>
     <Description>LiteOrm MCP contracts, tool/resource adapters and options built on the official Model Context Protocol SDK</Description>
     <PackageReleaseNotes>
-      8.2.7:
-      - 基于 ModelContextProtocol.Core 2.4.1 提供 LiteOrm MCP 契约、工具/资源适配与 Options。
-      - 新增源生成 LiteOrmMcpJsonContext，支持 NativeAOT 与裁剪友好序列化。
+      8.2.8:
+      - MCP 元数据 DTO 新增 Description 字段，支持实体/列/关联/服务/方法/参数描述。
     </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
     <PackageIcon>icon.png</PackageIcon>

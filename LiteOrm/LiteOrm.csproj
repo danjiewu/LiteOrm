@@ -2,12 +2,12 @@
 
 	<PropertyGroup>
 		<RootNamespace>LiteOrm</RootNamespace>
-		<AssemblyVersion>8.2.7.0</AssemblyVersion>
-		<FileVersion>8.2.7.0</FileVersion>
+		<AssemblyVersion>8.2.8.0</AssemblyVersion>
+		<FileVersion>8.2.8.0</FileVersion>
 		<TargetFrameworks>net11.0;net10.0;net8.0;netstandard2.1;netstandard2.0;</TargetFrameworks>
 		<GenerateDocumentationFile>True</GenerateDocumentationFile>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
-		<VersionPrefix>8.2.7</VersionPrefix>
+		<VersionPrefix>8.2.8</VersionPrefix>
 		<Nullable>enable</Nullable>
 		<Title>LiteOrm</Title>
 		<Authors>danjiewu</Authors>
@@ -17,9 +17,8 @@
 		<PackageReadmeFile>README.nuget.md</PackageReadmeFile>
 		<PackageTags>orm;sql;oracle;mysql;sql server;sqlite</PackageTags>
 <PackageReleaseNotes>
-	8.2.7:
-	- 支持联合索引：新增 [TableIndex] 与 IndexDefinition，建表/同步自动创建索引。
-	- 主键先按 PropertyOrder 再按属性名排序；Expr JSON 改为极简序列化并兼容历史格式。
+	8.2.8:
+	- 同步 LiteOrm 8.2.8 版本。
 </PackageReleaseNotes>
 		<Copyright>Copyright @ 2026 danjiewu</Copyright>
 		<RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>

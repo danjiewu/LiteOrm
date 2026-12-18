@@ -1,5 +1,18 @@
 # 变更日志 (Changelog)
 
+## v8.2.8 (2026-12-18)
+
+### 新特性
+
+- **MCP 元数据描述**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：实体、列、关联表、服务接口、服务方法与参数元数据新增 `Description` 字段，读取 `[Description]` 特性。
+- **CLI 多目标框架**（`LiteOrm.Cli`）：新增 `net10.0` 目标，与 `net11.0` 并行，均支持 NativeAOT 发布。
+
+### 改进
+
+- **MCP 数据访问异步化**（`LiteOrm.Remote.Server`）：改为调用 `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>` 异步接口，每次数据访问使用异步 DI 作用域并传递 `CancellationToken`。
+
+***
+
 ## v8.2.7 (2026-12-17)
 
 ### 破坏性变更

@@ -6,14 +6,12 @@
     <Nullable>enable</Nullable>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
     <Description>LiteOrm 远程服务调用</Description>
-    <AssemblyVersion>8.2.7.0</AssemblyVersion>
-    <FileVersion>8.2.7.0</FileVersion>
-    <VersionPrefix>8.2.7</VersionPrefix>
+    <AssemblyVersion>8.2.8.0</AssemblyVersion>
+    <FileVersion>8.2.8.0</FileVersion>
+    <VersionPrefix>8.2.8</VersionPrefix>
     <PackageReleaseNotes>
-      8.2.7:
-      - 新增统一鉴权协议（API Key / 用户名密码登录换取 Bearer 票据），与 LiteOrm.Cli、LiteOrm.Remote.Server 共用。
-      - RemoteCredentials 移除 ClientId/ClientSecret，改为 ApiKey。
-      - HttpRemoteServiceTransport 默认使用 Authorization: Bearer 票据头。
+      8.2.8:
+      - 同步 LiteOrm 8.2.8 版本。
     </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
     <PackageIcon>icon.png</PackageIcon>

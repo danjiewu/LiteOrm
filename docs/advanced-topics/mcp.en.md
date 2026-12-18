@@ -312,7 +312,7 @@ Main `LiteOrmMcpOptions` settings:
 | Option | Default | Description |
 |-|-|-|
 | `ServerName` | `liteorm-mcp` | MCP `serverInfo.name` |
-| `ServerVersion` | Assembly version (e.g. `8.2.7`) | MCP `serverInfo.version` |
+| `ServerVersion` | Assembly version (e.g. `8.2.8`) | MCP `serverInfo.version` |
 | `Instructions` | Built-in guidance | `initialize.instructions` returned to clients |
 | `Assemblies` | Caller assemblies | Assemblies scanned for `[Table]` / `[Service]` |
 | `EntityTypes` | none | Explicit entity types to avoid full assembly scanning |

@@ -312,7 +312,7 @@ var query = await client.CallToolAsync(new CallToolRequestParams
 | 选项 | 默认值 | 说明 |
 |-|-|-|
 | `ServerName` | `liteorm-mcp` | MCP `serverInfo.name` |
-| `ServerVersion` | 程序集版本（如 `8.2.7`） | MCP `serverInfo.version` |
+| `ServerVersion` | 程序集版本（如 `8.2.8`） | MCP `serverInfo.version` |
 | `Instructions` | 内置引导说明 | 返回给客户端的 `initialize.instructions` |
 | `Assemblies` | 调用方程序集 | 扫描 `[Table]` / `[Service]` 的程序集 |
 | `EntityTypes` | 无 | 显式指定实体类型，避免全程序集扫描 |
