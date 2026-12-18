@@ -124,5 +124,24 @@ namespace LiteOrm.Common
             if (column is null) throw new ArgumentNullException(nameof(column));
             column.SetValue(target, FromDbValue(column, dbValue));
         }
+
+        /// <summary>
+        /// 主键列排序比较器：先按 <see cref="PropertyOrderAttribute.Order"/> 升序排列，再按属性名排序。
+        /// </summary>
+        /// <param name="column1">待比较的列。</param>
+        /// <param name="column2">待比较的列。</param>
+        /// <returns>比较结果：负数表示 <paramref name="column1"/> 在前，正数表示 <paramref name="column2"/> 在前。</returns>
+        public static int CompareKeyOrder(ColumnDefinition? column1, ColumnDefinition? column2)
+        {
+            if (ReferenceEquals(column1, column2)) return 0;
+            if (column1 is null) return -1;
+            if (column2 is null) return 1;
+
+            int order1 = column1.Property.GetAttribute<PropertyOrderAttribute>()?.Order ?? 0;
+            int order2 = column2.Property.GetAttribute<PropertyOrderAttribute>()?.Order ?? 0;
+            int result = order1.CompareTo(order2);
+            if (result != 0) return result;
+            return String.Compare(column1.PropertyName, column2.PropertyName);
+        }
     }
 }

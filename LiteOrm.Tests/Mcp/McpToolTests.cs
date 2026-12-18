@@ -2,6 +2,7 @@ using LiteOrm.Common;
 using LiteOrm.Mcp;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
+using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
@@ -9,10 +10,12 @@ using Xunit;
 namespace LiteOrm.Tests.Mcp
 {
     [Service(Name = "McpSampleService")]
+    [Description("MCP 示例服务")]
     public interface IMcpSampleService
     {
         [ServiceMethod(MethodName = "add")]
-        int Add(int a, int b);
+        [Description("两数相加")]
+        int Add([Description("第一个加数")] int a, [Description("第二个加数")] int b);
 
         [ServiceMethod(IsService = false)]
         void Hidden();
@@ -25,13 +28,14 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task ListEntities_ShouldFilterByKeyword()
         {
-            await using var host = await McpTestHost.CreateAsync();
+            await using var host = await McpTestHost.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             var result = await host.CallToolSuccessAsync("liteorm_list_entities", Args(("keyword", SqliteTestUser)));
             var entities = result["entities"]!.AsArray();
 
             var entity = Assert.Single(entities, e => e!["name"]!.GetValue<string>() == SqliteTestUser);
             Assert.Equal("SqliteTestUsers", entity!["tableName"]!.GetValue<string>());
+            Assert.Equal("SQLite 测试用户", entity["description"]!.GetValue<string>());
             Assert.Equal(4, entity["columnCount"]!.GetValue<int>());
             Assert.Contains("Id", entity["primaryKeyColumns"]!.AsArray().Select(n => n!.GetValue<string>()));
         }
@@ -39,11 +43,12 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task DescribeEntity_ShouldReturnColumnsKeysAndWritableColumns()
         {
-            await using var host = await McpTestHost.CreateAsync();
+            await using var host = await McpTestHost.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             var schema = await host.CallToolSuccessAsync("liteorm_describe_entity", Args(("entity", SqliteTestUser)));
 
             Assert.Equal(SqliteTestUser, schema["name"]!.GetValue<string>());
+            Assert.Equal("SQLite 测试用户", schema["description"]!.GetValue<string>());
             Assert.Equal("SqliteTestUsers", schema["tableName"]!.GetValue<string>());
             Assert.Contains("Id", schema["primaryKeyColumns"]!.AsArray().Select(n => n!.GetValue<string>()));
             Assert.Equal("Id", schema["identityColumn"]!.GetValue<string>());
@@ -53,17 +58,19 @@ namespace LiteOrm.Tests.Mcp
             var idColumn = Assert.Single(columns, c => c!["propertyName"]!.GetValue<string>() == "Id")!;
             Assert.True(idColumn["isPrimaryKey"]!.GetValue<bool>());
             Assert.True(idColumn["isIdentity"]!.GetValue<bool>());
+            Assert.Equal("主键", idColumn["description"]!.GetValue<string>());
             Assert.Equal("SqliteTestUsers", schema["tableName"]!.GetValue<string>());
 
             var nameColumn = Assert.Single(columns, c => c!["propertyName"]!.GetValue<string>() == "Name")!;
             Assert.Equal("Name", nameColumn["columnName"]!.GetValue<string>());
             Assert.Equal("String", nameColumn["propertyType"]!.GetValue<string>());
+            Assert.Equal("用户名称", nameColumn["description"]!.GetValue<string>());
         }
 
         [Fact]
         public async Task DescribeEntity_UnknownEntity_ShouldReturnToolError()
         {
-            await using var host = await McpTestHost.CreateAsync();
+            await using var host = await McpTestHost.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             var (isError, _, text) = await host.CallToolAsync("liteorm_describe_entity", Args(("entity", "NoSuchEntity")));
 
@@ -74,17 +81,22 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task ListServices_And_DescribeService_ShouldExposeServiceMetadata()
         {
-            await using var host = await McpTestHost.CreateAsync();
+            await using var host = await McpTestHost.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             var list = await host.CallToolSuccessAsync("liteorm_list_services", Args(("keyword", "McpSampleService")));
             var service = Assert.Single(list["services"]!.AsArray(), s => s!["name"]!.GetValue<string>() == "McpSampleService");
+            Assert.Equal("MCP 示例服务", service!["description"]!.GetValue<string>());
             Assert.Equal(1, service!["methodCount"]!.GetValue<int>());
 
             var schema = await host.CallToolSuccessAsync("liteorm_describe_service", Args(("service", "McpSampleService")));
+            Assert.Equal("MCP 示例服务", schema["description"]!.GetValue<string>());
             var methods = schema["methods"]!.AsArray();
             var add = Assert.Single(methods, m => m!["name"]!.GetValue<string>() == "add")!;
             Assert.Equal("Add", add["declaredName"]!.GetValue<string>());
+            Assert.Equal("两数相加", add["description"]!.GetValue<string>());
             Assert.Equal(2, add["parameters"]!.AsArray().Count);
+            Assert.Equal("第一个加数", add["parameters"]![0]!["description"]!.GetValue<string>());
+            Assert.Equal("第二个加数", add["parameters"]![1]!["description"]!.GetValue<string>());
             Assert.False(schema["allowAnonymous"]!.GetValue<bool>());
             // [ServiceMethod(IsService = false)] 的方法不暴露
             Assert.DoesNotContain(methods, m => m!["name"]!.GetValue<string>() == "Hidden");
@@ -93,7 +105,7 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task DescribeService_GenericServiceName_ShouldResolve()
         {
-            await using var host = await McpTestHost.CreateAsync();
+            await using var host = await McpTestHost.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             var schema = await host.CallToolSuccessAsync("liteorm_describe_service", Args(("service", $"IEntityViewService<{SqliteTestUser}>")));
 
@@ -119,7 +131,7 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task ValidateExpr_ShouldParseAndValidate()
         {
-            await using var host = await McpTestHost.CreateAsync();
+            await using var host = await McpTestHost.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             var valid = await host.CallToolSuccessAsync("liteorm_validate_expr", new JsonObject
             {
@@ -141,7 +153,7 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task DataPipeline_InsertQueryUpdateDelete_ShouldWork()
         {
-            await using var host = await McpTestHost.CreateAsync(enableWrite: true);
+            await using var host = await McpTestHost.CreateAsync(enableWrite: true, cancellationToken: TestContext.Current.CancellationToken);
 
             // 1. insert
             var aliceResult = await host.CallToolSuccessAsync("liteorm_insert", new JsonObject
@@ -254,7 +266,7 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task Delete_WithoutIdOrFilter_ShouldReturnToolError()
         {
-            await using var host = await McpTestHost.CreateAsync(enableWrite: true);
+            await using var host = await McpTestHost.CreateAsync(enableWrite: true, cancellationToken: TestContext.Current.CancellationToken);
 
             var (isError, _, text) = await host.CallToolAsync("liteorm_delete", Args(("entity", SqliteTestUser)));
 
@@ -265,7 +277,7 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task WriteOperationsDisabled_ShouldRejectInGatewayAndHideTools()
         {
-            await using var host = await McpTestHost.CreateAsync(enableWrite: false);
+            await using var host = await McpTestHost.CreateAsync(enableWrite: false, cancellationToken: TestContext.Current.CancellationToken);
 
             await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await host.Gateway.InsertEntityAsync(new InsertRequest
@@ -282,7 +294,7 @@ namespace LiteOrm.Tests.Mcp
         [Fact]
         public async Task InvalidFilterJson_ShouldReturnToolError()
         {
-            await using var host = await McpTestHost.CreateAsync();
+            await using var host = await McpTestHost.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             var (isError, _, text) = await host.CallToolAsync("liteorm_query", Args(("entity", SqliteTestUser), ("filter", "{bad-json")));
 
@@ -294,7 +306,7 @@ namespace LiteOrm.Tests.Mcp
         public async Task FilterOptions_ShouldRestrictEntitiesServicesAndMethods()
         {
             await using (var entityHost = await McpTestHost.CreateAsync(configure: options =>
-                options.EntityFilter = type => type != typeof(Models.SqliteTestUser)))
+                options.EntityFilter = type => type != typeof(Models.SqliteTestUser), cancellationToken: TestContext.Current.CancellationToken))
             {
                 var list = await entityHost.CallToolSuccessAsync("liteorm_list_entities", Args(("keyword", SqliteTestUser)));
                 Assert.Empty(list["entities"]!.AsArray());
@@ -305,7 +317,7 @@ namespace LiteOrm.Tests.Mcp
             }
 
             await using (var serviceHost = await McpTestHost.CreateAsync(configure: options =>
-                options.ServiceFilter = type => type.Name != "IMcpSampleService"))
+                options.ServiceFilter = type => type.Name != "IMcpSampleService", cancellationToken: TestContext.Current.CancellationToken))
             {
                 var list = await serviceHost.CallToolSuccessAsync("liteorm_list_services", Args(("keyword", "McpSampleService")));
                 Assert.Empty(list["services"]!.AsArray());
@@ -315,7 +327,7 @@ namespace LiteOrm.Tests.Mcp
             }
 
             await using (var methodHost = await McpTestHost.CreateAsync(configure: options =>
-                options.MethodFilter = method => method.Name == "ExistsID"))
+                options.MethodFilter = method => method.Name == "ExistsID", cancellationToken: TestContext.Current.CancellationToken))
             {
                 var schema = await methodHost.CallToolSuccessAsync("liteorm_describe_service", Args(("service", $"IEntityViewService<{SqliteTestUser}>")));
                 var method = Assert.Single(schema["methods"]!.AsArray());

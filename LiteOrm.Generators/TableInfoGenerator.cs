@@ -220,6 +220,7 @@ namespace LiteOrm.Generators
             INamedTypeSymbol? ForeignColumnAttribute,
             INamedTypeSymbol? TableJoinAttribute,
             INamedTypeSymbol? ForeignTypeAttribute,
+            INamedTypeSymbol? TableIndexAttribute,
             INamedTypeSymbol TableDefinition,
             INamedTypeSymbol ColumnDefinition,
             INamedTypeSymbol TableView,
@@ -255,6 +256,7 @@ namespace LiteOrm.Generators
             var foreignColumnAttr = compilation.GetTypeByMetadataName("LiteOrm.Common.ForeignColumnAttribute");
             var tableJoinAttr = compilation.GetTypeByMetadataName("LiteOrm.Common.TableJoinAttribute");
             var foreignTypeAttr = compilation.GetTypeByMetadataName("LiteOrm.Common.ForeignTypeAttribute");
+            var tableIndexAttr = compilation.GetTypeByMetadataName("LiteOrm.Common.TableIndexAttribute");
             var tableDef = compilation.GetTypeByMetadataName("LiteOrm.Common.TableDefinition");
             var colDef = compilation.GetTypeByMetadataName("LiteOrm.Common.ColumnDefinition");
             var tableView = compilation.GetTypeByMetadataName("LiteOrm.Common.TableView");
@@ -282,7 +284,7 @@ namespace LiteOrm.Generators
                 return null;
 
             return new ResolvedSymbols(
-                tableAttr, columnAttr!, foreignColumnAttr, tableJoinAttr, foreignTypeAttr, tableDef, colDef, tableView, provider,
+                tableAttr, columnAttr!, foreignColumnAttr, tableJoinAttr, foreignTypeAttr, tableIndexAttr, tableDef, colDef, tableView, provider,
                 drConverter, autoLockReader, propExt, sqlColumn, joinedTable, columnRef, foreignTable,
                 dbType, columnMode, commonTableInfoProvider, tableInfo, columnInfo,
                 enumUtil, typeResolverHelper, displayNameAttr, descriptionAttr
@@ -303,6 +305,17 @@ namespace LiteOrm.Generators
             public bool IsView { get; set; } = false;
             public List<ColumnInfo> Columns { get; set; } = new();
             public List<JoinedTableInfo> JoinedTables { get; set; } = new();
+            public List<TableIndexInfo> Indexes { get; set; } = new();
+        }
+
+        /// <summary>
+        /// [TableIndex] 的编译期描述，对应运行时 <c>IndexInfo</c>。
+        /// </summary>
+        internal sealed class TableIndexInfo
+        {
+            public string? Name { get; set; }
+            public List<string> PropertyNames { get; } = new();
+            public bool IsUnique { get; set; }
         }
 
         internal sealed class ColumnInfo
@@ -486,7 +499,52 @@ namespace LiteOrm.Generators
 
             CollectJoinedTables(type, symbols, info.JoinedTables);
 
+            CollectTableIndexes(type, symbols, info.Indexes);
+
             return info;
+        }
+
+        /// <summary>
+        /// 收集类型（含基类链）上的 <c>[TableIndex]</c> 声明，顺序与运行时
+        /// <c>GetCustomAttributes(typeof(TableIndexAttribute), inherit: true)</c> 一致：派生类型在前，基类在后。
+        /// </summary>
+        private static void CollectTableIndexes(INamedTypeSymbol type, ResolvedSymbols symbols, List<TableIndexInfo> target)
+        {
+            if (symbols.TableIndexAttribute == null) return;
+
+            for (var current = type;
+                 current != null && current.SpecialType != SpecialType.System_Object;
+                 current = current.BaseType)
+            {
+                foreach (var attr in current.GetAttributes())
+                {
+                    if (!SymbolEqualityComparer.Default.Equals(attr.AttributeClass, symbols.TableIndexAttribute)) continue;
+
+                    var index = new TableIndexInfo();
+                    if (attr.ConstructorArguments.Length >= 1)
+                    {
+                        var arg = attr.ConstructorArguments[0];
+                        if (arg.Kind == TypedConstantKind.Array)
+                        {
+                            foreach (var item in arg.Values)
+                            {
+                                if (item.Value is string propertyName)
+                                    index.PropertyNames.Add(propertyName);
+                            }
+                        }
+                        else if (arg.Value is string singleName)
+                        {
+                            index.PropertyNames.Add(singleName);
+                        }
+                    }
+                    if (TryGetNamedArg(attr.NamedArguments, "Name", out var nameTc) && !nameTc.IsNull)
+                        index.Name = nameTc.Value as string;
+                    if (TryGetNamedArg(attr.NamedArguments, "IsUnique", out var uniqueTc) && uniqueTc.Value is bool isUnique)
+                        index.IsUnique = isUnique;
+
+                    target.Add(index);
+                }
+            }
         }
 
         /// <summary>
@@ -914,27 +972,46 @@ namespace LiteOrm.Generators
                 }
                 sb.AppendLine("                    })");
 
-                // 关联表元数据：为空时不生成初始化器，避免无关联实体产生多余代码
-                if (e.JoinedTables.Count > 0)
+                // 关联表/索引元数据：均为空时不生成初始化器，避免无关联实体产生多余代码
+                if (e.JoinedTables.Count > 0 || e.Indexes.Count > 0)
                 {
                     sb.AppendLine("                {");
-                    sb.AppendLine("                    JoinedTables = new global::LiteOrm.Common.JoinedTableInfo[]");
-                    sb.AppendLine("                    {");
-                    foreach (var jt in e.JoinedTables)
+                    if (e.Indexes.Count > 0)
                     {
-                        sb.AppendLine("                        new global::LiteOrm.Common.JoinedTableInfo");
-                        sb.AppendLine("                        {");
-                        sb.AppendLine($"                            TargetType = typeof({jt.TargetTypeRef}),");
-                        sb.AppendLine($"                            Alias = {RenderNullableString(jt.Alias)},");
-                        sb.AppendLine($"                            SourceAlias = {RenderNullableString(jt.SourceAlias)},");
-                        sb.AppendLine($"                            SourceType = {(jt.SourceTypeRef is null ? "null" : $"typeof({jt.SourceTypeRef})")},");
-                        sb.AppendLine($"                            JoinType = (global::LiteOrm.Common.TableJoinType)({jt.JoinType}),");
-                        sb.AppendLine($"                            AutoExpand = {jt.AutoExpand.ToString().ToLowerInvariant()},");
-                        sb.AppendLine($"                            ForeignKeys = \"{EscapeCSharpString(jt.ForeignKeys)}\",");
-                        sb.AppendLine($"                            PrimeKeys = {RenderNullableString(jt.PrimeKeys)}");
-                        sb.AppendLine("                        },");
+                        sb.AppendLine("                    Indexes = new global::LiteOrm.Common.IndexInfo[]");
+                        sb.AppendLine("                    {");
+                        foreach (var index in e.Indexes)
+                        {
+                            string propertyNames = string.Join(", ", index.PropertyNames.Select(p => $"\"{EscapeCSharpString(p)}\""));
+                            sb.AppendLine("                        new global::LiteOrm.Common.IndexInfo");
+                            sb.AppendLine("                        {");
+                            sb.AppendLine($"                            Name = {RenderNullableString(index.Name)},");
+                            sb.AppendLine($"                            PropertyNames = new string[] {{ {propertyNames} }},");
+                            sb.AppendLine($"                            IsUnique = {index.IsUnique.ToString().ToLowerInvariant()}");
+                            sb.AppendLine("                        },");
+                        }
+                        sb.AppendLine(e.JoinedTables.Count > 0 ? "                    }," : "                    }");
                     }
-                    sb.AppendLine("                    }");
+                    if (e.JoinedTables.Count > 0)
+                    {
+                        sb.AppendLine("                    JoinedTables = new global::LiteOrm.Common.JoinedTableInfo[]");
+                        sb.AppendLine("                    {");
+                        foreach (var jt in e.JoinedTables)
+                        {
+                            sb.AppendLine("                        new global::LiteOrm.Common.JoinedTableInfo");
+                            sb.AppendLine("                        {");
+                            sb.AppendLine($"                            TargetType = typeof({jt.TargetTypeRef}),");
+                            sb.AppendLine($"                            Alias = {RenderNullableString(jt.Alias)},");
+                            sb.AppendLine($"                            SourceAlias = {RenderNullableString(jt.SourceAlias)},");
+                            sb.AppendLine($"                            SourceType = {(jt.SourceTypeRef is null ? "null" : $"typeof({jt.SourceTypeRef})")},");
+                            sb.AppendLine($"                            JoinType = (global::LiteOrm.Common.TableJoinType)({jt.JoinType}),");
+                            sb.AppendLine($"                            AutoExpand = {jt.AutoExpand.ToString().ToLowerInvariant()},");
+                            sb.AppendLine($"                            ForeignKeys = \"{EscapeCSharpString(jt.ForeignKeys)}\",");
+                            sb.AppendLine($"                            PrimeKeys = {RenderNullableString(jt.PrimeKeys)}");
+                            sb.AppendLine("                        },");
+                        }
+                        sb.AppendLine("                    }");
+                    }
                     sb.AppendLine("                });");
                 }
                 else

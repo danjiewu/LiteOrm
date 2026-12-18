@@ -1,130 +1,824 @@
 ---
 name: liteorm-mcp-cli
-description: Use LiteOrm MCP tools or the liteorm-cli to inspect LiteOrm entity/service metadata, validate LiteOrm Expr JSON, and query or modify data through a LiteOrm.Remote.Server gateway. Trigger when a task needs LiteOrm schema discovery, Expr validation, data access, MCP server setup, or liteorm-cli commands.
+description: 通过 LiteOrm MCP 服务远程发现实体/服务元数据、校验 LiteOrm Expr JSON 并查询或维护业务数据。包含 LiteOrm MCP 的接入与鉴权、全部工具的参数与返回示例、Expr JSON 极简格式、内置函数参考及常见错误排查。当外部 agent 需要连接 LiteOrm MCP 服务、构造过滤条件、查询数据或按用户确认执行写操作时使用。
 ---
 
-# LiteOrm MCP / CLI
+# LiteOrm MCP 使用指南
 
-本 skill 指导 agent 通过 LiteOrm 的 MCP 服务或 `liteorm-cli` 访问业务数据。两者共享同一个网关契约 `ILiteOrmMcpGateway`，能力与参数语义一致：优先通过当前会话可用的 MCP 工具调用；若没有 MCP 连接，则通过 shell 执行 `liteorm-cli`。
+本 skill 面向外部 agent，说明如何作为 MCP 客户端调用 LiteOrm MCP 服务完成远程数据查询与维护。所有操作都通过标准 MCP 工具完成：默认只读；写操作需服务端开放且用户明确确认。
 
-完整文档：
-- [AI 助手数据访问（MCP 与 CLI）](../../docs/typical-applications/mcp-ai-data-access.md)
-- [MCP 服务文档](../../docs/advanced-topics/mcp.md)
-- [CLI 使用文档](../../docs/advanced-topics/cli.md)
+> 当前 Expr 使用极简格式（v8.2.7+）。历史版本格式仅兼容读取，外部 agent 只应生成极简格式。
 
-## 前置条件
+## 1. 接入 LiteOrm MCP 服务
 
-- **MCP 模式**：MCP 客户端已连接到 LiteOrm MCP stdio 服务（`liteorm-cli mcp serve --remote <uri>`）或 HTTP 端点（`/mcp`）。
-- **CLI 模式**：
-  - 设置 `LITEORM_REMOTE=http://host:port` 或每条命令传 `--remote <uri>`。
-  - 自定义远程调用路径时传 `--invoke-path <path>`（默认 `api/remote/invoke`）。
-  - 服务端启用鉴权时使用 `--api-key <key>`（或环境变量 `LITEORM_API_KEY`，默认请求头 `X-Api-Key`）、`--api-key-header <name>`；加 `--api-key-login` 可用 API Key 登录换取 Bearer 票据；或使用 `--username <name> --password <password>`（环境变量 `LITEORM_USERNAME`/`LITEORM_PASSWORD`，`--signin-path` 默认 `api/remote/signin`）登录换取 Bearer 票据；或用可重复的 `--header "Name: Value"` 传 `Authorization: Bearer <token>` 等任意鉴权头。`mcp serve` 同样支持。
-  - 只有明确需要写数据时才考虑 `--allow-write`，且服务端必须同时开启 `EnableWriteOperations = true`。
-- 不要猜测实体名或列名；先列目录、再查结构。不要编造不存在的工具或参数。
+LiteOrm MCP 服务以 `liteorm_` 开头的工具和 `liteorm://` 资源对外提供能力：元数据查询、Expr 校验、数据查询与（可选开启的）数据写入。使用支持 MCP 的客户端连接部署方提供的地址即可。
 
-## 安全与操作约束
+### 1.1 Streamable HTTP
 
-1. **默认只读**：未获得用户明确确认时，不执行 `insert` / `update` / `delete` / `update-where`。
-2. **写操作双重门控**：MCP 工具侧需要服务端/CLI 开启写能力；CLI 命令侧还需要 `--allow-write`。任一未开启都会失败。
-3. **禁止误删**：`delete` 必须提供 `id` 或 `filter`；绝不要为了“先跑通”构造会命中全表的删除/更新条件。
-4. **不执行任意 SQL**：LiteOrm MCP/CLI 只支持结构化 Expr 与实体接口，不支持原始 SQL 执行或 SQL 预览。
-5. **分页限制**：`take` 受服务端 `MaxRows`（默认 200）限制；大结果集请主动分页并设置合理的 `take`。
-6. **敏感数据**：输出可能包含业务数据，仅向用户展示必要字段/行；不要把连接串、令牌写入日志或回复。
+- 连接地址：部署方提供的 MCP 端点，通常为 `http://host:5000/mcp`（或 HTTPS）。
+- 鉴权：需要时在请求头携带 `X-Api-Key: <api-key>` 或 `Authorization: Bearer <ticket>`。
 
-## 推荐工作流程
+常见 MCP 客户端配置：
 
-1. **发现实体**：调用 `liteorm_list_entities`（可带 `keyword` / `dataSource`）或 `liteorm-cli entity list`。
-2. **查看结构**：调用 `liteorm_describe_entity` 获取表名、列名/属性名、主键、自增、可写列、关联表；调用 `liteorm_list_services` / `liteorm_describe_service` 查看服务接口元数据。
-3. **构造并校验条件**：用 Expr JSON 构造 `filter` 或 `updateExpr`，先调用 `liteorm_validate_expr`（`mode` 默认 `query`，可用 `minimum` / `any`）确认 `valid=true`。
-4. **读取数据**：`liteorm_query` / `liteorm_count` / `liteorm_get`；按需使用 `orderBy`、`skip`、`take`、`includeTotal`、`tableArgs`。
-5. **写入数据（仅在用户确认后）**：`liteorm_insert` / `liteorm_update` / `liteorm_update_where` / `liteorm_delete`，执行后核对返回的 `success`、`affected` 或回写主键。
-6. **汇总结果**：向用户说明查询到的实体、条件、行数/影响行数与关键结果；出错时原样保留服务端错误信息并给出修正建议。
-
-## MCP 工具与资源
-
-### 元数据工具（只读）
-
-| 工具 | 必填参数 | 可选参数 | 用途 |
-|-|-|-|-|
-| `liteorm_list_entities` | 无 | `keyword`, `dataSource` | 列出 `[Table]` 实体摘要（短名、表名、数据源、列数、主键） |
-| `liteorm_describe_entity` | `entity` | 无 | 查看实体列、主键、自增、时间戳、可写列、关联表 |
-| `liteorm_list_services` | 无 | `keyword` | 列出 `[Service]` 服务接口摘要 |
-| `liteorm_describe_service` | `service` | 无 | 查看服务方法/参数元数据，支持泛型服务名（如 `IEntityViewService<User>`） |
-
-### Expr 工具
-
-- `liteorm_validate_expr`：`expr`（必填，JSON 对象或 JSON 字符串）、`entity?`、`mode?`（`query` 默认 / `minimum` / `any`）；返回 `valid`、`exprType`、`error?`。
-- Expr JSON 使用 LiteOrm 极简格式，例如：
-  ```json
-  {"==":[{"#":"Name"},{"@":"alice"}]}
-  ```
-  `{"#":"Name"}` 引用属性，`{"@":value}` 表示变量值，常量标量直接裸写，`{"&":[...]}` / `{"|":[...]}` / `{"!":<expr>}` 表示逻辑组合，二元运算写作 `{"<op>":[Left,Right]}`。校验通过不代表已执行 SQL。
-
-### 数据工具
-
-| 工具 | 写 | 参数 | 返回 |
-|-|-|-|-|
-| `liteorm_query` | 否 | `entity`, `filter?`, `orderBy?`, `skip?`, `take?`, `tableArgs?`, `includeTotal?` | `items`, `count`, `total?`, `skip`, `take` |
-| `liteorm_count` | 否 | `entity`, `filter?`, `tableArgs?` | `count` |
-| `liteorm_get` | 否 | `entity`, `id`, `tableArgs?` | `found`, `entity?` |
-| `liteorm_insert` | **是** | `entity`, `data`, `tableArgs?` | `success`, `entity`（含回写主键） |
-| `liteorm_update` | **是** | `entity`, `data`, `tableArgs?` | `success` |
-| `liteorm_delete` | **是** | `entity`, `id?` 或 `filter?`, `tableArgs?` | `success`, `affected` |
-| `liteorm_update_where` | **是** | `entity`, `updateExpr`, `tableArgs?` | `affected` |
-
-补充说明：
-- `orderBy` 支持 `[{field, descending?}]` 或字符串 `"Age:desc,Name"`。
-- `id`：单主键传标量（`1` 或 `"abc"`）；复合主键按主键属性顺序传数组。
-- `data`：实体 JSON 对象（camelCase 或 PascalCase），`update` 时必须包含主键。
-- `tableArgs`：分表表名参数；`insert`/`update` 仅对实现 `IArged` 的实体生效。
-- 关闭写能力时，4 个写工具不会出现在 `tools/list` 中。
-
-### 资源
-
-- `liteorm://entities`、`liteorm://entities/{entity}`
-- `liteorm://services`、`liteorm://services/{service}`
-
-资源返回 `application/json` 文本，内容等同于对应元数据工具。
-
-## CLI 快速参考
-
-```bash
-# 配置远端（或每条命令加 --remote http://host:port）
-export LITEORM_REMOTE=http://localhost:5000
-
-liteorm-cli entity list --keyword User
-liteorm-cli entity describe User
-liteorm-cli service list
-liteorm-cli service describe IEntityViewService
-
-liteorm-cli expr validate --entity User --expr '{"==":[{"#":"Name"},{"@":"alice"}]}'
-
-liteorm-cli data query --entity User \
-  --filter '{">=":[{"#":"Age"},{"@":18}]}' \
-  --order-by "Age:desc" --skip 0 --take 10 --include-total
-
-liteorm-cli data count --entity User --filter '{"==":[{"#":"Name"},{"@":"alice"}]}'
-liteorm-cli data get --entity User --id 1
-
-# 写操作：CLI 侧必须有 --allow-write，服务端也必须 EnableWriteOperations=true
-liteorm-cli data insert --entity User --data '{"name":"alice","age":18}' --allow-write
-liteorm-cli data update --entity User --data '{"id":1,"name":"alice2","age":19}' --allow-write
-liteorm-cli data delete --entity User --id 1 --allow-write
-liteorm-cli data update-where --entity User --update-expr @update.json --allow-write
+```json
+{
+  "mcpServers": {
+    "liteorm": {
+      "type": "streamable-http",
+      "url": "http://localhost:5000/mcp",
+      "headers": {
+        "X-Api-Key": "<api-key>"
+      }
+    }
+  }
+}
 ```
 
+### 1.2 stdio 代理（通过 liteorm-cli）
+
+无法直接连接 HTTP MCP 端点时，用 `liteorm-cli mcp serve` 代理到远程 LiteOrm 服务：
+
+```json
+{
+  "mcpServers": {
+    "liteorm": {
+      "command": "liteorm-cli",
+      "args": ["mcp", "serve", "--remote", "http://localhost:5000"],
+      "env": {
+        "LITEORM_API_KEY": "<api-key>"
+      }
+    }
+  }
+}
+```
+
+stdio 代理常用启动参数：
+
+| 参数 | 说明 |
+|------|------|
+| `--remote <uri>` | 远程 LiteOrm 服务地址（也可用环境变量 `LITEORM_REMOTE`） |
+| `--api-key <key>` | API Key（或环境变量 `LITEORM_API_KEY`） |
+| `--api-key-header <name>` | API Key 请求头名（默认 `X-Api-Key`） |
+| `--api-key-login` | 用 API Key 调登录接口换取 Bearer 票据 |
+| `--username <name>` / `--password <password>` | 用户名密码登录换取 Bearer 票据 |
+| `--header "Name: Value"` | 附加任意 HTTP 请求头（可重复），例如 `--header "Authorization: Bearer <ticket>"` |
+| `--allow-write` | 暴露写工具；服务端也必须开启写能力，否则不会生效 |
+| `--invoke-path <path>` | 远程调用路径（默认 `api/remote/invoke`） |
+
+### 1.3 鉴权
+
+- 鉴权为可选项，由服务端部署配置。需要时优先在请求头携带 API Key（默认请求头 `X-Api-Key`）。
+- 需要 Bearer 票据时，可先调用登录接口 `POST /api/remote/signin`，请求体为 `{"grantType":0,"username":"alice","password":"<password>"}`（`grantType`：`0`=用户名密码，`1`=API Key，字段为 `apiKey`）；成功返回 `{"Success":true,"Ticket":"<ticket>"}`，后续请求携带 `Authorization: Bearer <ticket>`。使用 stdio 代理时可直接传 `--api-key-login`、`--username`/`--password`，由代理自动登录。
+- HTTP `401`：缺少或无效凭据，重新提供 API Key / Bearer 票据或重新登录。
+- HTTP `403`：已认证但无权限（角色/策略不足），停止重试并提示用户。
+
+## 2. 工具完整目录与调用示例
+
 约定：
-- JSON 入参支持内联文本或 `@path` 文件。
-- `--id` 优先按 JSON 字面量解析（`123` / `true` / `[1,"a"]`），解析失败按字符串处理。
-- `--order-by` 支持 `Field:asc,Other:desc`、`-Field`、`Field desc`。
-- 成功输出格式化 JSON 到 stdout；失败写 stderr。退出码：`0` 成功、`1` 执行错误、`2` 用法错误、`130` 取消。
-- `liteorm-cli mcp serve [--allow-write]` 通过 SDK stdio 运行 MCP 服务，供 MCP 客户端以子进程方式连接。
+- 每个示例给出工具名与 `arguments` 参数对象；通过 MCP 客户端调用对应工具并传入该参数对象即可，返回结果为 JSON。
+- 工具返回 JSON 结果；若客户端仅以文本展示，则解析文本中的 JSON。调用失败时根据错误信息修正参数后重试。
+- 若服务端下发业务约束说明（`instructions`），其中可能包含写前确认、禁止改价等要求，必须遵守。
+- JSON 参数（`filter`、`expr`、`updateExpr`）既可传 JSON 对象，也可传 JSON 字符串；推荐直接传对象，避免二次转义。
+- `entity` 参数使用 `liteorm_list_entities` 返回的实体短名 `name`（或 `describe_entity` 可识别的名称）；Expr 的 `$table` / `$update.$table` 使用元数据里的 `fullName`。
+- `data` 为实体 JSON 对象，属性名 camelCase 或 PascalCase 均可（默认输出 camelCase）。
+- 所有 `tableArgs` 仅在实体配置了分表参数时使用，数组元素为字符串。
 
-## 常见失败与处理
+### 2.1 元数据（只读）
 
-- **缺少 remote / 用法错误**：退出码 `2`；检查 `--remote` 或 `LITEORM_REMOTE`，并补全必填参数。
-- **HTTP 401 / 403**：确认 `--api-key`/`LITEORM_API_KEY` 或 `--header` 凭据有效、请求头名称与服务端一致、绑定用户具备所需角色。
-- **实体未找到**：先重新 `liteorm_list_entities` 确认实体短名，再 `liteorm_describe_entity`。
-- **Expr 非法**：根据 `liteorm_validate_expr` 返回的 `error` 修正字段名、操作符或 JSON 结构。
-- **写操作被拒绝**：确认用户已授权写操作、CLI 命令带 `--allow-write`，且服务端 `EnableWriteOperations = true`。
-- **连接失败 / HTTP 错误**：检查服务端地址、`api/remote/invoke` 路径、网络与认证配置；不要把错误中的敏感内容扩散。
+| 工具 | 必填 | 可选 | 返回 |
+|------|------|------|------|
+| `liteorm_list_entities` | 无 | `keyword`, `dataSource` | `entities[]`：`name`、`typeName`、`fullName`、`description`、`tableName`、`dataSource`、`columnCount`、`primaryKeyColumns` |
+| `liteorm_describe_entity` | `entity` | 无 | 实体结构：`description`、`tableName`、`dataSource`、`columns[]`（含 `description`）、`primaryKeyColumns`、`identityColumn`、`timestampColumn`、`insertableColumns`、`updatableColumns`、`joins[]` 等 |
+| `liteorm_list_services` | 无 | `keyword` | `services[]`：`name`、`fullName`、`description`、`methodCount`、`allowAnonymous`、`allowRoles` |
+| `liteorm_describe_service` | `service` | 无 | 服务结构：`description`、`methods[]`（`name`、`declaredName`、`returnType`、`description`、`isAsync`、`parameters[]` 含 `description`） |
+
+**`liteorm_list_entities` 调用：**
+
+```json
+{
+  "name": "liteorm_list_entities",
+  "arguments": {"keyword": "Order"}
+}
+```
+
+返回字段示例：
+
+```json
+{
+  "entities": [
+    {
+      "name": "Order",
+      "typeName": "Order",
+      "fullName": "MyApp.Models.Order",
+      "description": "订单",
+      "tableName": "Orders",
+      "dataSource": "Main",
+      "columnCount": 8,
+      "primaryKeyColumns": ["Id"]
+    }
+  ]
+}
+```
+
+**`liteorm_describe_entity` 调用：**
+
+```json
+{
+  "name": "liteorm_describe_entity",
+  "arguments": {"entity": "Order"}
+}
+```
+
+关键字段：
+- `description`：实体描述（来自实体类型上的 `System.ComponentModel.DescriptionAttribute`；列、关联表、服务、方法、参数也有对应 `description`，未声明时为 `null`）。
+- `columns[]`：`propertyName`（Expr 中 `#` 必须用它）、`columnName`、`propertyType`、`description`、`dbType`、`mode`、`isPrimaryKey`、`isIdentity`、`isComputed`、`isTimestamp`、`isIndex`、`isUnique`、`allowNull`、`length`、`defaultValue`、`hasExpression`、`hasConstantFilter`。
+- 写操作参考 `insertableColumns` / `updatableColumns` / `identityColumn` / `timestampColumn`；不要写入未列出的列（计算列、只读列）。
+
+**`liteorm_list_services` / `liteorm_describe_service` 调用：**
+
+```json
+{
+  "name": "liteorm_list_services",
+  "arguments": {"keyword": "Order"}
+}
+```
+
+```json
+{
+  "name": "liteorm_describe_service",
+  "arguments": {"service": "IEntityViewService<Order>"}
+}
+```
+
+`service` 支持非泛型短名和 `IEntityViewService<Order>` 这样的泛型形式；方法 `name` 为服务方法调用名。
+
+### 2.2 Expr 校验
+
+`liteorm_validate_expr` 参数：
+
+| 参数 | 必填 | 说明 |
+|------|------|------|
+| `expr` | 是 | Expr JSON（对象或 JSON 字符串） |
+| `entity` | 否 | 可选实体名，用于校验实体存在 |
+| `mode` | 否 | `query`（默认，允许完整查询片段及函数）/ `minimum`（仅基础值/逻辑/排序/分页，不允许函数）/ `any`（仅反序列化） |
+
+返回：`valid`（bool）、`exprType`（解析出的表达式类型名）、`error`（失败时）。
+
+```json
+{
+  "name": "liteorm_validate_expr",
+  "arguments": {
+    "entity": "Order",
+    "expr": {
+      "&": [
+        {"==": [{"#": "CustomerName"}, {"@": "张三"}]},
+        {"==": [{"#": "Status"}, {"@": "Pending"}]}
+      ]
+    }
+  }
+}
+```
+
+成功结果示例：`{"valid": true, "exprType": "AndExpr"}`（`exprType` 为解析出的表达式类型名）。失败时 `valid=false` 且带 `error`。该工具只校验表达式结构与实体存在性，不生成或执行 SQL；校验通过后仍需字段名正确。
+
+### 2.3 数据查询（只读）
+
+| 工具 | 必填 | 可选 | 返回 |
+|------|------|------|------|
+| `liteorm_query` | `entity` | `filter`（LogicExpr JSON）、`orderBy`、`skip`、`take`、`tableArgs`、`includeTotal` | `items`、`count`、`total?`、`skip`、`take` |
+| `liteorm_count` | `entity` | `filter`、`tableArgs` | `count` |
+| `liteorm_get` | `entity`, `id` | `tableArgs` | `found`、`entity?` |
+
+`liteorm_query` 参数细节：
+- `filter`：LogicExpr JSON（条件本身，不要包 `$where`）；不传表示不加条件。
+- `orderBy`：两种形式任选：
+  - 字符串：`"CreatedAt:desc,CustomerName"`（字段属性名，`:desc` 降序，默认升序）
+  - 数组：`[{"field":"CreatedAt","descending":true},{"field":"CustomerName","descending":false}]`
+- `skip`：默认 0。
+- `take`：返回行数；不传或超过服务端 `MaxRows`（默认 200）时按上限截断。返回的 `take` 是实际使用值。
+- `includeTotal`：为 `true` 时额外返回符合筛选条件的 `total`（可能增加一次 count 查询开销）。
+- `tableArgs`：分表表名参数数组。
+
+完整调用示例：
+
+```json
+{
+  "name": "liteorm_query",
+  "arguments": {
+    "entity": "Order",
+    "filter": {
+      "&": [
+        {"==": [{"#": "CustomerName"}, {"@": "张三"}]},
+        {"in": [{"#": "Status"}, {"@": ["Pending", "Paid"]}]},
+        {"contains": [{"#": "OrderNo"}, {"@": "A2026"}]}
+      ]
+    },
+    "orderBy": [{"field": "CreatedAt", "descending": true}],
+    "skip": 0,
+    "take": 10,
+    "includeTotal": true
+  }
+}
+```
+
+返回结果示例：
+
+```json
+{
+  "items": [
+    {"id": 1, "orderNo": "A2026001", "customerName": "张三", "status": "Pending", "amount": 268.0}
+  ],
+  "count": 1,
+  "total": 1,
+  "skip": 0,
+  "take": 10
+}
+```
+
+**`liteorm_count`：**
+
+```json
+{
+  "name": "liteorm_count",
+  "arguments": {
+    "entity": "Order",
+    "filter": {"==": [{"#": "Status"}, {"@": "Pending"}]}
+  }
+}
+```
+
+返回：`{"count": 12}`。
+
+**`liteorm_get`：**
+
+```json
+{
+  "name": "liteorm_get",
+  "arguments": {"entity": "Order", "id": 1}
+}
+```
+
+- 单主键 `id` 传标量（数字/字符串等）；复合主键按主键属性顺序传数组，如 `{"entity":"OrderItem","id":[1,"SKU001"]}`。
+- 返回 `{"found": true, "entity": {...}}`；未找到时 `found=false`（`entity` 为 `null`/缺省）。
+
+### 2.4 数据写入（需服务端开启写工具 + 用户确认）
+
+四个写工具均仅在开放写能力时出现；调用前先列出工具确认其存在，并向用户确认影响范围。写工具不会出现在只读实例中。
+
+| 工具 | 必填 | 可选 | 返回 |
+|------|------|------|------|
+| `liteorm_insert` | `entity`, `data` | `tableArgs` | `success`、`entity`（含回写主键） |
+| `liteorm_update` | `entity`, `data` | `tableArgs` | `success` |
+| `liteorm_delete` | `entity`，且 `id` 或 `filter` 至少一个 | `tableArgs` | `success`、`affected` |
+| `liteorm_update_where` | `entity`, `updateExpr` | `tableArgs` | `affected` |
+
+**`liteorm_insert`：**
+
+```json
+{
+  "name": "liteorm_insert",
+  "arguments": {
+    "entity": "Order",
+    "data": {
+      "orderNo": "A2026004",
+      "customerName": "王五",
+      "status": "Pending",
+      "amount": 128.5
+    }
+  }
+}
+```
+
+返回：`{"success": true, "entity": {"id": 4, "orderNo": "A2026004", "customerName": "王五", "status": "Pending", "amount": 128.5}}`（自增主键会回写到 `entity`）。`data` 中不要传计算列；主键若为自增可省略。
+
+**`liteorm_update`：**
+
+```json
+{
+  "name": "liteorm_update",
+  "arguments": {
+    "entity": "Order",
+    "data": {"id": 1, "status": "Shipped", "amount": 268.0}
+  }
+}
+```
+
+`data` 必须包含主键；只修改传入的属性。返回：`{"success": true}`。
+
+**`liteorm_delete`（按主键）：**
+
+```json
+{
+  "name": "liteorm_delete",
+  "arguments": {"entity": "Order", "id": 1}
+}
+```
+
+**`liteorm_delete`（按条件）：**
+
+```json
+{
+  "name": "liteorm_delete",
+  "arguments": {
+    "entity": "Order",
+    "filter": {
+      "&": [
+        {"==": [{"#": "OrderNo"}, {"@": "A2026001"}]},
+        {"==": [{"#": "Status"}, {"@": "Cancelled"}]}
+      ]
+    }
+  }
+}
+```
+
+返回：`{"success": true, "affected": 1}`。`id` 与 `filter` 至少提供一个，否则被拒绝；不要构造会命中全表的条件。
+
+**`liteorm_update_where`：**
+
+```json
+{
+  "name": "liteorm_update_where",
+  "arguments": {
+    "entity": "Order",
+    "updateExpr": {
+      "$update": {"$table": "MyApp.Models.Order"},
+      "Sets": [
+        {"Status": {"@": "Processed"}},
+        {"Amount": {"+": [{"#": "Amount"}, {"@": 1}]}}
+      ],
+      "Where": {"==": [{"#": "Status"}, {"@": "Pending"}]}
+    }
+  }
+}
+```
+
+返回：`{"affected": 3}`。`updateExpr` 必须是完整 UpdateExpr JSON，包含 `$update`（其 `$table` 用实体 `fullName`）、`Sets`、`Where`；`entity` 与 `$update.$table` 必须指向同一实体。
+
+### 2.5 资源（只读）
+
+| URI | 内容 |
+|-----|------|
+| `liteorm://entities` | 实体目录摘要（等同 `liteorm_list_entities`） |
+| `liteorm://entities/{entity}` | 实体结构（等同 `liteorm_describe_entity`） |
+| `liteorm://services` | 服务目录摘要（等同 `liteorm_list_services`） |
+| `liteorm://services/{service}` | 服务结构（等同 `liteorm_describe_service`） |
+
+这些资源可在 MCP 客户端中读取，返回 JSON 文本（与对应元数据工具内容一致）；目标不存在时读取失败。
+
+## 3. 推荐调用流程与安全约束
+
+推荐流程：
+1. 不确定实体/字段时，先调用 `liteorm_list_entities` / `liteorm_describe_entity`（或读取对应资源）；不要猜字段名。
+2. 构造 `filter` 后先调用 `liteorm_validate_expr` 校验；需要计数时用 `liteorm_count`，分页用 `liteorm_query` 的 `skip`/`take`，必要时 `includeTotal=true`。
+3. 写操作（`insert`/`update`/`delete`/`update_where`）必须获得用户明确确认；执行前复述操作对象与条件，执行后向用户报告成功与否、影响行数或回写主键；写工具只在服务端（及代理）开启写能力时可用，不存在则不要尝试调用。
+4. 任何错误先根据错误文本修正参数；`401/403` 不要盲目重试。
+
+安全约束：
+- 默认只读；未获用户确认绝不写数据。
+- `delete` 必须提供 `id` 或 `filter`；避免无条件更新（`update_where` 的 `Where` 必须写明确条件）；不要为了“先跑通”执行全表删除/更新。
+- 不执行原始 SQL（MCP 服务不提供 SQL 执行）；`filter` 与 `updateExpr` 只使用结构化表达式。
+- 运行期/用户输入值统一写成 `{"@": value}` 参数化变量；不要把外部输入拼成 SQL 或裸常量。
+- `$fn` / `$agg` 禁止使用 `DROP`、`TRUNCATE`、`DELETE`、`INSERT`、`UPDATE`、`UNION`、`SET` 等名称；未注册函数会透传为 SQL 函数名，目标数据库未必支持，服务端也可能拒绝。
+- 大结果集主动分页并设置合理 `take`（不超过服务端 `MaxRows`）；结果可能含敏感数据，只向用户展示必要字段。
+
+---
+
+## 4. Expr JSON 完整参考
+
+MCP 数据工具中：
+- `filter`（`liteorm_query` / `liteorm_count` / `liteorm_delete`）与 `liteorm_validate_expr` 的 `expr`：通常是 **LogicExpr JSON**。
+- `updateExpr`（`liteorm_update_where`）：完整的 **UpdateExpr JSON**（必须含 `$update`、`Sets`、`Where`）。
+- `liteorm_validate_expr` 的 `query` 模式还接受完整查询片段（`$from` / `$where` / `$select` 等，见 4.5）。
+
+### 4.1 基本规则
+
+- **使用属性名，不用数据库列名**：先调用 `liteorm_describe_entity` 查看 `columns[].propertyName`；名称匹配通常忽略大小写。
+- **带表别名的属性**：`{"#":"u.Name"}`（点号前为别名，点号后为属性名）。
+- **运行期值用 `{"@": value}`**：参数化，适合所有外部输入。
+- **常量直接裸写**：`42`、`"abc"`、`true`、`[1,2,3]`、`null`（反序列化为 `IsConst=true` 常量）。
+- **只允许极简格式**：历史版本格式仅兼容读取，新请求不得生成。
+- **对象即语法**：JSON 对象被解析为表达式节点；字典类型常量必须写成 `{"$const": {...}}`。
+- **类型化值**：`DateTime`、`DateTimeOffset`、`TimeSpan`、`Guid`、`byte[]` 用类型标记（见 4.2），否则可能只得到字符串。
+- **嵌套即优先级**：二元运算固定为 `{"<op>":[Left,Right]}`，复杂运算通过嵌套表达。
+- **`filter` 只写条件**：排序/分页由 `liteorm_query` 参数传入，不要把 `$section`/`$orderby` 塞进 `filter`。
+
+### 4.2 标记与值表达式
+
+| 标记 | 含义 | 示例 |
+|-----|------|------|
+| `#` | 属性引用 | `{"#":"Name"}`、`{"#":"u.Name"}` |
+| `@` | 变量值（参数化，`IsConst=false`） | `{"@":42}`、`{"@":"alice"}` |
+| 直接值 | 常量标量/数组/`null`（`IsConst=true`） | `42`、`"abc"`、`true`、`[1,2,3]`、`null` |
+| `$const` | 常量字典（仅字典常量使用） | `{"$const":{"a":1}}` |
+| `$datetime` 等 | 已映射 CLR 类型标记（常量） | `{"$datetime":"2024-01-15T10:30:45Z"}` |
+| `<op>` | 二元运算 | `{"==":[{"#":"Age"},{"@":18}]}`、`{"+":[{"#":"X"},{"@":1}]}` |
+| `&` / `\|` / `!` | 逻辑与 / 或 / 非 | `{"&":[...]}`、`{"\|":[...]}`、`{"!":<expr>}` |
+| `$fn` / `$agg` | 普通函数 / 聚合函数 | `{"$fn":["ToUpper",{"#":"Name"}]}`、`{"$agg":["COUNT",{"#":"Id"}]}` |
+| `$table` / `$from` / `$join` / `$where` / `$group` / `$having` / `$select` / `$orderby` / `$section` / `$update` / `$delete` / `$cte` | SQL 片段/语句节点 | 见 4.5 |
+| `$` | 特殊表达式标记 | `{"$":"sql","Key":"...","Arg":...}`、`{"$":"unary","Distinct":...}`、`{"$":"set","List":[...]}` |
+
+**常量值（`IsConst=true`）：**
+
+```json
+42
+```
+```json
+"hello"
+```
+```json
+true
+```
+```json
+null
+```
+```json
+[1, 2, 3]
+```
+```json
+{"$const": {"a": 1}}
+```
+```json
+{"$datetime": "2024-01-15T10:30:45Z"}
+```
+```json
+{"$datetimeoffset": "2024-01-15T10:30:45+08:00"}
+```
+```json
+{"$timespan": "01:00:00"}
+```
+```json
+{"$guid": "6f9619ff-8b86-d011-b42d-00c04fc964ff"}
+```
+```json
+{"$bytes": "AQID/w=="}
+```
+
+**变量值（`IsConst=false`，参数化）：**
+
+```json
+{"@": 42}
+```
+```json
+{"@": "alice"}
+```
+```json
+{"@": [1, 2, "a"]}
+```
+```json
+{"@": null}
+```
+```json
+{"@": {"$datetime": "2024-01-15T10:30:45Z"}}
+```
+```json
+{"@": {"$guid": "6f9619ff-8b86-d011-b42d-00c04fc964ff"}}
+```
+```json
+{"@": {"$bytes": "AQID/w=="}}
+```
+
+> `{"$bytes": "..."}` 内为 Base64 字符串。传递外部输入时优先使用 `{"@": ...}`，而不是裸常量。
+
+### 4.3 操作符
+
+**逻辑/比较操作符**（`LogicBinaryExpr`），左右两侧为值表达式：
+
+| 操作符 | 含义 | 示例 |
+|--------|------|------|
+| `==` | 等于 | `{"==":[{"#":"Status"},{"@":"Pending"}]}` |
+| `!=` | 不等于 | `{"!=":[{"#":"Deleted"},true]}` |
+| `>` / `>=` / `<` / `<=` | 大于 / 大于等于 / 小于 / 小于等于 | `{">=":[{"#":"Age"},{"@":18}]}` |
+| `in` | 属于集合或子查询 | `{"in":[{"#":"Status"},{"@":["Pending","Paid"]}]}` |
+| `notin` | 不属于 | `{"notin":[{"#":"Role"},{"@":["Guest"]}]}` |
+| `like` | LIKE 模式匹配（模式需自带通配符） | `{"like":[{"#":"Name"},{"@":"A%"}]}` |
+| `notlike` | 不匹配 LIKE 模式 | `{"notlike":[{"#":"Name"},{"@":"Test%"}]}` |
+| `contains` | 包含子串（自动加通配符并转义特殊字符） | `{"contains":[{"#":"Name"},{"@":"adm"}]}` |
+| `notcontains` | 不包含子串 | `{"notcontains":[{"#":"Name"},{"@":"test"}]}` |
+| `startswith` / `endswith` | 前缀 / 后缀匹配 | `{"startswith":[{"#":"Code"},{"@":"SO"}]}` |
+| `notstartswith` / `notendswith` | 非前缀 / 非后缀匹配 | `{"notendswith":[{"#":"Code"},{"@":"X"}]}` |
+| `regexp` | 正则匹配 | `{"regexp":[{"#":"Code"},{"@":"^[A-Z]{2}[0-9]+$"}]}` |
+| `notregexp` | 正则不匹配 | `{"notregexp":[{"#":"Code"},{"@":"^X"}]}` |
+
+特殊写法：
+- **IS NULL / IS NOT NULL**：与 `null` 比较会自动生成：
+
+  ```json
+  {"==": [{"#": "DeletedAt"}, null]}
+  ```
+
+  ```json
+  {"!=": [{"#": "DeletedAt"}, null]}
+  ```
+
+- **BETWEEN**：没有单独操作符，等价于 `>=` AND `<=`：
+
+  ```json
+  {"&": [
+    {">=": [{"#": "Age"}, {"@": 18}]},
+    {"<=": [{"#": "Age"}, {"@": 65}]}
+  ]}
+  ```
+
+- **IN 子查询**：右侧也可以是完整 SQL 片段：
+
+  ```json
+  {"in": [
+    {"#": "DeptId"},
+    {"$select": {"$from": {"$table": "MyApp.Models.Department"}}, "Selects": [{"Value": {"#": "Id"}}]}
+  ]}
+  ```
+
+**值运算操作符**（`ValueBinaryExpr`）：
+
+| 操作符 | 含义 | 示例 |
+|--------|------|------|
+| `+` | 加法 | `{"+":[{"#":"Age"},{"@":1}]}` |
+| `-` | 减法 | `{"-":[{"#":"EndTime"},{"#":"StartTime"}]}` |
+| `*` | 乘法 | `{"*":[{"#":"Price"},{"#":"Quantity"}]}` |
+| `/` | 除法 | `{"/":[{"#":"Total"},{"@":2}]}` |
+| `%` | 取余 | `{"%":[{"#":"Id"},{"@":2}]}` |
+| `\|\|` | 字符串连接 | `{"\|\|":[{"#":"FirstName"}," ",{"#":"LastName"}]}` |
+
+> 字符串拼接推荐显式使用 `{"||": [...]}` 或 `{"$fn": ["Concat", ...]}`，不要依赖 `+` 做字符串拼接。
+
+### 4.4 逻辑组合与函数
+
+**逻辑组合：**
+
+```json
+{"&": [{"==": [{"#": "Status"}, {"@": "Pending"}]}, {">=": [{"#": "Amount"}, {"@": 100}]}]}
+```
+```json
+{"|": [{"==": [{"#": "Status"}, {"@": "A"}]}, {"==": [{"#": "Status"}, {"@": "B"}]}]}
+```
+```json
+{"!": {"==": [{"#": "IsDeleted"}, true]}}
+```
+
+**普通函数（`$fn: [函数名, 参数...]`）：**
+
+```json
+{"$fn": ["Now"]}
+```
+```json
+{"$fn": ["ToUpper", {"#": "Name"}]}
+```
+```json
+{"$fn": ["AddDays", {"$fn": ["Now"]}, {"@": -7}]}
+```
+```json
+{"$fn": ["Substring", {"#": "Name"}, 0, 3]}
+```
+```json
+{"$fn": ["Format", {"#": "CreatedTime"}, "yyyy-MM-dd"]}
+```
+
+**聚合函数（`$agg: [函数名, 参数...]`）：**
+
+```json
+{"$agg": ["COUNT", {"#": "Id"}]}
+```
+```json
+{"$agg": ["SUM", {"#": "Amount"}]}
+```
+```json
+{"$agg": ["SUM", {"$": "unary", "Distinct": {"#": "Amount"}}]}
+```
+
+**CASE WHEN 条件值：**
+
+```json
+{"$fn": [
+  "CASE",
+  {"<": [{"#": "Age"}, {"@": 18}]}, "Minor",
+  {"<": [{"#": "Age"}, {"@": 60}]}, "Adult",
+  "Senior"
+]}
+```
+
+**窗口函数（`Over(内层函数, 分区列表, 排序列表, [frame])`）：**
+
+```json
+{"$fn": [
+  "Over",
+  {"$agg": ["SUM", {"#": "Amount"}]},
+  {"$": "set", "List": [{"#": "DeptId"}]},
+  {"$": "set", "List": [{"$": "orderbyitem", "Field": {"#": "CreatedTime"}, "Asc": true}]}
+]}
+```
+
+- `$fn` 表示普通函数，`$agg` 表示聚合函数；两者数组第一个元素为函数名，其余为参数。
+- 聚合参数中的 `DISTINCT` 用 `{"$": "unary", "Distinct": <expr>}` 表示。
+- 标量 `Max` / `Min` 用 `$fn`（生成 `GREATEST` / `LEAST`，SQLite 为 `max` / `min`）；聚合 `MAX` / `MIN` 用 `$agg`。
+
+### 4.5 特殊表达式、查询片段与 UpdateExpr
+
+| 结构 | 极简 JSON 形状 | 说明 |
+|------|----------------|------|
+| 一元表达式 | `{"$":"unary","Distinct":<expr>}` | `DISTINCT`；其他一元运算不常用，建议用值运算替代 |
+| 值集合 | `{"$":"set","List":[...]}` 或 `{"$":"set","Concat":[...]}` | `List` 用于列表/分区；`Concat` 用于拼接 |
+| 动态 SQL 片段 | `{"$":"sql","Key":"ServerRegisteredKey","Arg":{...}}` | 必须由服务端预先注册 key；MCP 不提供任意 SQL；未注册时不要使用 |
+| 外键 EXISTS | `{"$":"foreign",...}` | 结构复杂，不建议手写；MCP 外部 agent 通常不需要使用 |
+| ORDER BY 项 | `{"Field":<expr>,"Asc":false}` | 内联到 `OrderBys`；省略 `Asc` 表示升序 |
+| SELECT 项 | `{"Alias":"Name","Value":<expr>}` | 内联到 `Selects`；`Alias` 可省略 |
+| CTE | `{"$cte":<SelectExpr>,"Alias":"ActiveUsers"}`；引用 `{"$cte":"ActiveUsers"}` | 同一别名首次完整定义、后续仅别名引用 |
+
+**查询片段节点**（用于 `liteorm_validate_expr` 的 `query` 模式或接受完整查询 Expr 的接口；MCP 数据工具的 `filter` 只接受 LogicExpr）：
+
+| 节点 | 极简 JSON 形状（内层片段放在 `$标记` 的键值上，自身属性与 `$标记` 同级） |
+|------|---------------------------------------------------------------------------|
+| 表 TableExpr | `{"$table":"MyApp.Models.User","TableArgs":["202601"],"Alias":"u"}`，`TableArgs`/`Alias` 可省略 |
+| FROM | `{"$from": <TableExpr 或 null>, "Joins":[...]}` |
+| JOIN 项 | `{"$join": <TableExpr>, "On": <LogicExpr>, "JoinType":"Inner"}`，`JoinType` 可省略（默认 `Left`；可选 `Inner`/`Left`/`Right`/`Full`/`Cross`） |
+| WHERE | `{"$where": <源片段或 null>, "Where": <LogicExpr>}` |
+| GROUP BY | `{"$group": <源片段>, "GroupBys":[<ValueTypeExpr>, ...]}` |
+| HAVING | `{"$having": <源片段>, "Having": <LogicExpr>}` |
+| SELECT | `{"$select": <源片段>, "Selects":[{"Alias":"...","Value":<ValueTypeExpr>}, ...]}` |
+| ORDER BY | `{"$orderby": <源片段>, "OrderBys":[{"Field":<ValueTypeExpr>,"Asc":false}, ...]}` |
+| SECTION | `{"$section": <源片段>, "Skip":0, "Take":10}` |
+| DELETE | `{"$delete": <TableExpr>, "Where": <LogicExpr>}` |
+| UPDATE | `{"$update": <TableExpr>, "Sets":[{"属性名":<ValueTypeExpr>}, ...], "Where": <LogicExpr>}` |
+| CTE 定义 | `{"$cte": <SelectExpr>, "Alias":"AliasName"}` |
+
+完整查询片段示例（条件 → 排序 → 分页，最外层为 `$section`）：
+
+```json
+{
+  "$section": {
+    "$orderby": {
+      "$where": null,
+      "Where": {
+        "&": [
+          {"==": [{"#": "Status"}, {"@": 1}]},
+          {">=": [{"#": "Amount"}, {"@": 100}]},
+          {"contains": [{"#": "OrderNo"}, {"@": "SO2026"}]}
+        ]
+      }
+    },
+    "OrderBys": [
+      {"Field": {"#": "Amount"}, "Asc": false},
+      {"Field": {"#": "Id"}, "Asc": false}
+    ]
+  },
+  "Skip": 20,
+  "Take": 20
+}
+```
+
+说明：
+- 不指定表时 `$where` 的值写 `null`；多层片段通过各层 `$标记` 的键值嵌套，外层自身属性与 `$标记` 同级。
+- MCP 查询工具的 `filter` 只传条件 LogicExpr 本身；要在 MCP 中排序/分页请用 `orderBy`、`skip`、`take` 参数。
+
+**UpdateExpr JSON（`liteorm_update_where` 的 `updateExpr`，必须完整）：**
+
+```json
+{
+  "$update": {"$table": "MyApp.Models.User"},
+  "Sets": [
+    {"Age": {"+": [{"#": "Age"}, {"@": 1}]}},
+    {"UpdatedAt": {"$fn": ["Now"]}}
+  ],
+  "Where": {
+    "&": [
+      {"==": [{"#": "Status"}, {"@": "Pending"}]},
+      {"<=": [{"#": "Age"}, {"@": 18}]}
+    ]
+  }
+}
+```
+
+- `$table` 使用实体元数据中的 `fullName`（`liteorm_list_entities` 返回，如 `MyApp.Models.User`）。
+- `Sets` 数组每个元素是单属性对象：键为属性名（不是列名），值为值表达式；`Where` 为 LogicExpr，必须写明确条件。
+- 工具的 `entity` 参数与 `$update.$table` 必须指向同一实体。
+
+**DeleteExpr JSON**（仅当接口接受完整 Expr / `validate` `any` 模式时使用；MCP `liteorm_delete` 直接用 `id` 或 LogicExpr `filter`）：
+
+```json
+{
+  "$delete": {"$table": "MyApp.Models.User"},
+  "Where": {"==": [{"#": "Id"}, {"@": 123}]}
+}
+```
+
+### 4.6 内置函数完整参考
+
+LiteOrm 为各数据库注册了常用函数处理器；未注册函数走默认渲染 `函数名(参数)`（标准 SQL 同名函数如 `ABS`、`ROUND`、`FLOOR`、`SQRT`、`COALESCE` 等可直接用 `$fn` 透传，但需目标数据库支持）。下表的函数名大小写不敏感，建议保持列出的写法。
+
+**系统与条件函数：**
+
+| 函数名 | 参数 | 说明 | JSON 示例 |
+|--------|------|------|-----------|
+| `Now` | 无 | 当前时间戳 | `{"$fn":["Now"]}` |
+| `Today` | 无 | 当前日期 | `{"$fn":["Today"]}` |
+| `CASE` | `条件1, 结果1, [条件2, 结果2, ...], [ELSE结果]` | 条件分支；偶数个参数时每两个一组，奇数个参数时最后一个为 ELSE | `{"$fn":["CASE",{"<":[{"#":"Age"},{"@":18}]},"Minor","Adult"]}` |
+| `CAST` | `expr, type` | 类型转换；JSON 中因第二参数需类型元数据不推荐手写 | — |
+
+**聚合函数（使用 `$agg`）：**
+
+| 函数名 | 参数 | 说明 | JSON 示例 |
+|--------|------|------|-----------|
+| `COUNT` | `expr`（如 `{"#":"Id"}` 或常量 `1`） | 计数；`DISTINCT` 用一元表达式包裹参数 | `{"$agg":["COUNT",{"#":"Id"}]}`；`{"$agg":["COUNT",{"$":"unary","Distinct":{"#":"Id"}}]}` |
+| `SUM` | `expr` | 求和 | `{"$agg":["SUM",{"#":"Amount"}]}` |
+| `AVG` | `expr` | 平均值 | `{"$agg":["AVG",{"#":"Amount"}]}` |
+| `MAX` | `expr` | 最大值（聚合；标量 `Max` 用 `$fn`） | `{"$agg":["MAX",{"#":"Amount"}]}` |
+| `MIN` | `expr` | 最小值（聚合；标量 `Min` 用 `$fn`） | `{"$agg":["MIN",{"#":"Amount"}]}` |
+| `StringAgg` | `expr, separator, [orderBy]` | 字符串聚合；各方言分别生成 `LISTAGG` / `GROUP_CONCAT` / `STRING_AGG` / `group_concat` | `{"$agg":["StringAgg",{"#":"Name"},", "]}` |
+
+**日期时间函数：**
+
+| 函数名 | 参数 | 说明 | JSON 示例 |
+|--------|------|------|-----------|
+| `AddSeconds` / `AddMinutes` / `AddHours` / `AddDays` / `AddMonths` / `AddYears` | `dateExpr, amount` | 日期加减；`amount` 为负数表示减 | `{"$fn":["AddDays",{"$fn":["Now"]},{"@":-7}]}` |
+| `DateDiffSeconds` / `DateDiffMinutes` / `DateDiffHours` / `DateDiffDays` / `DateDiffMilliseconds` | `endExpr, startExpr` | 返回 `end - start` 的时间差（单位见函数名） | `{"$fn":["DateDiffDays",{"#":"EndTime"},{"#":"StartTime"}]}` |
+| `TotalSeconds` / `TotalMinutes` / `TotalHours` / `TotalDays` / `TotalMilliseconds` | `timeSpanExpr` | 将 TimeSpan 值转换为对应单位总时长 | `{"$fn":["TotalSeconds",{"#":"Duration"}]}` |
+| `Format` | `value, format` | 按 .NET/C# 格式字符串格式化日期/时间（各方言转换实现；SQL Server 使用原生 FORMAT） | `{"$fn":["Format",{"#":"CreatedTime"},"yyyy-MM-dd"]}` |
+
+**字符串与正则函数：**
+
+| 函数名 | 参数 | 说明 | JSON 示例 |
+|--------|------|------|-----------|
+| `ToLower` | `str` | 转小写 | `{"$fn":["ToLower",{"#":"Name"}]}` |
+| `ToUpper` | `str` | 转大写 | `{"$fn":["ToUpper",{"#":"Name"}]}` |
+| `Trim` | `str [, chars]` | 去首尾空白，或去指定字符 | `{"$fn":["Trim",{"#":"Name"}]}` |
+| `TrimStart` | `str [, chars]` | 去左侧空白/字符 | `{"$fn":["TrimStart",{"#":"Name"}]}` |
+| `TrimEnd` | `str [, chars]` | 去右侧空白/字符 | `{"$fn":["TrimEnd",{"#":"Name"}]}` |
+| `IndexOf` | `str, substr [, startIndex]` | 子串首次位置，0 基 | `{"$fn":["IndexOf",{"#":"Name"},"a"]}` |
+| `Substring` | `str, startIndex [, length]` | 截取子串，startIndex 为 0 基 | `{"$fn":["Substring",{"#":"Name"},0,3]}` |
+| `Remove` | `str, length` | 生成 `LEFT(str, length)`（取左侧字符） | `{"$fn":["Remove",{"#":"Code"},4]}` |
+| `Char` | `code` | 字符编码转字符 | `{"$fn":["Char",65]}` |
+| `Concat` | `arg1, arg2, ...` | 拼接多个值 | `{"$fn":["Concat",{"#":"FirstName"}," ",{"#":"LastName"}]}` |
+| `Length` | `str` | 字符串长度；MySQL 用 `CHAR_LENGTH`，SQL Server 用 `LEN`，其他方言透传 `Length` | `{"$fn":["Length",{"#":"Name"}]}` |
+| `REGEXP_LIKE` | `input, pattern` | 正则匹配；也可直接用逻辑操作符 `regexp` | `{"$fn":["REGEXP_LIKE",{"#":"Name"},"^[A-Z]+$"]}` |
+| `REGEXP_REPLACE` | `input, pattern, replacement` | 正则替换 | `{"$fn":["REGEXP_REPLACE",{"#":"Name"},",\\d+","#"]}` |
+| `REGEXP_SUBSTR` | `input, pattern` | 提取首个匹配子串 | `{"$fn":["REGEXP_SUBSTR",{"#":"Name"},"\\d+"]}` |
+| `REGEXP_INSTR` | `input, pattern` | 匹配起始位置（数据库原生多为 1 基） | `{"$fn":["REGEXP_INSTR",{"#":"Name"},"\\d+"]}` |
+| `REGEXP_COUNT` | `input, pattern` | 匹配次数 | `{"$fn":["REGEXP_COUNT",{"#":"Name"},"\\d+"]}` |
+
+> 正则函数是否可用取决于数据库方言支持；跨方言优先用比较操作符 `regexp` / `notregexp`。
+
+**数学函数：**
+
+| 函数名 | 参数 | 说明 | JSON 示例 |
+|--------|------|------|-----------|
+| `Pow` | `x, y` | 幂（POWER） | `{"$fn":["Pow",{"#":"X"},{"@":2}]}` |
+| `Ceiling` | `x` | 向上取整 | `{"$fn":["Ceiling",{"#":"Amount"}]}` |
+| `Truncate` | `x` | 截断小数 | `{"$fn":["Truncate",{"#":"Amount"}]}` |
+| `Log` | `x` | 自然对数（Oracle/PostgreSQL 为 LN） | `{"$fn":["Log",{"#":"X"}]}` |
+| `Log10` | `x` | 以 10 为底对数 | `{"$fn":["Log10",{"#":"X"}]}` |
+| `Atan2` | `y, x` | 反正切（SQL Server 为 ATN2） | `{"$fn":["Atan2",{"#":"Y"},{"#":"X"}]}` |
+| `Max`（标量） | `a, b, ...` | 非聚合时生成 GREATEST（SQLite 为 max）；聚合最大值用 `$agg` | `{"$fn":["Max",{"#":"UpdatedAt"},{"#":"CreatedAt"}]}` |
+| `Min`（标量） | `a, b, ...` | 非聚合时生成 LEAST（SQLite 为 min）；聚合最小值用 `$agg` | `{"$fn":["Min",{"#":"StartAt"},{"#":"EndAt"}]}` |
+| `Abs` / `Round` / `Floor` / `Sqrt` / `Sin` / `Cos` / `Tan` / `Exp` / `Sign` 等 | 按函数定义 | 标准 SQL 同名函数透传为 `函数名(参数)`；需目标数据库支持 | `{"$fn":["Abs",{"#":"Balance"}]}`、`{"$fn":["Round",{"#":"Amount"},{"@":2}]}` |
+
+**JSON 函数：**
+
+| 函数名 | 参数 | 说明 | JSON 示例 |
+|--------|------|------|-----------|
+| `JsonExtract` | `jsonExpr, path` | 提取 JSON 节点 | `{"$fn":["JsonExtract",{"#":"Extra"},"$.profile"]}` |
+| `JsonValue` | `jsonExpr, path` | 提取标量值 | `{"$fn":["JsonValue",{"#":"Extra"},"$.level"]}` |
+| `JsonQuery` | `jsonExpr, path` | 提取 JSON 子文档/数组 | `{"$fn":["JsonQuery",{"#":"Extra"},"$.tags"]}` |
+| `JsonContains` | `jsonExpr, candidate` | 判断 JSON 是否包含候选（MySQL / PostgreSQL；其他方言视支持情况） | `{"$fn":["JsonContains",{"#":"Extra"},"{\"a\":1}"]}` |
+| `JsonObject` | `key1, value1, ...` | 构造 JSON 对象 | `{"$fn":["JsonObject","name",{"#":"Name"}]}` |
+| `JsonArray` | `value1, value2, ...` | 构造 JSON 数组 | `{"$fn":["JsonArray",{"#":"A"},{"#":"B"}]}` |
+| `IsJson` | `expr` | 校验是否为合法 JSON（SQLite/MySQL/Oracle/SQL Server；PostgreSQL 用其他方式） | `{"$fn":["IsJson",{"#":"Extra"}]}` |
+
+**PostgreSQL 专用函数：** `ANY(array)`、`array_to_string`、`array_append`、`jsonb_contains`、`jsonb_extract_path`、`jsonb_extract_path_text`、`jsonb_build_object`、`jsonb_build_array`（仅在 PostgreSQL 数据源使用；数组参数建议用 `{"@":[...]}` 绑定）。
+
+**窗口函数：**
+
+窗口表达式统一用 `Over`，形如 `{"$fn":["Over", 窗口函数, 分区列表, 排序列表?, frame?]}`。按部门分区、按创建时间升序的累计金额示例：
+
+```json
+{"$fn": [
+  "Over",
+  {"$agg": ["SUM", {"#": "Amount"}]},
+  {"$": "set", "List": [{"#": "DeptId"}]},
+  {"$": "set", "List": [{"$": "orderbyitem", "Field": {"#": "CreatedTime"}, "Asc": true}]}
+]}
+```
+
+| 函数名 | 参数 | 说明 |
+|--------|------|------|
+| `Over` | `func, partitionByList, [orderByList], [frame]` | 窗口函数包装；生成 `func(...) OVER (PARTITION BY ... ORDER BY ... frame)` |
+| `RowsBetween` / `RangeBetween` | `begin [, end]` | 窗口帧边界：`null` 为无边界，负数 `-n` 为 `n PRECEDING`，`0` 为 `CURRENT ROW`，正数 `n` 为 `n FOLLOWING`；两参数生成 `BETWEEN begin AND end`，如 `{"$fn":["RowsBetween",-6,0]}` |
+| `ROW_NUMBER` / `RANK` / `DENSE_RANK` / `LAG` / `LEAD` / `NTILE` / `FIRST_VALUE` / `LAST_VALUE` 等 | 按函数定义 | 作为普通 `$fn` 透传，配合外层 `Over` 使用（各数据库支持程度不同） |
+
+说明：
+- `Over` 外层的 `$fn` 中的内层聚合使用 `$agg`；分区/排序参数为 `{"$":"set","List":[...]}`。
+- 窗口/聚合函数通常用于 `$select` 投影或 HAVING；`liteorm_query.filter` 是 WHERE 行级条件，不能直接放聚合函数。
+
+## 5. 常见错误与排查
+
+- **工具返回实体不存在错误**：先 `liteorm_list_entities` / `liteorm_describe_entity` 确认实体短名/全名；`entity` 参数用短名 `name`。
+- **字段非法或查询报列不存在**：确认使用 `propertyName` 而不是 `columnName`，且大小写与元数据一致（匹配通常忽略大小写）；别名引用写成 `{"#":"u.Name"}`。
+- **Expr 解析失败**：确认是极简格式：`{"<op>":[Left,Right]}`、`{"&":[...]}`、`{"$fn":[...]}`、`{"$agg":[...]}`；`filter` 是 LogicExpr 本身，不要包 `$where`；先调用 `liteorm_validate_expr`。
+- **函数调用失败**：仅使用 4.6 节列出的内置函数；禁止 `DROP`、`TRUNCATE`、`DELETE`、`INSERT`、`UPDATE`、`UNION`、`SET` 等名称；未注册函数数据库未必支持。
+- **`update_where` 报无效 UpdateExpr**：必须提供完整 `{"$update":{"$table":"<fullName>"},"Sets":[...],"Where":{...}}`；`Sets` 是单属性对象数组；`$table` 用实体 `fullName` 而非短名；`entity` 与 `$table` 指向同一实体。
+- **日期/Guid/字节数组比较失败**：使用 `{"@":{"$datetime":"..."}}`、`{"@":{"$guid":"..."}}`、`{"@":{"$bytes":"..."}}` 等类型标记。
+- **`LIKE` 与 `CONTAINS` 混淆**：`contains`/`startswith`/`endswith` 自动加通配符并转义；`like` 需自行提供 `%`/`_` 模式。
+- **`Substring`/`IndexOf` 索引偏移错误**：按 0 基书写，引擎/方言处理器负责转换，不要手动 +1/-1。
+- **`id` 找不到记录**：单主键传标量；复合主键按 `primaryKeyColumns` 顺序传数组；数字主键不要传成带空格的字符串。
+- **写工具不存在**：服务端未开启 `EnableWriteOperations` 或 stdio 代理未加 `--allow-write`；只读场景不要尝试写。
+- **`tableArgs` 无效**：仅分表实体需要，传字符串数组；不确定时先查看 `describe_entity` 无分表信息则不要传。
+- **`includeTotal` 开销大**：只在需要总数时设为 `true`；大表分页可改用 `liteorm_count` 单独计数。
+- **HTTP 401/403**：401 检查 API Key/Bearer 票据或重新登录；403 为权限/角色不足，停止重试并告知用户。

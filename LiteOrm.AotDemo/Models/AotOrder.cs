@@ -10,6 +10,7 @@ namespace LiteOrm.AotDemo.Models
     /// </para>
     /// </summary>
     [Table("AotOrders")]
+    [TableIndex("UserId", "CreateTime", Name = "IX_AotOrders_User_CreateTime")]
     public class AotOrder : ObjectBase
     {
         /// <summary>主键。</summary>

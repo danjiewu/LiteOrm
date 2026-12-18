@@ -76,6 +76,53 @@ namespace LiteOrm.Common
         }
 
         /// <summary>
+        /// 将编译期/运行期收集的索引信息解析为 <see cref="IndexDefinition"/>，把属性名（或列名）映射为数据库列名。
+        /// </summary>
+        /// <param name="columns">表定义中的列集合。</param>
+        /// <param name="indexInfos">索引信息集合；为 null 或空时返回空集合。</param>
+        /// <param name="tableName">表名，仅用于异常提示。</param>
+        /// <returns>解析后的索引定义集合。</returns>
+        internal static IReadOnlyList<IndexDefinition> BuildIndexDefinitions(
+            IReadOnlyList<ColumnDefinition> columns, IEnumerable<IndexInfo>? indexInfos, string tableName)
+        {
+            if (indexInfos is null) return Array.Empty<IndexDefinition>();
+
+            var result = new List<IndexDefinition>();
+            foreach (IndexInfo info in indexInfos)
+            {
+                if (info is null) continue;
+
+                var columnNames = new List<string>();
+                foreach (string rawName in info.PropertyNames ?? Array.Empty<string>())
+                {
+                    if (String.IsNullOrWhiteSpace(rawName)) continue;
+                    foreach (string part in rawName.Split(','))
+                    {
+                        string name = part.Trim();
+                        if (name.Length == 0) continue;
+
+                        ColumnDefinition? column = columns.FirstOrDefault(c =>
+                                  String.Equals(c.PropertyName, name, StringComparison.OrdinalIgnoreCase))
+                              ?? columns.FirstOrDefault(c =>
+                                  String.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+                        if (column is null)
+                            throw new ArgumentException($"Index column \"{name}\" does not exist in table \"{tableName}\".");
+                        if (column.IsComputed)
+                            throw new ArgumentException($"Index column \"{name}\" in table \"{tableName}\" is a computed column and cannot be indexed.");
+
+                        columnNames.Add(column.Name!);
+                    }
+                }
+
+                if (columnNames.Count == 0)
+                    throw new ArgumentException($"Table index on \"{tableName}\" must specify at least one column.");
+
+                result.Add(new IndexDefinition(info.Name, columnNames, info.IsUnique));
+            }
+            return result;
+        }
+
+        /// <summary>
         /// 把声明在特性上的常量对齐到属性类型（字符串枚举名、整数转枚举、其余按 <see cref="Convert.ChangeType(object, Type)"/>）。
         /// </summary>
         /// <param name="property">常量所属的属性。</param>

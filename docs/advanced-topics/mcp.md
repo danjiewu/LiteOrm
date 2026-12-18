@@ -191,10 +191,11 @@ app.MapLiteOrmMcp("/mcp");
 
 关键返回字段：
 
-- `liteorm_list_entities`：`entities[]` 含 `name`、`typeName`、`fullName`、`tableName`、`dataSource`、`columnCount`、`primaryKeyColumns`。
-- `liteorm_describe_entity`：`tableName`、`dataSource`、`syncTable`、`columns[]`（`propertyName`/`columnName`/`propertyType`/`dbType`/`mode`、主键/自增/计算列/时间戳/索引/唯一/可空/长度/默认值、`hasExpression`、`hasConstantFilter`）、`primaryKeyColumns`、`identityColumn`、`timestampColumn`、`insertableColumns`、`updatableColumns`、`joins[]`。
-- `liteorm_list_services`：`services[]` 含 `name`（`[Service].Name` 或类型名）、`fullName`、`methodCount`、`allowAnonymous`、`allowRoles`。
-- `liteorm_describe_service`：`name`、`fullName`、`isGeneric`、`allowAnonymous`、`allowRoles`、`methods[]`（`name` 为 `[ServiceMethod].MethodName` 别名或方法名、`declaredName`、`returnType`、`isAsync`、`parameters[]` 含 `hasOutArgument`/`isCancellationToken`）。
+- `liteorm_list_entities`：`entities[]` 含 `name`、`typeName`、`fullName`、`description`、`tableName`、`dataSource`、`columnCount`、`primaryKeyColumns`。
+- `liteorm_describe_entity`：`description`、`tableName`、`dataSource`、`syncTable`、`columns[]`（`propertyName`/`columnName`/`propertyType`/`description`/`dbType`/`mode`、主键/自增/计算列/时间戳/索引/唯一/可空/长度/默认值、`hasExpression`、`hasConstantFilter`）、`primaryKeyColumns`、`identityColumn`、`timestampColumn`、`insertableColumns`、`updatableColumns`、`joins[]`（含 `description`）。
+- `liteorm_list_services`：`services[]` 含 `name`（`[Service].Name` 或类型名）、`fullName`、`description`、`methodCount`、`allowAnonymous`、`allowRoles`。
+- `liteorm_describe_service`：`name`、`fullName`、`description`、`isGeneric`、`allowAnonymous`、`allowRoles`、`methods[]`（`name` 为 `[ServiceMethod].MethodName` 别名或方法名、`declaredName`、`returnType`、`description`、`isAsync`、`parameters[]` 含 `description`/`hasOutArgument`/`isCancellationToken`）。
+- 上述 `description` 字段均来自 `System.ComponentModel.DescriptionAttribute`（可标注在实体类、属性、服务接口、方法或参数上），未声明时为 `null`。
 
 服务方法枚举规则与 `RemoteServiceDispatcher` 保持一致：遍历接口及父接口的公开方法，`[ServiceMethod(IsService = false)]` 排除，`[ServiceMethod(MethodName = "...")]` 覆盖调用名。
 

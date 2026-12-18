@@ -3,6 +3,7 @@ using LiteOrm.Mcp;
 using LiteOrm.Service;
 using Microsoft.Extensions.DependencyInjection;
 using System.Collections;
+using System.ComponentModel;
 using System.Reflection;
 using System.Text.Json;
 
@@ -71,6 +72,7 @@ namespace LiteOrm.Remote.Server
                     Name = type.Name,
                     TypeName = TypeResolverHelper.GetName(type),
                     FullName = type.FullName ?? type.Name,
+                    Description = GetDescription(type),
                     TableName = tableName,
                     DataSource = ds,
                     ColumnCount = def?.Columns.Count ?? 0,
@@ -92,6 +94,7 @@ namespace LiteOrm.Remote.Server
             {
                 Name = type.Name,
                 FullName = type.FullName ?? type.Name,
+                Description = GetDescription(type),
                 TableName = def.Name,
                 DataSource = def.DataSource,
                 SyncTable = def.SyncTable.ToString(),
@@ -110,6 +113,7 @@ namespace LiteOrm.Remote.Server
                     PropertyName = column.PropertyName,
                     ColumnName = column.Name ?? column.PropertyName,
                     PropertyType = TypeResolverHelper.GetName(column.PropertyType),
+                    Description = GetDescription(column.Property),
                     DbType = column.DbType.ToString(),
                     Mode = column.Mode.ToString(),
                     IsPrimaryKey = column.IsPrimaryKey,
@@ -136,6 +140,7 @@ namespace LiteOrm.Remote.Server
                         Alias = joined.Name ?? string.Empty,
                         TableName = joined.TableDefinition?.Name,
                         Entity = joined.TableDefinition?.ObjectType?.Name ?? string.Empty,
+                        Description = GetDescription(joined.TableDefinition?.ObjectType),
                         JoinType = joined.JoinType.ToString(),
                     });
                 }
@@ -161,6 +166,7 @@ namespace LiteOrm.Remote.Server
                 {
                     Name = !string.IsNullOrEmpty(attr?.Name) ? attr!.Name! : TypeResolverHelper.GetName(type),
                     FullName = type.FullName ?? type.Name,
+                    Description = GetDescription(type),
                     MethodCount = _catalog.GetServiceMethods(type).Count,
                     AllowAnonymous = perm?.AllowAnonymous ?? false,
                     AllowRoles = perm?.AllowRoles,
@@ -182,6 +188,7 @@ namespace LiteOrm.Remote.Server
             {
                 Name = !string.IsNullOrEmpty(attr?.Name) ? attr!.Name! : TypeResolverHelper.GetName(type),
                 FullName = type.FullName ?? type.Name,
+                Description = GetDescription(type),
                 IsGeneric = type.IsGenericType,
                 AllowAnonymous = perm?.AllowAnonymous ?? false,
                 AllowRoles = perm?.AllowRoles,
@@ -194,6 +201,7 @@ namespace LiteOrm.Remote.Server
                     Name = method.WireName,
                     DeclaredName = method.Method.Name,
                     ReturnType = TypeResolverHelper.GetName(method.Method.ReturnType),
+                    Description = GetDescription(method.Method),
                     IsAsync = typeof(Task).IsAssignableFrom(method.Method.ReturnType),
                 };
 
@@ -203,6 +211,7 @@ namespace LiteOrm.Remote.Server
                     {
                         Name = param.Name ?? string.Empty,
                         Type = TypeResolverHelper.GetName(param.ParameterType),
+                        Description = param.GetCustomAttribute<DescriptionAttribute>(true)?.Description,
                         HasOutArgument = param.GetCustomAttribute<LiteOrm.Common.ArgumentOutAttribute>(true) is not null,
                         IsCancellationToken = param.ParameterType == typeof(CancellationToken),
                     });
@@ -460,6 +469,11 @@ namespace LiteOrm.Remote.Server
         {
             return TableInfoProvider.Instance.GetTableDefinition(entityType)
                 ?? throw new InvalidOperationException($"Entity '{entityType.Name}' has no TableDefinition metadata.");
+        }
+
+        private static string? GetDescription(MemberInfo? member)
+        {
+            return member?.GetCustomAttribute<DescriptionAttribute>(true)?.Description;
         }
 
         private static Expr DeserializeExpr(string? json)

@@ -140,6 +140,12 @@ namespace LiteOrm.Common
         public LogicExpr? ConstFilter { get; set; }
 
         /// <summary>
+        /// 获取或设置该表的索引定义集合（对应类级 <see cref="TableIndexAttribute"/> 声明的联合索引）。
+        /// 由列级 <see cref="ColumnAttribute.IsIndex"/> / <see cref="ColumnAttribute.IsUnique"/> 生成的单列索引不在其中。
+        /// </summary>
+        public IReadOnlyList<IndexDefinition> Indexes { get; set; } = Array.Empty<IndexDefinition>();
+
+        /// <summary>
         /// 根据属性名获取对应的列定义，忽略大小写。
         /// </summary>
         /// <param name="propertyName">属性名称。</param>

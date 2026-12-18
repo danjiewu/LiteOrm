@@ -11,6 +11,7 @@ namespace LiteOrm.AotDemo.Models
     /// </para>
     /// </summary>
     [Table("AotDepartments")]
+    [TableIndex("ParentId", "Name")]
     [TableJoin(typeof(AotDepartment), "ParentId", Alias = "Parent")]
     public class AotDepartment : ObjectBase
     {

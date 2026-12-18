@@ -17,7 +17,8 @@
     <Description>LiteOrm 公共库：表达式树、SQL 片段、表元数据与公共特性，由 LiteOrm 包自动引用。</Description>
     <PackageReleaseNotes>
       8.2.7:
-      - Expr JSON 序列化改为极简格式（二元/逻辑/函数/$const），反序列化兼容历史格式；修复 ValueExpr.IsConst 往返丢失。
+      - 新增 TableIndex 特性与 IndexDefinition/IndexInfo 元数据，支持联合索引及 AOT 源生成。
+      - 主键先按 PropertyOrder 再按属性名排序；Expr JSON 改为极简序列化并兼容历史格式。
     </PackageReleaseNotes>
     <RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
