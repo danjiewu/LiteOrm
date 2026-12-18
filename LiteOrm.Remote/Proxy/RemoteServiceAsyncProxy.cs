@@ -98,7 +98,7 @@ namespace LiteOrm.Remote
             => _proxy.BatchDeleteAsync(entities, cancellationToken);
 
         /// <inheritdoc />
-        public Task BatchDeleteIDAsync(IEnumerable ids, CancellationToken cancellationToken = default, params string[] tableArgs)
+        public Task BatchDeleteIDAsync(IEnumerable ids, CancellationToken cancellationToken = default, params string[]? tableArgs)
             => _proxy.BatchDeleteIDAsync(ids, cancellationToken, tableArgs);
 
         /// <inheritdoc />

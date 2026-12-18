@@ -76,7 +76,8 @@ namespace LiteOrm.Tests
             await service.UpdateAsync(model, TestContext.Current.CancellationToken);
 
             var retrieved = await viewService.GetObjectAsync(model.Id, cancellationToken: TestContext.Current.CancellationToken);
-            Assert.Equal("A C", retrieved.FullName);
+            Assert.NotNull(retrieved);
+            Assert.Equal("A C", retrieved!.FullName);
         }
 
         /// <summary>表声明计算列表达式时，<c>GetObject</c> 不入缓存，不含计算列的 <c>ExistsKey</c> 照旧入缓存。</summary>

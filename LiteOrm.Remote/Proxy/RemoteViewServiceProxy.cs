@@ -26,25 +26,25 @@ namespace LiteOrm.Remote
             _proxy = RemoteProxyGenerator.CreateRemoteServiceProxy<IEntityViewService<T>>(sp);
         }
         /// <inheritdoc />
-        public T GetObject(object id, params string[] tableArgs) => _proxy.GetObject(id, tableArgs);
+        public T? GetObject(object id, params string[]? tableArgs) => _proxy.GetObject(id, tableArgs);
 
         /// <inheritdoc />
-        public T SearchOne(Expr? expr, params string[]? tableArgs) => _proxy.SearchOne(expr, tableArgs);
+        public T? SearchOne(Expr? expr, params string[]? tableArgs) => _proxy.SearchOne(expr, tableArgs);
 
         /// <inheritdoc />
-        public void ForEach(Expr expr, Action<T> func, params string[] tableArgs) => _proxy.ForEach(expr, func, tableArgs);
+        public void ForEach(Expr? expr, Action<T> func, params string[]? tableArgs) => _proxy.ForEach(expr, func, tableArgs);
 
         /// <inheritdoc />
         public List<T> Search(Expr? expr = null, params string[]? tableArgs) => _proxy.Search(expr, tableArgs);
 
         /// <inheritdoc />
-        public List<TResult> SearchAs<TResult>(SelectExpr selectExpr, params string[] tableArgs) => _proxy.SearchAs<TResult>(selectExpr, tableArgs);
+        public List<TResult> SearchAs<TResult>(SelectExpr? selectExpr = null, params string[]? tableArgs) => _proxy.SearchAs<TResult>(selectExpr, tableArgs);
 
         /// <inheritdoc />
-        public TResult SearchOneAs<TResult>(SelectExpr selectExpr, params string[] tableArgs) => _proxy.SearchOneAs<TResult>(selectExpr, tableArgs);
+        public TResult? SearchOneAs<TResult>(SelectExpr? selectExpr = null, params string[]? tableArgs) => _proxy.SearchOneAs<TResult>(selectExpr, tableArgs);
 
         /// <inheritdoc />
-        public bool ExistsID(object id, params string[] tableArgs) => _proxy.ExistsID(id, tableArgs);
+        public bool ExistsID(object id, params string[]? tableArgs) => _proxy.ExistsID(id, tableArgs);
 
         /// <inheritdoc />
         public bool Exists(Expr? expr, params string[]? tableArgs) => _proxy.Exists(expr, tableArgs);
@@ -53,12 +53,12 @@ namespace LiteOrm.Remote
         public int Count(Expr? expr = null, params string[]? tableArgs) => _proxy.Count(expr, tableArgs);
 
         /// <inheritdoc />
-        object IEntityViewService.GetObject(object id, params string[] tableArgs) => ((IEntityViewService)_proxy).GetObject(id, tableArgs);
+        object? IEntityViewService.GetObject(object id, params string[]? tableArgs) => ((IEntityViewService)_proxy).GetObject(id, tableArgs);
 
         /// <inheritdoc />
-        object IEntityViewService.SearchOne(Expr? expr, params string[]? tableArgs) => ((IEntityViewService)_proxy).SearchOne(expr, tableArgs);
+        object? IEntityViewService.SearchOne(Expr? expr, params string[]? tableArgs) => ((IEntityViewService)_proxy).SearchOne(expr, tableArgs);
 
         /// <inheritdoc />
-        IList IEntityViewService.Search(Expr? expr, params string[] tableArgs) => ((IEntityViewService)_proxy).Search(expr, tableArgs);
+        IList IEntityViewService.Search(Expr? expr, params string[]? tableArgs) => ((IEntityViewService)_proxy).Search(expr, tableArgs);
     }
 }

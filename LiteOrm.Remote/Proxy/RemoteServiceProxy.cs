@@ -47,13 +47,13 @@ namespace LiteOrm.Remote
         public bool Delete(T entity) => _proxy.Delete(entity);
 
         /// <inheritdoc />
-        public bool DeleteID(object id, params string[] tableArgs) => _proxy.DeleteID(id, tableArgs);
+        public bool DeleteID(object id, params string[]? tableArgs) => _proxy.DeleteID(id, tableArgs);
 
         /// <inheritdoc />
         public int DeleteAll(LogicExpr? expr, params string[]? tableArgs) => _proxy.DeleteAll(expr, tableArgs);
 
         /// <inheritdoc />
-        public int UpdateAll(UpdateExpr expr, params string[] tableArgs) => _proxy.UpdateAll(expr, tableArgs);
+        public int UpdateAll(UpdateExpr expr, params string[]? tableArgs) => _proxy.UpdateAll(expr, tableArgs);
 
         /// <inheritdoc />
         public void BatchInsert([IdentityOut(Mode = ArgumentMode.Collection)] IEnumerable<T> entities) => _proxy.BatchInsert(entities);
@@ -80,7 +80,7 @@ namespace LiteOrm.Remote
         public void BatchDelete(IEnumerable entities) => _proxy.BatchDelete(entities);
 
         /// <inheritdoc />
-        public void BatchDeleteID(IEnumerable ids, params string[] tableArgs) => _proxy.BatchDeleteID(ids, tableArgs);
+        public void BatchDeleteID(IEnumerable ids, params string[]? tableArgs) => _proxy.BatchDeleteID(ids, tableArgs);
 
         /// <inheritdoc />
         public void Batch([IdentityOut(Mode = ArgumentMode.Collection)] IEnumerable<EntityOperation<T>> entities) => _proxy.Batch(entities);

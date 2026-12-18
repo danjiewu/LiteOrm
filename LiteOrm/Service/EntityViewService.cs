@@ -82,7 +82,7 @@ namespace LiteOrm.Service
         /// <param name="id">对象ID</param>
         /// <param name="tableArgs">表参数</param>
         /// <returns>视图对象，若不存在则返回null</returns>
-        public virtual TView GetObject(object id, params string[] tableArgs)
+        public virtual TView? GetObject(object id, params string[]? tableArgs)
         {
             return ObjectViewDAO.WithArgs(tableArgs).GetObject(id).FirstOrDefault();
         }
@@ -93,7 +93,7 @@ namespace LiteOrm.Service
         /// <param name="id">对象ID</param>
         /// <param name="tableArgs">表参数</param>
         /// <returns>是否存在</returns>
-        public virtual bool ExistsID(object id, params string[] tableArgs)
+        public virtual bool ExistsID(object id, params string[]? tableArgs)
         {
             return ObjectViewDAO.WithArgs(tableArgs).ExistsKey(id).GetResult();
         }
@@ -115,7 +115,7 @@ namespace LiteOrm.Service
         /// <param name="expression">Lambda表达式条件</param>
         /// <param name="tableArgs">表参数</param>
         /// <returns>是否存在</returns>
-        public virtual bool Exists(Expression<Func<TView, bool>> expression, params string[] tableArgs)
+        public virtual bool Exists(Expression<Func<TView, bool>> expression, params string[]? tableArgs)
         {
             return ObjectViewDAO.WithArgs(tableArgs).Exists(expression).GetResult();
         }
@@ -137,7 +137,7 @@ namespace LiteOrm.Service
         /// <param name="expr">查询条件</param>
         /// <param name="func">要执行的操作</param>
         /// <param name="tableArgs">表参数</param>
-        public virtual void ForEach(Expr expr, Action<TView> func, params string[] tableArgs)
+        public virtual void ForEach(Expr? expr, Action<TView> func, params string[]? tableArgs)
         {
             ObjectViewDAO.WithArgs(tableArgs).Search(expr!).ForEach(item => func(item));
         }
@@ -148,7 +148,7 @@ namespace LiteOrm.Service
         /// <param name="expr">查询条件</param>
         /// <param name="tableArgs">表参数</param>
         /// <returns>第一个符合条件的视图对象，若不存在则返回null</returns>
-        public virtual TView SearchOne(Expr? expr, params string[]? tableArgs)
+        public virtual TView? SearchOne(Expr? expr, params string[]? tableArgs)
         {
             return ObjectViewDAO.WithArgs(tableArgs).Search(expr!).FirstOrDefault();
         }
@@ -182,7 +182,7 @@ namespace LiteOrm.Service
         /// <param name="selectExpr">完整查询表达式</param>
         /// <param name="tableArgs">表名参数</param>
         /// <returns></returns>
-        public virtual TResult SearchOneAs<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(SelectExpr? selectExpr = null, params string[]? tableArgs)
+        public virtual TResult? SearchOneAs<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(SelectExpr? selectExpr = null, params string[]? tableArgs)
         {
             return ObjectViewDAO.WithArgs(tableArgs).SearchAs<TResult>(selectExpr!).FirstOrDefault();
         }
@@ -191,14 +191,14 @@ namespace LiteOrm.Service
 
         #region IEntityViewService 成员
 
-        object IEntityViewService.GetObject(object id, params string[] tableArgs)
+        object? IEntityViewService.GetObject(object id, params string[]? tableArgs)
         {
-            return GetObject(id, tableArgs)!;
+            return GetObject(id, tableArgs);
         }
 
-        object IEntityViewService.SearchOne(Expr? expr, params string[]? tableArgs)
+        object? IEntityViewService.SearchOne(Expr? expr, params string[]? tableArgs)
         {
-            return SearchOne(expr, tableArgs)!;
+            return SearchOne(expr, tableArgs);
         }
 
         IList IEntityViewService.Search(Expr? expr, params string[]? tableArgs)
@@ -210,14 +210,14 @@ namespace LiteOrm.Service
 
         #region IEntityViewServiceAsync 成员
 
-        async Task<object> IEntityViewServiceAsync.GetObjectAsync(object id, string[]? tableArgs, CancellationToken cancellationToken)
+        async Task<object?> IEntityViewServiceAsync.GetObjectAsync(object id, string[]? tableArgs, CancellationToken cancellationToken)
         {
-            return (await ObjectViewDAO.WithArgs(tableArgs).GetObject([id]).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false))!;
+            return await ObjectViewDAO.WithArgs(tableArgs).GetObject([id]).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        async Task<object> IEntityViewServiceAsync.SearchOneAsync(Expr? expr, string[]? tableArgs, CancellationToken cancellationToken)
+        async Task<object?> IEntityViewServiceAsync.SearchOneAsync(Expr? expr, string[]? tableArgs, CancellationToken cancellationToken)
         {
-            return (await ObjectViewDAO.WithArgs(tableArgs).Search(expr!).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false))!;
+            return await ObjectViewDAO.WithArgs(tableArgs).Search(expr!).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
         async Task<IList> IEntityViewServiceAsync.SearchAsync(Expr? expr, string[]? tableArgs, CancellationToken cancellationToken)
@@ -235,7 +235,7 @@ namespace LiteOrm.Service
         /// <param name="tableArgs">表参数</param>
         /// <param name="cancellationToken">取消令牌</param>
         /// <returns>视图对象，若不存在则返回null</returns>
-        public async virtual Task<TView> GetObjectAsync(object id, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        public async virtual Task<TView?> GetObjectAsync(object id, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
             return await ObjectViewDAO.WithArgs(tableArgs).GetObject(new object[] { id }).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -296,9 +296,9 @@ namespace LiteOrm.Service
         /// <param name="tableArgs">表名参数。</param>
         /// <param name="cancellationToken">取消令牌。</param>
         /// <returns>返回异步操作任务。</returns>
-        public async virtual Task ForEachAsync(Expr expr, Func<TView, Task> func, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        public async virtual Task ForEachAsync(Expr? expr, Func<TView, Task> func, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
-            await ObjectViewDAO.WithArgs(tableArgs).Search(expr).ForEachAsync(async item => await func(item).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+            await ObjectViewDAO.WithArgs(tableArgs).Search(expr!).ForEachAsync(async item => await func(item).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -308,9 +308,9 @@ namespace LiteOrm.Service
         /// <param name="tableArgs">表参数</param>
         /// <param name="cancellationToken">取消令牌</param>
         /// <returns>第一个符合条件的视图对象，若不存在则返回null</returns>
-        public async virtual Task<TView> SearchOneAsync(Expr? expr, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        public async virtual Task<TView?> SearchOneAsync(Expr? expr, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
-            return await ObjectViewDAO.WithArgs(tableArgs).Search(expr).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false)!;
+            return await ObjectViewDAO.WithArgs(tableArgs).Search(expr!).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -346,7 +346,7 @@ namespace LiteOrm.Service
         /// <param name="tableArgs">表名参数</param>
         /// <param name="cancellationToken">取消令牌</param>
         /// <returns>结果对象</returns>
-        public async virtual Task<TResult> SearchOneAsAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(SelectExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        public async virtual Task<TResult?> SearchOneAsAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(SelectExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
             return await ObjectViewDAO.WithArgs(tableArgs).SearchAs<TResult>(selectExpr!).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         }

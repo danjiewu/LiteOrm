@@ -22,7 +22,7 @@ namespace LiteOrm.Common
         /// <param name="expression">定义删除条件的 Lambda 表达式。</param>
         /// <param name="tableArgs">动态表名参数（可选）。</param>
         /// <returns>受影响的行数。</returns>
-        public static int DeleteAll<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityService<T> entityService, Expression<Func<T, bool>> expression, params string[] tableArgs)
+        public static int DeleteAll<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityService<T> entityService, Expression<Func<T, bool>> expression, params string[]? tableArgs)
         {
             var deleteExpr = Expr.Delete<T>(expression);
             return entityService.DeleteAll(deleteExpr.Where, tableArgs ?? deleteExpr.Table?.TableArgs);
@@ -76,7 +76,7 @@ namespace LiteOrm.Common
         /// <param name="expression">定义搜索条件的 Lambda 表达式。</param>
         /// <param name="tableArgs">动态表名参数（可选）。</param>
         /// <returns>第一个符合条件的实体对象；如果没有找到则返回 null。</returns>
-        public static T SearchOne<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewService<T> entityViewService, Expression<Func<T, bool>> expression, string[]? tableArgs = null)
+        public static T? SearchOne<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewService<T> entityViewService, Expression<Func<T, bool>> expression, string[]? tableArgs = null)
         {
             var lambdaConvert = new LambdaExprConverter(expression);
             return entityViewService.SearchOne(lambdaConvert.ToLogicExpr(), tableArgs ?? lambdaConvert.Table?.TableArgs);
@@ -90,7 +90,7 @@ namespace LiteOrm.Common
         /// <param name="expression">定义查询条件的 IQueryable Lambda 表达式。</param>
         /// <param name="tableArgs">动态表名参数（可选）。</param>
         /// <returns>第一个符合条件的实体对象；如果没有找到则返回 null。</returns>
-        public static T SearchOne<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewService<T> entityViewService, Expression<Func<IQueryable<T>, IQueryable<T>>> expression, string[]? tableArgs = null)
+        public static T? SearchOne<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewService<T> entityViewService, Expression<Func<IQueryable<T>, IQueryable<T>>> expression, string[]? tableArgs = null)
         {
             return entityViewService.SearchOne(Expr.Query(expression), tableArgs);
         }
@@ -103,7 +103,7 @@ namespace LiteOrm.Common
         /// <param name="query">查询对象，通常由 <see cref="Expr.From{T}(string[])"/> 起链。</param>
         /// <param name="tableArgs">动态表名参数（可选）。</param>
         /// <returns>第一个符合条件的实体对象；如果没有找到则返回 null。</returns>
-        public static T SearchOne<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewService<T> entityViewService, IQueryable<T> query, string[]? tableArgs = null)
+        public static T? SearchOne<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewService<T> entityViewService, IQueryable<T> query, string[]? tableArgs = null)
         {
             return entityViewService.SearchOne(query.GetQueryExpr(), tableArgs);
         }
@@ -111,7 +111,7 @@ namespace LiteOrm.Common
         /// <summary>
         /// 使用 Lambda 表达式检查是否存在符合条件的实体。
         /// </summary>
-        public static bool Exists<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewService<T> entityViewService, Expression<Func<T, bool>> expression, params string[] tableArgs)
+        public static bool Exists<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewService<T> entityViewService, Expression<Func<T, bool>> expression, params string[]? tableArgs)
         {
             var lambdaConvert = new LambdaExprConverter(expression);
             return entityViewService.Exists(lambdaConvert.ToLogicExpr(), tableArgs ?? lambdaConvert.Table?.TableArgs);
@@ -120,7 +120,7 @@ namespace LiteOrm.Common
         /// <summary>
         /// 使用 Lambda 表达式获取符合条件的实体总数。
         /// </summary>
-        public static int Count<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewService<T> entityViewService, Expression<Func<T, bool>> expression, params string[] tableArgs)
+        public static int Count<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewService<T> entityViewService, Expression<Func<T, bool>> expression, params string[]? tableArgs)
         {
             var lambdaConvert = new LambdaExprConverter(expression);
             return entityViewService.Count(lambdaConvert.ToLogicExpr(), tableArgs ?? lambdaConvert.Table?.TableArgs);
@@ -135,7 +135,7 @@ namespace LiteOrm.Common
         /// <param name="expression">定义更新条件的 Lambda 表达式。</param>
         /// <param name="tableArgs">动态表名参数（可选）。</param>
         /// <returns>受影响的行数。</returns>
-        public static int UpdateAll<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityService<T> entityService, Expression<Func<T, T>> updateExpression, Expression<Func<T, bool>> expression, params string[] tableArgs)
+        public static int UpdateAll<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityService<T> entityService, Expression<Func<T, T>> updateExpression, Expression<Func<T, bool>> expression, params string[]? tableArgs)
         {
             return entityService.UpdateAll(Expr.Update(updateExpression, expression), tableArgs);
         }
@@ -233,7 +233,7 @@ namespace LiteOrm.Common
         /// <param name="tableArgs">动态表名参数（可选）。</param>
         /// <param name="cancellationToken">取消操作的令牌。</param>
         /// <returns>表示异步搜索操作的任务，结果包含符合条件的单个实体对象，未找到则返回 null。</returns>
-        public static Task<T> SearchOneAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewServiceAsync<T> entityViewService, Expression<Func<T, bool>> expression, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        public static Task<T?> SearchOneAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewServiceAsync<T> entityViewService, Expression<Func<T, bool>> expression, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
             var lambdaConvert = new LambdaExprConverter(expression);
             return entityViewService.SearchOneAsync(lambdaConvert.ToLogicExpr(), tableArgs ?? lambdaConvert.Table?.TableArgs, cancellationToken);
@@ -248,7 +248,7 @@ namespace LiteOrm.Common
         /// <param name="tableArgs">动态表名参数（可选）。</param>
         /// <param name="cancellationToken">取消操作的令牌。</param>
         /// <returns>表示异步搜索操作的任务，结果包含符合条件的单个实体对象，未找到则返回 null。</returns>
-        public static Task<T> SearchOneAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewServiceAsync<T> entityViewService, Expression<Func<IQueryable<T>, IQueryable<T>>> expression, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        public static Task<T?> SearchOneAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewServiceAsync<T> entityViewService, Expression<Func<IQueryable<T>, IQueryable<T>>> expression, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
             return entityViewService.SearchOneAsync(Expr.Query(expression), tableArgs, cancellationToken);
         }
@@ -262,7 +262,7 @@ namespace LiteOrm.Common
         /// <param name="tableArgs">动态表名参数（可选）。</param>
         /// <param name="cancellationToken">取消操作的令牌。</param>
         /// <returns>表示异步搜索操作的任务，结果包含符合条件的单个实体对象，未找到则返回 null。</returns>
-        public static Task<T> SearchOneAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewServiceAsync<T> entityViewService, IQueryable<T> query, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        public static Task<T?> SearchOneAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this IEntityViewServiceAsync<T> entityViewService, IQueryable<T> query, string[]? tableArgs = null, CancellationToken cancellationToken = default)
         {
             return entityViewService.SearchOneAsync(query.GetQueryExpr(), tableArgs, cancellationToken);
         }
@@ -326,7 +326,7 @@ namespace LiteOrm.Common
         /// <param name="expression">定义查询与投影的 IQueryable Lambda 表达式。</param>
         /// <param name="tableArgs">动态表名参数（可选）。</param>
         /// <returns>第一个符合条件的投影结果；未找到时返回默认值。</returns>
-        public static TResult SearchOneAs<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T, [DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(
+        public static TResult? SearchOneAs<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T, [DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(
             this IEntityViewService<T> entityViewService,
             Expression<Func<IQueryable<T>, IQueryable<TResult>>> expression,
             string[]? tableArgs = null)
@@ -344,7 +344,7 @@ namespace LiteOrm.Common
         /// <param name="query">查询对象，通常由 <see cref="Expr.From{T}(string[])"/> 起链并以 Select 投影。</param>
         /// <param name="tableArgs">动态表名参数（可选）。</param>
         /// <returns>第一个符合条件的投影结果；未找到时返回默认值。</returns>
-        public static TResult SearchOneAs<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T, [DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(
+        public static TResult? SearchOneAs<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T, [DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(
             this IEntityViewService<T> entityViewService,
             IQueryable<TResult> query,
             string[]? tableArgs = null)
@@ -401,7 +401,7 @@ namespace LiteOrm.Common
         /// <param name="tableArgs">动态表名参数（可选）。</param>
         /// <param name="cancellationToken">取消令牌。</param>
         /// <returns>表示异步查询的任务，结果包含第一个符合条件的投影结果；未找到时返回默认值。</returns>
-        public static Task<TResult> SearchOneAsAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T, [DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(
+        public static Task<TResult?> SearchOneAsAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T, [DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(
             this IEntityViewServiceAsync<T> entityViewService,
             Expression<Func<IQueryable<T>, IQueryable<TResult>>> expression,
             string[]? tableArgs = null,
@@ -421,7 +421,7 @@ namespace LiteOrm.Common
         /// <param name="tableArgs">动态表名参数（可选）。</param>
         /// <param name="cancellationToken">取消令牌。</param>
         /// <returns>表示异步查询的任务，结果包含第一个符合条件的投影结果，未找到则返回默认值。</returns>
-        public static Task<TResult> SearchOneAsAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T, [DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(
+        public static Task<TResult?> SearchOneAsAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T, [DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(
             this IEntityViewServiceAsync<T> entityViewService,
             IQueryable<TResult> query,
             string[]? tableArgs = null,

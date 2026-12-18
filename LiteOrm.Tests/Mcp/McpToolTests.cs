@@ -111,7 +111,10 @@ namespace LiteOrm.Tests.Mcp
 
             Assert.True(schema["isGeneric"]!.GetValue<bool>());
             Assert.Contains("IEntityViewService", schema["name"]!.GetValue<string>());
-            Assert.NotEmpty(schema["methods"]!.AsArray());
+            Assert.Equal("Generic read-only entity query service interface providing operations to query entities by primary key or condition, iterate entities, and project query results.", schema["description"]!.GetValue<string>());
+            var methods = schema["methods"]!.AsArray();
+            Assert.NotEmpty(methods);
+            Assert.All(methods, m => Assert.False(string.IsNullOrWhiteSpace(m!["description"]!.GetValue<string>())));
         }
 
         [Fact]

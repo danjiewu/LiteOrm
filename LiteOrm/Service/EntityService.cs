@@ -392,7 +392,7 @@ namespace LiteOrm.Service
         /// <param name="cancellationToken">取消令牌，用于支持异步操作的取消。</param>
         /// <param name="tableArgs">分表参数。</param>
         /// <returns>表示异步操作的任务。</returns>
-        public async virtual Task BatchDeleteIDAsync(IEnumerable ids, CancellationToken cancellationToken = default, params string[] tableArgs)
+        public async virtual Task BatchDeleteIDAsync(IEnumerable ids, CancellationToken cancellationToken = default, params string[]? tableArgs)
         {
             if (!Notify(l => l.OnBatchDeleteIDing(ids, tableArgs)))
                 return;
@@ -516,7 +516,7 @@ namespace LiteOrm.Service
         /// <param name="id">实体的主键值。</param>
         /// <param name="tableArgs">表名参数，用于支持分表场景。</param>
         /// <returns>是否删除成功。</returns>
-        public virtual bool DeleteID(object id, params string[] tableArgs)
+        public virtual bool DeleteID(object id, params string[]? tableArgs)
         {
             if (!Notify(l => l.OnDeleteIDing(id, tableArgs)))
                 return false;
@@ -579,7 +579,7 @@ namespace LiteOrm.Service
         /// <param name="expr">更新表达式，包含更新的字段和条件。</param>
         /// <param name="tableArgs">表名参数，用于支持分表场景。</param>
         /// <returns>更新的记录数。</returns>
-        public virtual int UpdateAll(UpdateExpr expr, params string[] tableArgs)
+        public virtual int UpdateAll(UpdateExpr expr, params string[]? tableArgs)
         {
             if (!Notify(l => l.OnUpdateAlling(expr, tableArgs)))
                 return 0;
@@ -736,7 +736,7 @@ namespace LiteOrm.Service
         /// </remarks>
         /// <param name="ids">要删除的实体 ID 集合。</param>
         /// <param name="tableArgs">分表参数。</param>
-        public virtual void BatchDeleteID(IEnumerable ids, params string[] tableArgs)
+        public virtual void BatchDeleteID(IEnumerable ids, params string[]? tableArgs)
         {
             if (!Notify(l => l.OnBatchDeleteIDing(ids, tableArgs)))
                 return;

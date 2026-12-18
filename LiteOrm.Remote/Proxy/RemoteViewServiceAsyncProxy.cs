@@ -27,15 +27,15 @@ namespace LiteOrm.Remote
         }
 
         /// <inheritdoc />
-        public Task<T> GetObjectAsync(object id, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        public Task<T?> GetObjectAsync(object id, string[]? tableArgs = null, CancellationToken cancellationToken = default)
             => _proxy.GetObjectAsync(id, tableArgs, cancellationToken);
 
         /// <inheritdoc />
-        public Task<T> SearchOneAsync(Expr? expr, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        public Task<T?> SearchOneAsync(Expr? expr, string[]? tableArgs = null, CancellationToken cancellationToken = default)
             => _proxy.SearchOneAsync(expr, tableArgs, cancellationToken);
 
         /// <inheritdoc />
-        public Task ForEachAsync(Expr expr, Func<T, Task> func, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        public Task ForEachAsync(Expr? expr, Func<T, Task> func, string[]? tableArgs = null, CancellationToken cancellationToken = default)
             => _proxy.ForEachAsync(expr, func, tableArgs, cancellationToken);
 
         /// <inheritdoc />
@@ -47,7 +47,7 @@ namespace LiteOrm.Remote
             => _proxy.SearchAsAsync<TResult>(selectExpr, tableArgs, cancellationToken);
 
         /// <inheritdoc />
-        public Task<TResult> SearchOneAsAsync<TResult>(SelectExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        public Task<TResult?> SearchOneAsAsync<TResult>(SelectExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
             => _proxy.SearchOneAsAsync<TResult>(selectExpr, tableArgs, cancellationToken);
 
         /// <inheritdoc />
@@ -63,11 +63,11 @@ namespace LiteOrm.Remote
             => _proxy.CountAsync(expr, tableArgs, cancellationToken);
 
         /// <inheritdoc />
-        Task<object> IEntityViewServiceAsync.GetObjectAsync(object id, string[]? tableArgs, CancellationToken cancellationToken)
+        Task<object?> IEntityViewServiceAsync.GetObjectAsync(object id, string[]? tableArgs, CancellationToken cancellationToken)
             => ((IEntityViewServiceAsync)_proxy).GetObjectAsync(id, tableArgs, cancellationToken);
 
         /// <inheritdoc />
-        Task<object> IEntityViewServiceAsync.SearchOneAsync(Expr? expr, string[]? tableArgs, CancellationToken cancellationToken)
+        Task<object?> IEntityViewServiceAsync.SearchOneAsync(Expr? expr, string[]? tableArgs, CancellationToken cancellationToken)
             => ((IEntityViewServiceAsync)_proxy).SearchOneAsync(expr, tableArgs, cancellationToken);
 
         /// <inheritdoc />

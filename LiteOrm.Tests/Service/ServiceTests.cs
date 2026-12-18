@@ -85,7 +85,8 @@ namespace LiteOrm.Tests
 
             // Assert
             Assert.True(updated);
-            Assert.Equal("Updated", retrieved.Name);
+            Assert.NotNull(retrieved);
+            Assert.Equal("Updated", retrieved!.Name);
         }
 
         [Fact]

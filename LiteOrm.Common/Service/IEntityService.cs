@@ -2,6 +2,7 @@ using LiteOrm.Common;
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 
 namespace LiteOrm.Service
@@ -57,6 +58,7 @@ namespace LiteOrm.Service
     [Service]
     [ServicePermission(false)]
     [ServiceLog(LogLevel = ServiceLogLevel.Debug)]
+    [Description("Generic entity mutation service interface providing single and batch insert, update, delete, and upsert operations.")]
     public interface IEntityService<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T> : IEntityService
     {
         /// <summary>
@@ -67,7 +69,8 @@ namespace LiteOrm.Service
         /// true:成功
         /// false:失败</returns>
         [ServiceMethod]
-        bool Insert([IdentityOut] T entity);
+        [Description("Inserts an entity and writes back the generated primary key.")]
+        bool Insert([IdentityOut] [Description("Entity to insert")] T entity);
         /// <summary>
         /// 更新实体
         /// </summary>
@@ -76,7 +79,8 @@ namespace LiteOrm.Service
         /// true:成功
         /// false:失败</returns>
         [ServiceMethod]
-        bool Update(T entity);
+        [Description("Updates an entity by primary key.")]
+        bool Update([Description("Entity to update")] T entity);
         /// <summary>
         /// 实体存在则更新，否则新增
         /// </summary>
@@ -85,7 +89,8 @@ namespace LiteOrm.Service
         /// true:成功
         /// false:失败</returns>
         [ServiceMethod]
-        bool UpdateOrInsert([IdentityOut] T entity);
+        [Description("Updates the entity if it exists; otherwise inserts it and writes back the generated primary key.")]
+        bool UpdateOrInsert([IdentityOut] [Description("Entity to save")] T entity);
         /// <summary>
         /// 删除实体
         /// </summary>
@@ -94,42 +99,48 @@ namespace LiteOrm.Service
         /// true:成功
         /// false:失败</returns>
         [ServiceMethod]
-        bool Delete(T entity);
+        [Description("Deletes an entity by primary key.")]
+        bool Delete([Description("Entity to delete")] T entity);
         /// <summary>
         /// 批量新增实体
         /// </summary>
         /// <param name="entities">实体列表</param>
         [Transaction]
         [ServiceMethod]
-        void BatchInsert([IdentityOut(Mode = ArgumentMode.Collection)] IEnumerable<T> entities);
+        [Description("Inserts entities in a batch within a transaction and writes back generated primary keys.")]
+        void BatchInsert([IdentityOut(Mode = ArgumentMode.Collection)] [Description("Entities to insert")] IEnumerable<T> entities);
         /// <summary>
         /// 批量更新实体
         /// </summary>
         /// <param name="entities">实体列表</param>
         [Transaction]
         [ServiceMethod]
-        void BatchUpdate(IEnumerable<T> entities);
+        [Description("Updates entities in a batch within a transaction.")]
+        void BatchUpdate([Description("Entities to update")] IEnumerable<T> entities);
         /// <summary>
         /// 批量更新或新增实体，实体存在则更新，否则新增
         /// </summary>
         /// <param name="entities">实体列表</param>
         [Transaction]
         [ServiceMethod]
-        void BatchUpdateOrInsert([IdentityOut(Mode = ArgumentMode.Collection)] IEnumerable<T> entities);
+        [Description("Updates existing entities or inserts new ones in a batch within a transaction.")]
+        void BatchUpdateOrInsert([IdentityOut(Mode = ArgumentMode.Collection)] [Description("Entities to save")] IEnumerable<T> entities);
         /// <summary>
         /// 批量删除实体
         /// </summary>
         /// <param name="entities">实体列表</param>
         [Transaction]
         [ServiceMethod]
-        void BatchDelete(IEnumerable<T> entities);
+        [Description("Deletes entities in a batch within a transaction.")]
+        void BatchDelete([Description("Entities to delete")] IEnumerable<T> entities);
         /// <summary>
         /// 批量操作实体，操作类型可以为新增、更新或删除
         /// </summary>
         /// <param name="entities">实体操作列表</param>
         [Transaction]
         [ServiceMethod]
-        void Batch([IdentityOut(Mode = ArgumentMode.Collection)] IEnumerable<EntityOperation<T>> entities);
+        [Description("Performs batch insert, update, or delete operations within a transaction.")]
+        void Batch([IdentityOut(Mode = ArgumentMode.Collection)] [Description("Entity operations")] IEnumerable<EntityOperation<T>> entities);
     }
 
     /// <summary>
@@ -137,6 +148,7 @@ namespace LiteOrm.Service
     /// </summary>
     [ServicePermission(false)]
     [ServiceLog(LogLevel = ServiceLogLevel.Debug)]
+    [Description("Non-generic entity mutation service interface providing insert, update, delete, conditional update/delete, and batch operations for any entity type.")]
     public interface IEntityService
     {
         /// <summary>
@@ -146,7 +158,8 @@ namespace LiteOrm.Service
         /// <returns>
         /// true:成功
         /// false:失败</returns>
-        bool Insert(object entity);
+        [Description("Inserts an entity and writes back the generated primary key.")]
+        bool Insert([Description("Entity to insert")] object entity);
         /// <summary>
         /// 更新实体
         /// </summary>
@@ -154,7 +167,8 @@ namespace LiteOrm.Service
         /// <returns>
         /// true:成功
         /// false:失败</returns>
-        bool Update(object entity);
+        [Description("Updates an entity by primary key.")]
+        bool Update([Description("Entity to update")] object entity);
         /// <summary>
         /// 实体存在则更新，否则新增
         /// </summary>
@@ -162,7 +176,8 @@ namespace LiteOrm.Service
         /// <returns>
         /// true:成功
         /// false:失败</returns>
-        bool UpdateOrInsert(object entity);
+        [Description("Updates the entity if it exists; otherwise inserts it and writes back the generated primary key.")]
+        bool UpdateOrInsert([Description("Entity to save")] object entity);
         /// <summary>
         /// 根据ID删除实体
         /// </summary>
@@ -172,7 +187,8 @@ namespace LiteOrm.Service
         /// true:成功
         /// false:失败</returns>
         [ServiceMethod]
-        bool DeleteID(object id, params string[] tableArgs);
+        [Description("Deletes an entity by primary key.")]
+        bool DeleteID([Description("Primary key of the entity to delete")] object id, [Description("Sharding table name arguments")] params string[]? tableArgs);
 
         /// <summary>
         /// 根据条件删除实体
@@ -181,7 +197,8 @@ namespace LiteOrm.Service
         /// <param name="tableArgs">表名参数</param>
         /// <returns>删除的记录数</returns>
         [ServiceMethod]
-        int DeleteAll(LogicExpr? expr, params string[]? tableArgs);
+        [Description("Deletes entities matching the condition and returns the number of deleted records.")]
+        int DeleteAll([Description("Delete condition expression; null means no condition")] LogicExpr? expr, [Description("Sharding table name arguments")] params string[]? tableArgs);
         
         /// <summary>
         /// 根据UpdateExpr更新实体
@@ -190,37 +207,43 @@ namespace LiteOrm.Service
         /// <param name="tableArgs">表名参数</param>
         /// <returns>更新的记录数</returns>
         [ServiceMethod]
-        int UpdateAll(UpdateExpr expr, params string[] tableArgs);
+        [Description("Updates entities in a batch using the UpdateExpr and returns the number of updated records.")]
+        int UpdateAll([Description("Update expression")] UpdateExpr expr, [Description("Sharding table name arguments")] params string[]? tableArgs);
         /// <summary>
         /// 批量新增实体
         /// </summary>
         /// <param name="entities">实体列表</param>
         [Transaction]
-        void BatchInsert(IEnumerable entities);
+        [Description("Inserts entities in a batch within a transaction.")]
+        void BatchInsert([Description("Entities to insert")] IEnumerable entities);
         /// <summary>
         /// 批量更新实体
         /// </summary>
         /// <param name="entities">实体列表</param>
         [Transaction]
-        void BatchUpdate(IEnumerable entities);
+        [Description("Updates entities in a batch within a transaction.")]
+        void BatchUpdate([Description("Entities to update")] IEnumerable entities);
         /// <summary>
         /// 批量更新或新增实体，实体存在则更新，否则新增
         /// </summary>
         /// <param name="entities">实体列表</param>
         [Transaction]
-        void BatchUpdateOrInsert(IEnumerable entities);
+        [Description("Updates existing entities or inserts new ones in a batch within a transaction.")]
+        void BatchUpdateOrInsert([Description("Entities to save")] IEnumerable entities);
         /// <summary>
         /// 批量删除实体
         /// </summary>
         /// <param name="entities">实体列表</param>
         [Transaction]
-        void BatchDelete(IEnumerable entities);
+        [Description("Deletes entities in a batch within a transaction.")]
+        void BatchDelete([Description("Entities to delete")] IEnumerable entities);
         /// <summary>
         /// 批量根据ID删除实体
         /// </summary>
         /// <param name="ids">待删除id</param>
         /// <param name="tableArgs">分表参数</param>
         [Transaction]
-        void BatchDeleteID(IEnumerable ids, params string[] tableArgs);
+        [Description("Deletes entities by primary key in a batch within a transaction.")]
+        void BatchDeleteID([Description("Primary keys of entities to delete")] IEnumerable ids, [Description("Sharding table name arguments")] params string[]? tableArgs);
     }
 }
