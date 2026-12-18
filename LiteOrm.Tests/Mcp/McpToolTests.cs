@@ -267,6 +267,88 @@ namespace LiteOrm.Tests.Mcp
         }
 
         [Fact]
+        public async Task QueryDynamic_SearchAsDict_Default_And_SearchAs_WithResultType()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var host = await McpTestHost.CreateAsync(enableWrite: true, cancellationToken: ct);
+            await host.CallToolSuccessAsync("liteorm_insert", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["data"] = new JsonObject { ["name"] = "alice", ["age"] = 18, ["createTime"] = "2024-01-02T03:04:05" },
+            });
+            await host.CallToolSuccessAsync("liteorm_insert", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["data"] = new JsonObject { ["name"] = "bob", ["age"] = 30, ["createTime"] = "2024-02-03T04:05:06" },
+            });
+
+            // 动态查询默认（未指定 resultType）：按字典读取（SearchAsDict）
+            var dictSelect = new SelectExpr(
+                new SectionExpr(new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Age") >= 18), 0, 10),
+                Expr.Prop("Name").As("UserName"),
+                Expr.Prop("Age").As("UserAge"));
+            var dictResult = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["selectExpr"] = JsonSerializer.Serialize<Expr>(dictSelect),
+                ["includeTotal"] = true,
+            });
+            Assert.Equal(2, dictResult["count"]!.GetValue<int>());
+            Assert.Equal(2, dictResult["total"]!.GetValue<int>());
+            Assert.Equal(0, dictResult["skip"]!.GetValue<int>());
+            Assert.Equal(10, dictResult["take"]!.GetValue<int>());
+            var dictItems = dictResult["items"]!.AsArray();
+            var bobDict = Assert.Single(dictItems, i => i!["UserName"]!.GetValue<string>() == "bob")!;
+            Assert.Equal(30, bobDict["UserAge"]!.GetValue<int>());
+            var aliceDict = Assert.Single(dictItems, i => i!["UserName"]!.GetValue<string>() == "alice")!;
+            Assert.Equal(18, aliceDict["UserAge"]!.GetValue<int>());
+
+            // 指定 resultType：按类型读取（SearchAs<TResult>）
+            var typedSelect = new SelectExpr(
+                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Name") == "bob"),
+                Expr.Prop("Name").As("Name"),
+                Expr.Prop("Age").As("Age"));
+            var typedResult = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["selectExpr"] = JsonSerializer.Serialize<Expr>(typedSelect),
+                ["resultType"] = typeof(Models.TestUser).FullName!,
+            });
+            Assert.Equal(1, typedResult["count"]!.GetValue<int>());
+            Assert.Equal("bob", typedResult["items"]![0]!["name"]!.GetValue<string>());
+            Assert.Equal(30, typedResult["items"]![0]!["age"]!.GetValue<int>());
+
+            // 同一 SelectExpr 不指定 resultType 时返回字典行
+            var defaultDictResult = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["selectExpr"] = JsonSerializer.Serialize<Expr>(typedSelect),
+            });
+            Assert.Equal(1, defaultDictResult["count"]!.GetValue<int>());
+            Assert.Equal("bob", defaultDictResult["items"]![0]!["Name"]!.GetValue<string>());
+            Assert.Equal(30, defaultDictResult["items"]![0]!["Age"]!.GetValue<int>());
+
+            // 非 SelectExpr JSON 应返回明确错误
+            var (isError, _, text) = await host.CallToolAsync("liteorm_query_dynamic", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["selectExpr"] = JsonNode.Parse("{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"bob\"}}"),
+            });
+            Assert.True(isError);
+            Assert.Contains("SelectExpr", text);
+
+            // resultType 指向字典类型时提示省略 resultType
+            var (dictTypeError, _, dictTypeText) = await host.CallToolAsync("liteorm_query_dynamic", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["selectExpr"] = JsonSerializer.Serialize<Expr>(typedSelect),
+                ["resultType"] = typeof(Dictionary<string, object>).AssemblyQualifiedName!,
+            });
+            Assert.True(dictTypeError);
+            Assert.Contains("Dictionary", dictTypeText, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Fact]
         public async Task Delete_WithoutIdOrFilter_ShouldReturnToolError()
         {
             await using var host = await McpTestHost.CreateAsync(enableWrite: true, cancellationToken: TestContext.Current.CancellationToken);
@@ -300,9 +382,16 @@ namespace LiteOrm.Tests.Mcp
             await using var host = await McpTestHost.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             var (isError, _, text) = await host.CallToolAsync("liteorm_query", Args(("entity", SqliteTestUser), ("filter", "{bad-json")));
-
             Assert.True(isError);
-            Assert.Contains("Invalid filter Expr JSON", text);
+            Assert.Contains("Invalid 'filter' Expr JSON", text);
+
+            var (isNotLogicError, _, notLogicText) = await host.CallToolAsync("liteorm_query", Args(("entity", SqliteTestUser), ("filter", JsonNode.Parse("{\"#\":\"Name\"}"))));
+            Assert.True(isNotLogicError);
+            Assert.Contains("LogicExpr", notLogicText);
+
+            var (isScalarError, _, scalarText) = await host.CallToolAsync("liteorm_query", Args(("entity", SqliteTestUser), ("filter", 18)));
+            Assert.True(isScalarError);
+            Assert.Contains("LogicExpr", scalarText);
         }
 
         [Fact]

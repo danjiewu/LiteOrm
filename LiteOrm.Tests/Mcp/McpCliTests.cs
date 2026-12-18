@@ -1,4 +1,5 @@
 using LiteOrm.Cli;
+using LiteOrm.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -115,6 +116,41 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal(1, query["count"]!.GetValue<int>());
             Assert.Equal(1, query["total"]!.GetValue<int>());
             Assert.Equal("cli", query["items"]![0]!["name"]!.GetValue<string>());
+
+            // data query-dynamic（未指定 resultType 时按字典读取）
+            var projectionSelect = new SelectExpr(
+                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Age") >= 18),
+                Expr.Prop("Name").As("UserName"),
+                Expr.Prop("Age").As("UserAge"));
+            var projectionJson = System.Text.Json.JsonSerializer.Serialize<Expr>(projectionSelect);
+            var (projectionExit, projectionOut, projectionErr) = await RunAsync(new[]
+            {
+                "data", "query-dynamic", "--entity", "SqliteTestUser", "--select-expr", projectionJson, "--remote", server.BaseAddress,
+            }, ct);
+            Assert.Equal(0, projectionExit);
+            Assert.Equal(string.Empty, projectionErr);
+            var projection = JsonNode.Parse(projectionOut)!;
+            Assert.Equal(1, projection["count"]!.GetValue<int>());
+            Assert.Equal("cli", projection["items"]![0]!["UserName"]!.GetValue<string>());
+            Assert.Equal(20, projection["items"]![0]!["UserAge"]!.GetValue<int>());
+
+            // data query-dynamic --result-type（SearchAs<TResult>）
+            var typedSelect = new SelectExpr(
+                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Name") == "cli"),
+                Expr.Prop("Name").As("Name"),
+                Expr.Prop("Age").As("Age"));
+            var typedJson = System.Text.Json.JsonSerializer.Serialize<Expr>(typedSelect);
+            var (typedExit, typedOut, typedErr) = await RunAsync(new[]
+            {
+                "data", "query-dynamic", "--entity", "SqliteTestUser", "--select-expr", typedJson,
+                "--result-type", typeof(Models.TestUser).FullName!, "--remote", server.BaseAddress,
+            }, ct);
+            Assert.Equal(0, typedExit);
+            Assert.Equal(string.Empty, typedErr);
+            var typed = JsonNode.Parse(typedOut)!;
+            Assert.Equal(1, typed["count"]!.GetValue<int>());
+            Assert.Equal("cli", typed["items"]![0]!["name"]!.GetValue<string>());
+            Assert.Equal(20, typed["items"]![0]!["age"]!.GetValue<int>());
 
             // data get（--id 标量）
             var insertedId = insert["entity"]!["id"]!.GetValue<int>();

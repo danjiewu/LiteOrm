@@ -331,7 +331,7 @@ namespace LiteOrm.Remote.Server
         {
             if (request is null) throw new ArgumentNullException(nameof(request));
             var type = _catalog.ResolveEntity(request.Entity);
-            var filter = ParseLogicExpr(request.FilterJson);
+            var filter = request.Filter;
 
             var maxRows = Math.Max(1, _options.MaxRows);
             var take = request.Take is > 0 ? Math.Min(request.Take.Value, maxRows) : maxRows;
@@ -369,11 +369,107 @@ namespace LiteOrm.Remote.Server
         }
 
         /// <inheritdoc />
+        public async Task<QueryResponse> QueryDynamicEntitiesAsync(DynamicQueryRequest request, CancellationToken cancellationToken = default)
+        {
+            if (request is null) throw new ArgumentNullException(nameof(request));
+            var entityType = _catalog.ResolveEntity(request.Entity);
+            var selectExpr = request.SelectExpr
+                ?? throw new ArgumentException("SelectExpr is required for dynamic queries.");
+            if (selectExpr.Selects is null || selectExpr.Selects.Count == 0)
+                throw new ArgumentException("SelectExpr must contain at least one select item.");
+
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            IList items;
+            if (string.IsNullOrWhiteSpace(request.ResultType))
+            {
+                items = await InvokeSearchAsDictAsync(scope.ServiceProvider, entityType, selectExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                var resultType = _catalog.ResolveResultType(request.ResultType, entityType);
+                if (typeof(IDictionary).IsAssignableFrom(resultType))
+                    throw new ArgumentException("Dictionary projection is used when 'resultType' is omitted; omit 'resultType' to read rows as dictionaries.");
+                items = await InvokeSearchAsAsync(scope.ServiceProvider, entityType, resultType, selectExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
+            }
+
+            int? total = null;
+            if (request.IncludeTotal)
+            {
+                var service = ResolveViewService(scope.ServiceProvider, entityType);
+                total = await service.CountAsync(FindFilter(selectExpr.Source), request.TableArgs, cancellationToken).ConfigureAwait(false);
+            }
+
+            var section = FindSection(selectExpr.Source);
+            return new QueryResponse
+            {
+                Items = JsonSerializer.SerializeToElement(items, items.GetType(), _jsonOptions),
+                Count = items.Count,
+                Total = total,
+                Skip = section?.Skip ?? 0,
+                Take = section?.Take ?? items.Count,
+            };
+        }
+
+        private static async Task<IList> InvokeSearchAsAsync(
+            IServiceProvider serviceProvider,
+            Type entityType,
+            Type resultType,
+            SelectExpr selectExpr,
+            string[]? tableArgs,
+            CancellationToken cancellationToken)
+        {
+            var serviceInterface = typeof(IEntityViewServiceAsync<>).MakeGenericType(entityType);
+            var service = serviceProvider.GetRequiredService(serviceInterface);
+            var method = serviceInterface.GetMethod(nameof(IEntityViewServiceAsync<object>.SearchAsAsync), BindingFlags.Public | BindingFlags.Instance)
+                ?? throw new InvalidOperationException("SearchAsAsync method was not found.");
+            var closedMethod = method.MakeGenericMethod(resultType);
+            var task = (Task)closedMethod.Invoke(service, new object?[] { selectExpr, tableArgs, cancellationToken })!;
+            await task.ConfigureAwait(false);
+            return (IList)task.GetType().GetProperty("Result")!.GetValue(task)!;
+        }
+
+        private static async Task<IList> InvokeSearchAsDictAsync(
+            IServiceProvider serviceProvider,
+            Type entityType,
+            SelectExpr selectExpr,
+            string[]? tableArgs,
+            CancellationToken cancellationToken)
+        {
+            var serviceInterface = typeof(IEntityViewServiceAsync<>).MakeGenericType(entityType);
+            var service = serviceProvider.GetRequiredService(serviceInterface);
+            var method = serviceInterface.GetMethod(nameof(IEntityViewServiceAsync<object>.SearchAsDictAsync), BindingFlags.Public | BindingFlags.Instance)
+                ?? throw new InvalidOperationException("SearchAsDictAsync method was not found.");
+            var task = (Task)method.Invoke(service, new object?[] { selectExpr, tableArgs, cancellationToken })!;
+            await task.ConfigureAwait(false);
+            return (IList)task.GetType().GetProperty("Result")!.GetValue(task)!;
+        }
+
+        private static LogicExpr? FindFilter(SqlSegment? segment)
+        {
+            while (segment is not null)
+            {
+                if (segment is WhereExpr where) return where.Where;
+                segment = segment.Source;
+            }
+            return null;
+        }
+
+        private static SectionExpr? FindSection(SqlSegment? segment)
+        {
+            while (segment is not null)
+            {
+                if (segment is SectionExpr section) return section;
+                segment = segment.Source;
+            }
+            return null;
+        }
+
+        /// <inheritdoc />
         public async Task<CountResponse> CountEntitiesAsync(CountRequest request, CancellationToken cancellationToken = default)
         {
             if (request is null) throw new ArgumentNullException(nameof(request));
             var type = _catalog.ResolveEntity(request.Entity);
-            var filter = ParseLogicExpr(request.FilterJson);
+            var filter = request.Filter;
 
             await using var scope = _scopeFactory.CreateAsyncScope();
             var service = ResolveViewService(scope.ServiceProvider, type);
@@ -451,12 +547,11 @@ namespace LiteOrm.Remote.Server
                 return new DeleteResponse { Success = success, Affected = success ? 1 : 0 };
             }
 
-            if (!string.IsNullOrWhiteSpace(request.FilterJson))
+            if (request.Filter is not null)
             {
-                var filter = ParseLogicExpr(request.FilterJson);
                 await using var scope = _scopeFactory.CreateAsyncScope();
                 var service = ResolveWriteService(scope.ServiceProvider, type);
-                var affected = await service.DeleteAllAsync(filter, request.TableArgs, cancellationToken).ConfigureAwait(false);
+                var affected = await service.DeleteAllAsync(request.Filter, request.TableArgs, cancellationToken).ConfigureAwait(false);
                 return new DeleteResponse { Success = true, Affected = affected };
             }
 
@@ -539,21 +634,6 @@ namespace LiteOrm.Remote.Server
             catch (JsonException ex)
             {
                 throw new ArgumentException($"Invalid Expr JSON: {ex.Message}", ex);
-            }
-        }
-
-        private static LogicExpr? ParseLogicExpr(string? json)
-        {
-            if (string.IsNullOrWhiteSpace(json)) return null;
-            try
-            {
-                var expr = JsonSerializer.Deserialize<LogicExpr>(json);
-                if (expr is null) throw new ArgumentException("Filter JSON evaluated to null.");
-                return expr;
-            }
-            catch (JsonException ex)
-            {
-                throw new ArgumentException($"Invalid filter Expr JSON: {ex.Message}", ex);
             }
         }
 

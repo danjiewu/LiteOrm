@@ -177,17 +177,27 @@ namespace LiteOrm.Cli
 
         private static async Task<object?> RunDataCommandAsync(IReadOnlyList<string> positional, ParsedArgs parsed, ILiteOrmMcpGateway gateway, CancellationToken cancellationToken)
         {
-            var sub = positional.Count > 1 ? positional[1] : throw new CliUsageException("Usage: liteorm-cli data <query|count|get|insert|update|delete|update-where>");
+            var sub = positional.Count > 1 ? positional[1] : throw new CliUsageException("Usage: liteorm-cli data <query|query-dynamic|count|get|insert|update|delete|update-where>");
             switch (sub)
             {
                 case "query":
                     return await gateway.QueryEntitiesAsync(new QueryRequest
                     {
                         Entity = RequireEntityValue(positional, parsed),
-                        FilterJson = ReadOptionalJsonArgument(parsed.GetOption("filter"), "filter"),
+                        Filter = ReadOptionalLogicExpr(parsed.GetOption("filter")),
                         OrderBy = ParseOrderBy(parsed.GetOption("order-by")),
                         Skip = ParseOptionalInt(parsed.GetOption("skip"), "skip"),
                         Take = ParseOptionalInt(parsed.GetOption("take"), "take"),
+                        TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
+                        IncludeTotal = parsed.HasFlag("include-total"),
+                    }, cancellationToken).ConfigureAwait(false);
+                case "query-dynamic":
+                    return await gateway.QueryDynamicEntitiesAsync(new DynamicQueryRequest
+                    {
+                        Entity = RequireEntityValue(positional, parsed),
+                        SelectExpr = ReadSelectExprArgument(parsed.GetOption("select-expr"))
+                            ?? throw new CliUsageException("data query-dynamic requires --select-expr."),
+                        ResultType = parsed.GetOption("result-type"),
                         TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
                         IncludeTotal = parsed.HasFlag("include-total"),
                     }, cancellationToken).ConfigureAwait(false);
@@ -195,7 +205,7 @@ namespace LiteOrm.Cli
                     return await gateway.CountEntitiesAsync(new CountRequest
                     {
                         Entity = RequireEntityValue(positional, parsed),
-                        FilterJson = ReadOptionalJsonArgument(parsed.GetOption("filter"), "filter"),
+                        Filter = ReadOptionalLogicExpr(parsed.GetOption("filter")),
                         TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
                     }, cancellationToken).ConfigureAwait(false);
                 case "get":
@@ -231,7 +241,7 @@ namespace LiteOrm.Cli
                     {
                         Entity = RequireEntityValue(positional, parsed),
                         KeyJson = string.IsNullOrWhiteSpace(id) ? null : ParseKeyValue(id),
-                        FilterJson = ReadOptionalJsonArgument(filter, "filter"),
+                        Filter = string.IsNullOrWhiteSpace(filter) ? null : ReadOptionalLogicExpr(filter),
                         TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
                     }, cancellationToken).ConfigureAwait(false);
                 case "update-where":
@@ -444,6 +454,32 @@ namespace LiteOrm.Cli
             return File.ReadAllText(path);
         }
 
+        private static LogicExpr? ReadOptionalLogicExpr(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return null;
+            try
+            {
+                return McpExprParser.ParseLogicExpr(ReadJsonArgument(value, "filter"));
+            }
+            catch (ArgumentException ex)
+            {
+                throw new CliUsageException(ex.Message);
+            }
+        }
+
+        private static SelectExpr? ReadSelectExprArgument(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return null;
+            try
+            {
+                return McpExprParser.ParseSelectExpr(ReadJsonArgument(value, "select-expr"));
+            }
+            catch (ArgumentException ex)
+            {
+                throw new CliUsageException(ex.Message);
+            }
+        }
+
         private static string ParseKeyValue(string raw)
         {
             raw = raw.Trim();
@@ -599,6 +635,8 @@ namespace LiteOrm.Cli
             Data commands:
               data query --entity <name> [--filter <json|@file>] [--order-by "Field:asc,Other:desc"]
                          [--skip <n>] [--take <n>] [--table-args a,b] [--include-total]
+              data query-dynamic --entity <name> --select-expr <json|@file> [--result-type <type>]
+                                 [--table-args a,b] [--include-total]
               data count --entity <name> [--filter <json|@file>] [--table-args a,b]
               data get --entity <name> --id <value|json> [--table-args a,b]
               data insert --entity <name> --data <json|@file> [--table-args a,b] [--allow-write]  (table-args only apply to entities implementing IArged)

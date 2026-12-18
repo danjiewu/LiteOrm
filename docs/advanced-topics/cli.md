@@ -179,6 +179,8 @@ liteorm-cli
 ├─ expr validate          --expr <json|@file> [--entity <name>] [--mode query|minimum|any]
 ├─ data query             --entity <name> [--filter <json|@file>] [--order-by "Field:asc,Other:desc"]
 │                         [--skip <n>] [--take <n>] [--table-args a,b] [--include-total]
+├─ data query-dynamic     --entity <name> --select-expr <json|@file> [--result-type <type>]
+│                         [--table-args a,b] [--include-total]
 ├─ data count             --entity <name> [--filter <json|@file>] [--table-args a,b]
 ├─ data get               --entity <name> --id <value|json> [--table-args a,b]
 ├─ data insert            --entity <name> --data <json|@file> [--table-args a,b] --allow-write
@@ -222,9 +224,17 @@ liteorm-cli data query --entity User \
 
 liteorm-cli data count --entity User --filter @filter.json
 liteorm-cli data get --entity User --id 1
+
+# 动态投影查询：省略 --result-type 时按字典读取（SearchAsDict）
+liteorm-cli data query-dynamic --entity User --select-expr @select.json
+
+# 指定 --result-type 时按类型读取（SearchAs<TResult>）
+liteorm-cli data query-dynamic --entity User --select-expr @select.json --result-type MyApp.UserSummary
 ```
 
 - `--order-by` 支持 `Field:asc,Other:desc`、`-Field`（降序）、`Field desc`。
+- `--filter` 传入 LogicExpr JSON 或 `@file`，CLI 会先校验为逻辑表达式，非逻辑表达式会被拒绝。
+- `data query-dynamic` 用于动态投影查询：`--select-expr <json|@file>` 必填，传入完整 `SelectExpr` JSON；省略 `--result-type` 时调用 `SearchAsDict` 返回按列名/别名索引的字典行，指定 `--result-type <type>` 时调用 `SearchAs<TResult>` 返回类型投影结果。
 - `--id` 优先按 JSON 字面量解析：`123` → 数字、`true` → 布尔、`[1,"a"]` → 复合主键数组；解析失败按普通字符串处理，因此字符串主键可直接写 `--id abc`。
 - `take` 受服务端 `MaxRows`（默认 200）限制。
 - `--table-args a,b` 用于分表实体；`tableArgs` 透传到支持分表的 Common 接口。
@@ -280,7 +290,7 @@ liteorm-cli mcp serve --remote http://localhost:5000 --allow-write --api-key "al
 ```
 
 - stdout 仅输出 MCP JSON-RPC；启动信息与日志写入 stderr。
-- 不带 `--allow-write` 时仅暴露 9 个只读工具；带 `--allow-write` 时暴露全部 13 个工具，实际写入仍受服务端 `EnableWriteOperations` 约束。
+- 不带 `--allow-write` 时仅暴露 10 个只读工具；带 `--allow-write` 时暴露全部 14 个工具，实际写入仍受服务端 `EnableWriteOperations` 约束。
 - 协议层由 SDK 的 `StdioServerTransport` 提供，服务名为 `liteorm-cli-mcp`。
 - 更多 MCP 工具/资源配置见 [MCP 服务文档](./mcp.md)。
 
@@ -341,7 +351,7 @@ liteorm-cli data get --entity User --id 1
 - 协议层由 `LiteOrm.Mcp` 传递的 `ModelContextProtocol.Core` 提供：CLI 通过 `LiteOrmMcpServerBuilder.Apply` 装配 `McpServerOptions`，并使用 SDK 的 `StdioServerTransport` 与 `McpServer.Create(...)` 运行 stdio 服务，不引用 `LiteOrm.Remote.Server` 宿主包。
 - 远程调用与输出均使用源生成 `LiteOrmMcpJsonContext`（`JsonSerializerIsReflectionEnabledByDefault=false`），在 NativeAOT 下无反射序列化依赖。
 - 启动信息写 stderr，stdout 只输出 MCP JSON-RPC 响应。
-- 工具清单由本地 `LiteOrmMcpOptions` 决定：不带 `--allow-write` 时仅暴露只读工具；带 `--allow-write` 时暴露全部 13 个工具，实际写操作仍受服务端 `EnableWriteOperations` 约束。
+- 工具清单由本地 `LiteOrmMcpOptions` 决定：不带 `--allow-write` 时仅暴露只读工具；带 `--allow-write` 时暴露全部 14 个工具，实际写操作仍受服务端 `EnableWriteOperations` 约束。
 
 ### 8.4 测试与验证
 

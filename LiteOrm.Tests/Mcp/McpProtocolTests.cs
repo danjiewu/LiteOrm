@@ -50,12 +50,13 @@ namespace LiteOrm.Tests.Mcp
             Assert.DoesNotContain("liteorm_list_dialects", names);
             Assert.DoesNotContain("liteorm_expr_to_sql", names);
             Assert.Contains("liteorm_query", names);
+            Assert.Contains("liteorm_query_dynamic", names);
             Assert.Contains("liteorm_get", names);
             Assert.DoesNotContain("liteorm_insert", names);
             Assert.DoesNotContain("liteorm_update", names);
             Assert.DoesNotContain("liteorm_delete", names);
             Assert.DoesNotContain("liteorm_update_where", names);
-            Assert.Equal(9, names.Count);
+            Assert.Equal(10, names.Count);
         }
 
         [Fact]
@@ -68,7 +69,7 @@ namespace LiteOrm.Tests.Mcp
             Assert.Contains("liteorm_update", names);
             Assert.Contains("liteorm_delete", names);
             Assert.Contains("liteorm_update_where", names);
-            Assert.Equal(13, names.Count);
+            Assert.Equal(14, names.Count);
         }
 
         [Fact]
@@ -83,6 +84,19 @@ namespace LiteOrm.Tests.Mcp
             var schema = JsonNode.Parse(describe.InputSchema.GetRawText())!;
             Assert.Equal("object", schema["type"]!.GetValue<string>());
             Assert.Contains("entity", schema["required"]!.AsArray().Select(n => n!.GetValue<string>()));
+
+            var querySchema = JsonNode.Parse(result.Tools.First(t => t.Name == "liteorm_query").InputSchema.GetRawText())!;
+            var queryProps = querySchema["properties"]!.AsObject();
+            Assert.False(queryProps.ContainsKey("selectExpr"));
+            Assert.False(queryProps.ContainsKey("resultType"));
+            Assert.False(queryProps.ContainsKey("asDict"));
+
+            var dynamicSchema = JsonNode.Parse(result.Tools.First(t => t.Name == "liteorm_query_dynamic").InputSchema.GetRawText())!;
+            var dynamicProps = dynamicSchema["properties"]!.AsObject();
+            Assert.True(dynamicProps.ContainsKey("selectExpr"));
+            Assert.True(dynamicProps.ContainsKey("resultType"));
+            Assert.False(dynamicProps.ContainsKey("asDict"));
+            Assert.Contains("selectExpr", dynamicSchema["required"]!.AsArray().Select(n => n!.GetValue<string>()));
         }
 
         [Fact]

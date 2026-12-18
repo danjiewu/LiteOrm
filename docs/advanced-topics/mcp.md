@@ -220,6 +220,7 @@ app.MapLiteOrmMcp("/mcp");
 | 工具 | 写操作 | 参数 | 返回 |
 |-|-|-|-|
 | `liteorm_query` | 否 | `entity`（必填）、`filter?`（LogicExpr JSON）、`orderBy?`（`[{field, descending?}]` 或 `"Age:desc,Name"`）、`skip?`、`take?`、`tableArgs?`、`includeTotal?` | `items`、`count`、`total?`、`skip`、`take` |
+| `liteorm_query_dynamic` | 否 | `entity`（必填）、`selectExpr`（完整 SelectExpr JSON，必填）、`resultType?`（SearchAs 目标类型名；省略或空白时按字典读取）、`tableArgs?`、`includeTotal?` | `items`、`count`、`total?`、`skip`、`take` |
 | `liteorm_count` | 否 | `entity`（必填）、`filter?`、`tableArgs?` | `count` |
 | `liteorm_get` | 否 | `entity`（必填）、`id`（单主键标量或复合主键数组，必填）、`tableArgs?` | `found`、`entity?` |
 | `liteorm_insert` | **是** | `entity`（必填）、`data`（实体 JSON 对象，必填）、`tableArgs?` | `success`、`entity`（含回写自增主键） |
@@ -231,7 +232,8 @@ app.MapLiteOrmMcp("/mcp");
 
 - **分页**：`skip` 默认 0；`take` 未传时取 `MaxRows`（默认 200），传入值超过上限时截断到上限。
 - **分表**：`tableArgs` 透传到 Common 异步接口的 `IEntityViewServiceAsync<T>.SearchAsync/CountAsync/SearchOneAsync/GetObjectAsync` 与 `IEntityServiceAsync.DeleteIDAsync/DeleteAllAsync/UpdateAllAsync`；`insert`/`update` 仅当实体实现 `IArged` 时按其 `TableArgs` 分表。
-- **过滤/排序**：`filter` 反序列化为 `LogicExpr`；`orderBy` 转为 `OrderByItemExpr`；查询表达式按 `Expr.From(type) → Where(filter) → OrderBy(...) → Section(skip, take)` 组合后交给 `IEntityViewServiceAsync<T>.SearchAsync` 执行。
+- **过滤/排序**：工具入参 `filter` 在 MCP 边界解析并校验为强类型 `LogicExpr`（仅接受逻辑表达式，非法 JSON、属性/常量等非逻辑表达式会返回明确错误）；`orderBy` 转为 `OrderByItemExpr`；查询表达式按 `Expr.From(type) → Where(filter) → OrderBy(...) → Section(skip, take)` 组合后交给 `IEntityViewServiceAsync<T>.SearchAsync` 执行。
+- **动态投影查询**：常规查询与动态查询分离。`liteorm_query_dynamic` 的 `selectExpr` 为完整强类型 `SelectExpr`（包含来源、过滤、排序、分页与投影列），且必须至少包含一个 `SelectItemExpr`；未指定 `resultType`（或为空白）时调用 `SearchAsDictAsync` 返回按列名/别名索引的字典行，指定 `resultType` 时解析目标类型并调用 `SearchAsAsync<TResult>` 返回类型投影结果（`resultType` 指向字典类型会被拒绝）。`includeTotal` 按 `selectExpr` 中的 `Where` 条件统计总数，`skip`/`take` 取 `selectExpr` 的 `Section`（无 `Section` 时分别为 0 与 `items.Count`）。
 - **写门控（双重）**：`EnableWriteOperations` 默认 `false`。关闭时 4 个写工具不会出现在 `tools/list`，网关方法也会抛出 `InvalidOperationException` 拒绝调用。CLI 侧额外的 `--allow-write` 用于本地显式确认。
 - **删除保护**：`delete` 未提供 `id` 且未提供 `filter` 时直接拒绝，不执行整表删除；`update_where` 必须提供完整 `UpdateExpr`。
 - **实体 JSON**：默认使用 `JsonSerializerDefaults.Web`（camelCase 输出、大小写不敏感读取），与实体属性名对应；`liteorm_get` 的主键值按主键属性的 CLR 类型反序列化，复合主键按主键列顺序传数组。
@@ -498,7 +500,7 @@ await provider.RunStdioAsync();
 `ILiteOrmMcpGateway` 的每个方法对应一个工具能力，方法名唯一（无重载），每个方法接收单一请求 DTO 与可选的 `CancellationToken`，返回响应 DTO 的 `Task<T>`：
 
 - 远程分发器按方法名即可唯一定位；`RemoteInvocationRequestConverter` 自动过滤 `CancellationToken` 参数，调用参数数组只包含 DTO，`RemoteServiceDispatcher` 在调用时注入服务端 `CancellationToken`。
-- 请求/响应 DTO 仅使用基本类型、`List<T>`、`string[]` 与 `JsonElement`；Expr 以 JSON 字符串（`FilterJson`、`ExprJson`、`UpdateExprJson`）传输，避免远程序列化层再次解析 Expr 类型信息。
+- 请求/响应 DTO 使用基本类型、`List<T>`、`string[]`、`JsonElement` 以及强类型 `LogicExpr`/`SelectExpr`；`LiteOrmMcpJsonContext` 源生成上下文已注册 `Expr` 及其常用子类（`LogicExpr`、`SelectExpr`、`SelectItemExpr`、`WhereExpr`、`OrderByExpr`、`SectionExpr`、`UpdateExpr` 等）、集合类型和 `ExprJsonConverterFactory` 的预创建转换器，保证 NativeAOT 下嵌套表达式可序列化。`ExprValidateRequest.ExprJson`、`UpdateWhereRequest.UpdateExprJson` 等仍以 JSON 字符串传输。
 - 客户端适配器 `RemoteLiteOrmMcpGateway` 使用 `HttpClient` 直接 POST `RemoteInvocationRequest` JSON；请求参数与响应 DTO 通过 `LiteOrmMcpJsonContext` 源生成 `JsonTypeInfo` 序列化/反序列化（PascalCase/camelCase 均兼容），失败时读取 `RemoteInvocationResponse.Error.Message` 并抛出 `ServiceException`。
 - 实体与查询结果 JSON 在网关服务端用 `LiteOrmMcpOptions.JsonSerializerOptions`（默认 Web/camelCase + `LiteOrmMcpJsonContext` 源生成上下文；JIT 宿主同时保留反射解析器支持任意实体类型）生成 `JsonElement`，因此进程内与远程两条链路返回内容一致。
 
@@ -512,6 +514,7 @@ await provider.RunStdioAsync();
 | `McpProtocolTests.cs` | SDK 客户端 initialize 后的 serverInfo/指令/能力、当前规范 `2026-07-28` 与旧版 `2025-06-18` 兼容、tools/list 写工具过滤与 schema、未知工具参数错误、工具缺参 `isError`、resources 列表/模板/读取 |
 | `McpToolTests.cs` | 实体列表与过滤、实体结构（列/主键/自增/可写列）、实体正向/反向关联关系（来源/目标实体与键属性映射）、服务列表与结构（含 `[ServiceMethod]` 别名/隐藏方法/泛型服务名）、`EntityFilter` / `ServiceFilter` / `MethodFilter` 筛选、Expr 校验、insert → query/count/get → update → update-where → delete 全流程、写禁用与参数错误处理、`LiteOrm.Mcp` 最小依赖程序集边界断言 |
 | `McpRemoteGatewayTests.cs` | 进程内 `HttpMessageHandler` 经 `RemoteServiceDispatcher` 验证元数据/Expr 校验/数据 CRUD/错误传播的 JSON 协议往返；`RemoteLiteOrmMcpGateway` 经 SDK 服务端/客户端驱动工具与资源；远程与进程内结果一致性 |
+| `McpJsonContextTests.cs` | `LiteOrmMcpJsonContext` 中已注册的 `Expr` 类型与集合元数据、`ExprJsonConverterFactory` 预创建转换器，以及带强类型 `Filter`/`SelectExpr` 的查询请求往返序列化 |
 | `McpHttpTestServer.cs` + `McpHttpEndpointTests.cs` | Kestrel 临时端口挂载 `MapLiteOrmMcp`（SDK `MapMcp`）与 `MapRemoteInvokeEndpoint`；通过 SDK `HttpClientTransport` + `McpClient` 验证 Streamable HTTP 端到端 initialize、工具列表/调用、资源读取 |
 | `McpCliTests.cs` + `McpApiKeyAuthTests.cs` | `--help` / `--version`、缺少 `--remote`、写命令缺少 `--allow-write`；经真实 HTTP 调用远程网关验证 CLI `entity list/relations`、`data insert/query/get/delete`；经 `StdioClientTransport` 启动 `liteorm-cli mcp serve` 验证 stdio MCP 端到端；API Key 直接携带/登录换取票据、用户名密码登录与 CLI 依赖边界断言 |
 
@@ -523,9 +526,9 @@ dotnet test LiteOrm.Tests/LiteOrm.Tests.csproj -f net11.0 -m:1 --filter "FullyQu
 
 ## 十一、扩展与演进
 
-- **Prompts 能力**：SDK 已支持 prompts 原语，可通过 `McpServerOptions.PromptCollection` / `WithPrompts` 增加 `prompts/list` / `prompts/get`，预置如“根据实体结构生成 Expr 查询”“排查慢查询 SQL”等模板（当前 LiteOrm 业务侧保留现有 13 个工具与 3 个资源模板，不伪造业务 prompts）。
+- **Prompts 能力**：SDK 已支持 prompts 原语，可通过 `McpServerOptions.PromptCollection` / `WithPrompts` 增加 `prompts/list` / `prompts/get`，预置如“根据实体结构生成 Expr 查询”“排查慢查询 SQL”等模板（当前 LiteOrm 业务侧保留现有 14 个工具与 3 个资源模板，不伪造业务 prompts）。
 - **服务调用工具**：增加 `liteorm_service_invoke`（服务名 + 方法 + 参数），复用 `RemoteServiceDispatcher` 的调用规则，并通过 `EnableWriteOperations` 与 `[ServicePermission]` 控制。
-- **投影与聚合查询**：在 `liteorm_query` 中增加 `selectExpr`（SelectExpr JSON）或 `columns`，由 `ObjectViewDAO<T>.SearchAs` 返回投影结果。
+- **聚合查询**：在 MCP 中增加聚合表达式（`GROUP BY`/`HAVING`/聚合函数）的便捷参数或独立的聚合查询工具。
 - **更多远程能力**：`RemoteLiteOrmMcpGateway` 直接基于 `HttpClient` 实现远程调用 JSON 协议，可扩展自定义传输（如 gRPC/命名管道）或增加流式推送；需要供多客户端复用时，可从 `LiteOrm.Cli` 抽离为独立包 `LiteOrm.Mcp.Remote`。
 - **HTTP 增强**：可按需在 `LiteOrm.Remote.Server` 的 `WithHttpTransport` 中切换有状态会话、SSE 与 SDK 认证/授权过滤器。
 - **打包**：`LiteOrm.Mcp` 作为最小依赖 NuGet 包发布（仅 `ModelContextProtocol.Core` 与 `LiteOrm.Common`），完整 MCP 宿主能力随 `LiteOrm.Remote.Server` 发布（含 `ModelContextProtocol.AspNetCore`）；`LiteOrm.Cli` 为单独的 `net10.0` / `net11.0` 可执行程序，支持 NativeAOT 发布。

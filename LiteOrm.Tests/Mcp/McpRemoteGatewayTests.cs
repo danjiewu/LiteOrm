@@ -1,4 +1,5 @@
 using LiteOrm.Cli;
+using LiteOrm.Common;
 using LiteOrm.Mcp;
 using LiteOrm.Remote.Server;
 using LiteOrm.Service;
@@ -77,11 +78,27 @@ namespace LiteOrm.Tests.Mcp
                 var query = await remote.QueryEntitiesAsync(new QueryRequest
                 {
                     Entity = SqliteTestUser,
+                    Filter = Expr.Prop("Name") == "alice",
                     IncludeTotal = true,
                 }, ct);
                 Assert.Equal(1, query.Count);
                 Assert.Equal(1, query.Total);
                 Assert.Equal("alice", query.Items[0].GetProperty("name").GetString());
+
+                var projectionSelect = new SelectExpr(
+                    new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Age") >= 18),
+                    Expr.Prop("Name").As("UserName"),
+                    Expr.Prop("Age").As("UserAge"));
+                var projected = await remote.QueryDynamicEntitiesAsync(new DynamicQueryRequest
+                {
+                    Entity = SqliteTestUser,
+                    SelectExpr = projectionSelect,
+                    IncludeTotal = true,
+                }, ct);
+                Assert.Equal(1, projected.Count);
+                Assert.Equal(1, projected.Total);
+                Assert.Equal("alice", projected.Items[0].GetProperty("UserName").GetString());
+                Assert.Equal(18, projected.Items[0].GetProperty("UserAge").GetInt32());
 
                 var get = await remote.GetEntityAsync(new GetRequest { Entity = SqliteTestUser, KeyJson = id.ToString() }, ct);
                 Assert.True(get.Found);

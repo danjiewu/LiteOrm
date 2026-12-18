@@ -58,6 +58,10 @@ namespace LiteOrm.Cli
             => InvokeAsync<QueryRequest, QueryResponse>(nameof(ILiteOrmMcpGateway.QueryEntitiesAsync), request, cancellationToken);
 
         /// <inheritdoc />
+        public Task<QueryResponse> QueryDynamicEntitiesAsync(DynamicQueryRequest request, CancellationToken cancellationToken = default)
+            => InvokeAsync<DynamicQueryRequest, QueryResponse>(nameof(ILiteOrmMcpGateway.QueryDynamicEntitiesAsync), request, cancellationToken);
+
+        /// <inheritdoc />
         public Task<CountResponse> CountEntitiesAsync(CountRequest request, CancellationToken cancellationToken = default)
             => InvokeAsync<CountRequest, CountResponse>(nameof(ILiteOrmMcpGateway.CountEntitiesAsync), request, cancellationToken);
 

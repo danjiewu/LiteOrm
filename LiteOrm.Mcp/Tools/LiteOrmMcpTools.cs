@@ -214,7 +214,7 @@ namespace LiteOrm.Mcp
             yield return new ToolDefinition
             {
                 Name = "liteorm_query",
-                Description = "Query rows for an entity: filter is LogicExpr JSON; orderBy supports [{field, descending}] or \"Name:asc,Age:desc\"; supports skip/take paging, tableArgs sharding, and includeTotal. Returns camelCase JSON records.",
+                Description = "Query rows for an entity: filter is LogicExpr JSON; orderBy supports [{field, descending}] or \"Name:asc,Age:desc\"; supports skip/take paging, tableArgs sharding, and includeTotal. Returns camelCase JSON records. For dynamic projection queries, use liteorm_query_dynamic.",
                 InputSchema = Schema(
                     ("entity", Str("Entity name"), true),
                     ("filter", JsonOrString("Filter condition (LogicExpr JSON object or JSON string)"), false),
@@ -234,10 +234,30 @@ namespace LiteOrm.Mcp
                 Handler = async (args, ct) => await gateway.QueryEntitiesAsync(new QueryRequest
                 {
                     Entity = args.RequireString("entity"),
-                    FilterJson = args.GetJsonString("filter"),
+                    Filter = args.GetLogicExpr("filter"),
                     OrderBy = args.GetOrderBy("orderBy"),
                     Skip = args.GetInt("skip"),
                     Take = args.GetInt("take"),
+                    TableArgs = args.GetStringArray("tableArgs"),
+                    IncludeTotal = args.GetBool("includeTotal"),
+                }, ct).ConfigureAwait(false),
+            };
+
+            yield return new ToolDefinition
+            {
+                Name = "liteorm_query_dynamic",
+                Description = "Execute a dynamic projection query from a SelectExpr JSON. Returns dictionary rows keyed by column name/alias via SearchAsDict when resultType is omitted or blank; when resultType is specified, returns typed projection rows via SearchAs<TResult>.",
+                InputSchema = Schema(
+                    ("entity", Str("Entity name"), true),
+                    ("selectExpr", JsonOrString("Complete SelectExpr JSON (object or JSON string) including source, filter, ordering, paging, and selected columns"), true),
+                    ("resultType", Str("Optional target type name for typed SearchAs projection; omit or leave blank to read rows as dictionaries (SearchAsDict)"), false),
+                    ("tableArgs", StrArray("Sharding table name arguments"), false),
+                    ("includeTotal", Bool("Whether to also return the total count matching the SelectExpr Where condition"), false)),
+                Handler = async (args, ct) => await gateway.QueryDynamicEntitiesAsync(new DynamicQueryRequest
+                {
+                    Entity = args.RequireString("entity"),
+                    SelectExpr = args.GetSelectExpr("selectExpr") ?? throw new ArgumentException("Argument 'selectExpr' is required."),
+                    ResultType = args.GetString("resultType"),
                     TableArgs = args.GetStringArray("tableArgs"),
                     IncludeTotal = args.GetBool("includeTotal"),
                 }, ct).ConfigureAwait(false),
@@ -254,7 +274,7 @@ namespace LiteOrm.Mcp
                 Handler = async (args, ct) => await gateway.CountEntitiesAsync(new CountRequest
                 {
                     Entity = args.RequireString("entity"),
-                    FilterJson = args.GetJsonString("filter"),
+                    Filter = args.GetLogicExpr("filter"),
                     TableArgs = args.GetStringArray("tableArgs"),
                 }, ct).ConfigureAwait(false),
             };
@@ -322,7 +342,7 @@ namespace LiteOrm.Mcp
                 {
                     Entity = args.RequireString("entity"),
                     KeyJson = args.Has("id") ? args.RequireRawJson("id") : null,
-                    FilterJson = args.GetJsonString("filter"),
+                    Filter = args.GetLogicExpr("filter"),
                     TableArgs = args.GetStringArray("tableArgs"),
                 }, ct).ConfigureAwait(false),
             };

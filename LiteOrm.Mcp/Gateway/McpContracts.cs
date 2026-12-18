@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LiteOrm.Common;
 
 namespace LiteOrm.Mcp
 {
@@ -37,8 +38,11 @@ namespace LiteOrm.Mcp
         /// <summary>反序列化并校验 Expr JSON。</summary>
         Task<ExprValidateResponse> ValidateExprAsync(ExprValidateRequest request, CancellationToken cancellationToken = default);
 
-        /// <summary>按实体查询数据（支持 Expr 条件、排序、分页、分表参数）。</summary>
+        /// <summary>按实体查询数据（支持 LogicExpr 条件、排序、分页、分表参数）。</summary>
         Task<QueryResponse> QueryEntitiesAsync(QueryRequest request, CancellationToken cancellationToken = default);
+
+        /// <summary>按 SelectExpr 执行动态投影查询；未指定 ResultType 时按字典读取。</summary>
+        Task<QueryResponse> QueryDynamicEntitiesAsync(DynamicQueryRequest request, CancellationToken cancellationToken = default);
 
         /// <summary>按实体与条件统计记录数。</summary>
         Task<CountResponse> CountEntitiesAsync(CountRequest request, CancellationToken cancellationToken = default);
@@ -429,14 +433,14 @@ namespace LiteOrm.Mcp
         public bool Descending { get; set; }
     }
 
-    /// <summary>数据查询请求。</summary>
+    /// <summary>常规数据查询请求（执行 SearchAsync，不支持动态投影）。</summary>
     public sealed class QueryRequest
     {
         /// <summary>实体名称。</summary>
         public string Entity { get; set; } = string.Empty;
 
-        /// <summary>过滤条件（LogicExpr JSON）。</summary>
-        public string? FilterJson { get; set; }
+        /// <summary>过滤条件（强类型逻辑表达式）。</summary>
+        public LogicExpr? Filter { get; set; }
 
         /// <summary>排序项列表。</summary>
         public List<OrderBySpecDto>? OrderBy { get; set; }
@@ -451,6 +455,25 @@ namespace LiteOrm.Mcp
         public string[]? TableArgs { get; set; }
 
         /// <summary>是否同时统计符合过滤条件的总数。</summary>
+        public bool IncludeTotal { get; set; }
+    }
+
+    /// <summary>动态投影查询请求（执行 SearchAs 或 SearchAsDict）。</summary>
+    public sealed class DynamicQueryRequest
+    {
+        /// <summary>实体名称。</summary>
+        public string Entity { get; set; } = string.Empty;
+
+        /// <summary>完整动态查询表达式（包含来源、过滤、排序、分页与投影列）。</summary>
+        public SelectExpr? SelectExpr { get; set; }
+
+        /// <summary>SearchAs 目标类型名称；未指定或空白时按字典读取（SearchAsDict）。</summary>
+        public string? ResultType { get; set; }
+
+        /// <summary>分表表名参数。</summary>
+        public string[]? TableArgs { get; set; }
+
+        /// <summary>是否同时统计符合 SelectExpr 过滤条件的总数。</summary>
         public bool IncludeTotal { get; set; }
     }
 
@@ -479,8 +502,8 @@ namespace LiteOrm.Mcp
         /// <summary>实体名称。</summary>
         public string Entity { get; set; } = string.Empty;
 
-        /// <summary>过滤条件（LogicExpr JSON）。</summary>
-        public string? FilterJson { get; set; }
+        /// <summary>过滤条件（强类型逻辑表达式）。</summary>
+        public LogicExpr? Filter { get; set; }
 
         /// <summary>分表表名参数。</summary>
         public string[]? TableArgs { get; set; }
@@ -565,11 +588,11 @@ namespace LiteOrm.Mcp
         /// <summary>实体名称。</summary>
         public string Entity { get; set; } = string.Empty;
 
-        /// <summary>主键值 JSON（与 <see cref="FilterJson"/> 二选一）。</summary>
+        /// <summary>主键值 JSON（与 <see cref="Filter"/> 二选一）。</summary>
         public string? KeyJson { get; set; }
 
-        /// <summary>过滤条件（LogicExpr JSON；为空时拒绝执行以免误删全表）。</summary>
-        public string? FilterJson { get; set; }
+        /// <summary>过滤条件（强类型逻辑表达式；为空时拒绝执行以免误删全表）。</summary>
+        public LogicExpr? Filter { get; set; }
 
         /// <summary>分表表名参数。</summary>
         public string[]? TableArgs { get; set; }

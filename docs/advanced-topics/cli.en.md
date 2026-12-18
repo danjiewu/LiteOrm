@@ -179,6 +179,8 @@ liteorm-cli
 ├─ expr validate          --expr <json|@file> [--entity <name>] [--mode query|minimum|any]
 ├─ data query             --entity <name> [--filter <json|@file>] [--order-by "Field:asc,Other:desc"]
 │                         [--skip <n>] [--take <n>] [--table-args a,b] [--include-total]
+├─ data query-dynamic     --entity <name> --select-expr <json|@file> [--result-type <type>]
+│                         [--table-args a,b] [--include-total]
 ├─ data count             --entity <name> [--filter <json|@file>] [--table-args a,b]
 ├─ data get               --entity <name> --id <value|json> [--table-args a,b]
 ├─ data insert            --entity <name> --data <json|@file> [--table-args a,b] --allow-write
@@ -222,9 +224,17 @@ liteorm-cli data query --entity User \
 
 liteorm-cli data count --entity User --filter @filter.json
 liteorm-cli data get --entity User --id 1
+
+# Dynamic projection query: omit --result-type to read rows as dictionaries (SearchAsDict)
+liteorm-cli data query-dynamic --entity User --select-expr @select.json
+
+# Specify --result-type to read typed projection rows (SearchAs<TResult>)
+liteorm-cli data query-dynamic --entity User --select-expr @select.json --result-type MyApp.UserSummary
 ```
 
 - `--order-by` supports `Field:asc,Other:desc`, `-Field` (descending), and `Field desc`.
+- `--filter` accepts LogicExpr JSON or `@file`; the CLI validates it as a logic expression and rejects non-logic expressions.
+- `data query-dynamic` runs dynamic projection queries: `--select-expr <json|@file>` is required and supplies a complete `SelectExpr` JSON; when `--result-type` is omitted, `SearchAsDict` returns rows as dictionaries keyed by column name/alias; when `--result-type <type>` is specified, `SearchAs<TResult>` returns typed projection rows.
 - `--id` is parsed as a JSON literal first: `123` → number, `true` → boolean, `[1,"a"]` → composite key array; if parsing fails it is treated as a plain string, so string keys can be passed directly as `--id abc`.
 - `take` is capped by the server's `MaxRows` (default 200).
 - `--table-args a,b` applies to sharded entities; `tableArgs` is passed through to Common interfaces supporting sharding.
@@ -280,7 +290,7 @@ Example client configuration:
 ```
 
 - stdout carries only MCP JSON-RPC; startup messages and logs go to stderr.
-- Without `--allow-write`, only the 9 read-only tools are exposed; with `--allow-write`, all 13 tools are exposed, and actual writes remain subject to the server's `EnableWriteOperations`.
+- Without `--allow-write`, only the 10 read-only tools are exposed; with `--allow-write`, all 14 tools are exposed, and actual writes remain subject to the server's `EnableWriteOperations`.
 - The protocol layer is provided by the SDK's `StdioServerTransport`; the server name is `liteorm-cli-mcp`.
 - For more MCP tool/resource configuration, see [MCP Service](./mcp.en.md).
 
@@ -341,7 +351,7 @@ liteorm-cli data get --entity User --id 1
 - The protocol layer comes from `ModelContextProtocol.Core` transitively via `LiteOrm.Mcp`: the CLI builds `McpServerOptions` through `LiteOrmMcpServerBuilder.Apply` and runs stdio using SDK `StdioServerTransport` and `McpServer.Create(...)`, without referencing `LiteOrm.Remote.Server`.
 - Remote calls and output use source-generated `LiteOrmMcpJsonContext` (`JsonSerializerIsReflectionEnabledByDefault=false`), so NativeAOT requires no reflection-based serialization.
 - Startup messages go to stderr; stdout carries only MCP JSON-RPC responses.
-- The tool list is determined by local `LiteOrmMcpOptions`: without `--allow-write`, only read-only tools are exposed; with `--allow-write`, all 13 tools are exposed, and actual writes remain subject to the server's `EnableWriteOperations`.
+- The tool list is determined by local `LiteOrmMcpOptions`: without `--allow-write`, only read-only tools are exposed; with `--allow-write`, all 14 tools are exposed, and actual writes remain subject to the server's `EnableWriteOperations`.
 
 ### 8.4 Tests and Verification
 

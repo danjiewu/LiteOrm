@@ -98,6 +98,24 @@ namespace LiteOrm.Remote.Server
                 .ToList();
         }
 
+        /// <summary>
+        /// 解析投影结果类型：支持目录实体短名/全名，以及通过类型解析器或全名查找的 DTO 类型；未指定时返回 <paramref name="defaultType"/>。
+        /// </summary>
+        public Type ResolveResultType(string? name, Type defaultType)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return defaultType;
+            var normalized = name.Trim();
+            var entity = FindEntity(normalized);
+            if (entity is not null) return entity;
+
+            var resolved = TypeResolverHelper.FindType(normalized)
+                ?? Type.GetType(normalized, throwOnError: false);
+            if (resolved is not null && !resolved.IsInterface && !resolved.IsAbstract && !resolved.IsGenericTypeDefinition)
+                return resolved;
+
+            throw new KeyNotFoundException($"Result type '{name}' was not found. Use a concrete entity or DTO type name.");
+        }
+
         private Type? FindEntity(string normalized)
         {
             return GetEntityTypes().FirstOrDefault(t =>

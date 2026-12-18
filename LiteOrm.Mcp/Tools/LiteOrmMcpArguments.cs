@@ -1,5 +1,7 @@
 using System.Text.Json;
 
+using LiteOrm.Common;
+
 namespace LiteOrm.Mcp
 {
     /// <summary>
@@ -61,6 +63,22 @@ namespace LiteOrm.Mcp
             if (string.IsNullOrWhiteSpace(value))
                 throw new ArgumentException($"Argument '{name}' is required.");
             return value;
+        }
+
+        /// <summary>
+        /// 读取 JSON 对象/JSON 字符串形式的过滤条件并解析为强类型 <see cref="LogicExpr"/>。
+        /// </summary>
+        public LogicExpr? GetLogicExpr(string name)
+        {
+            return McpExprParser.ParseLogicExpr(GetJsonString(name));
+        }
+
+        /// <summary>
+        /// 读取 JSON 对象/JSON 字符串形式的动态查询表达式并解析为强类型 <see cref="SelectExpr"/>。
+        /// </summary>
+        public SelectExpr? GetSelectExpr(string name)
+        {
+            return McpExprParser.ParseSelectExpr(GetJsonString(name));
         }
 
         /// <summary>

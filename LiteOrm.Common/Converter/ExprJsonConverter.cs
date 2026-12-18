@@ -14,7 +14,7 @@ namespace LiteOrm.Common
     /// <summary>
     /// 表达式 JSON 转换器工厂
     /// </summary>
-    internal class ExprJsonConverterFactory : JsonConverterFactory
+    public class ExprJsonConverterFactory : JsonConverterFactory
     {
         /// <summary>
         /// 类型名称解析器，用于 JSON 序列化/反序列化时 Type ↔ 名称 的双向转换。
@@ -32,33 +32,56 @@ namespace LiteOrm.Common
         }
 
         // 预创建的泛型转换器实例，避免 Activator.CreateInstance + MakeGenericType（AOT 不兼容）
-        private static readonly ExprJsonConverter<Expr> _exprConverter = new();
-        private static readonly ExprJsonConverter<LogicExpr> _logicExprConverter = new();
-        private static readonly ExprJsonConverter<ValueTypeExpr> _valueTypeExprConverter = new();
-        private static readonly ExprJsonConverter<SqlSegment> _sqlSegmentConverter = new();
-        private static readonly ExprJsonConverter<SourceExpr> _sourceExprConverter = new();
-        private static readonly ExprJsonConverter<SelectExpr> _selectExprConverter = new();
-        private static readonly ExprJsonConverter<TableExpr> _tableExprConverter = new();
-        private static readonly ExprJsonConverter<TableJoinExpr> _tableJoinExprConverter = new();
+        private static readonly Dictionary<Type, JsonConverter> _converters = new()
+        {
+            [typeof(Expr)] = new ExprJsonConverter<Expr>(),
+            [typeof(LogicExpr)] = new ExprJsonConverter<LogicExpr>(),
+            [typeof(ValueTypeExpr)] = new ExprJsonConverter<ValueTypeExpr>(),
+            [typeof(SqlSegment)] = new ExprJsonConverter<SqlSegment>(),
+            [typeof(SourceExpr)] = new ExprJsonConverter<SourceExpr>(),
+            [typeof(SelectExpr)] = new ExprJsonConverter<SelectExpr>(),
+            [typeof(SelectItemExpr)] = new ExprJsonConverter<SelectItemExpr>(),
+            [typeof(TableExpr)] = new ExprJsonConverter<TableExpr>(),
+            [typeof(TableJoinExpr)] = new ExprJsonConverter<TableJoinExpr>(),
+            [typeof(FromExpr)] = new ExprJsonConverter<FromExpr>(),
+            [typeof(WhereExpr)] = new ExprJsonConverter<WhereExpr>(),
+            [typeof(OrderByExpr)] = new ExprJsonConverter<OrderByExpr>(),
+            [typeof(OrderByItemExpr)] = new ExprJsonConverter<OrderByItemExpr>(),
+            [typeof(SectionExpr)] = new ExprJsonConverter<SectionExpr>(),
+            [typeof(GroupByExpr)] = new ExprJsonConverter<GroupByExpr>(),
+            [typeof(HavingExpr)] = new ExprJsonConverter<HavingExpr>(),
+            [typeof(UpdateExpr)] = new ExprJsonConverter<UpdateExpr>(),
+            [typeof(DeleteExpr)] = new ExprJsonConverter<DeleteExpr>(),
+            [typeof(CommonTableExpr)] = new ExprJsonConverter<CommonTableExpr>(),
+            [typeof(AndExpr)] = new ExprJsonConverter<AndExpr>(),
+            [typeof(OrExpr)] = new ExprJsonConverter<OrExpr>(),
+            [typeof(NotExpr)] = new ExprJsonConverter<NotExpr>(),
+            [typeof(LogicBinaryExpr)] = new ExprJsonConverter<LogicBinaryExpr>(),
+            [typeof(GenericSqlExpr)] = new ExprJsonConverter<GenericSqlExpr>(),
+            [typeof(ForeignExpr)] = new ExprJsonConverter<ForeignExpr>(),
+            [typeof(LambdaExpr)] = new ExprJsonConverter<LambdaExpr>(),
+            [typeof(ValueExpr)] = new ExprJsonConverter<ValueExpr>(),
+            [typeof(ValueBinaryExpr)] = new ExprJsonConverter<ValueBinaryExpr>(),
+            [typeof(UnaryExpr)] = new ExprJsonConverter<UnaryExpr>(),
+            [typeof(PropertyExpr)] = new ExprJsonConverter<PropertyExpr>(),
+            [typeof(FunctionExpr)] = new ExprJsonConverter<FunctionExpr>()
+        };
 
-        // 检查类型是否为 Expr 或其子类
+        /// <summary>
+        /// 检查类型是否为 <see cref="Expr"/> 或其子类。
+        /// </summary>
         public override bool CanConvert(Type typeToConvert)
         {
             return typeof(Expr).IsAssignableFrom(typeToConvert);
         }
 
-        // 创建针对特定 Expr 子类的泛型转换器
+        /// <summary>
+        /// 创建针对特定 Expr 子类的泛型转换器。
+        /// </summary>
         public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
         {
             // 优先返回预创建实例（AOT 兼容）
-            if (typeToConvert == typeof(Expr)) return _exprConverter;
-            if (typeToConvert == typeof(LogicExpr)) return _logicExprConverter;
-            if (typeToConvert == typeof(ValueTypeExpr)) return _valueTypeExprConverter;
-            if (typeToConvert == typeof(SqlSegment)) return _sqlSegmentConverter;
-            if (typeToConvert == typeof(SourceExpr)) return _sourceExprConverter;
-            if (typeToConvert == typeof(SelectExpr)) return _selectExprConverter;
-            if (typeToConvert == typeof(TableExpr)) return _tableExprConverter;
-            if (typeToConvert == typeof(TableJoinExpr)) return _tableJoinExprConverter;
+            if (_converters.TryGetValue(typeToConvert, out var converter)) return converter;
 
             // JIT 模式回退：使用反射创建未知类型的转换器
             if (System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
@@ -182,7 +205,8 @@ namespace LiteOrm.Common
                     // 非对象直接视为常量值
                     if (reader.TokenType != JsonTokenType.StartObject)
                     {
-                        return (T)(Expr)new ValueExpr(ReadNative(ref reader, options)) { IsConst = true };
+                        var constantExpr = new ValueExpr(ReadNative(ref reader, options)) { IsConst = true };
+                        return CastResult(constantExpr, typeToConvert);
                     }
 
                     Expr? result = null;
@@ -319,12 +343,20 @@ namespace LiteOrm.Common
                         }
                     }
 
-                    return ResolveCommonTableReference(result) as T;
+                    return CastResult(ResolveCommonTableReference(result), typeToConvert);
                 }
                 finally
                 {
                     ExitReadContext(context);
                 }
+            }
+
+            private static T CastResult(Expr? expr, Type typeToConvert)
+            {
+                if (expr is null) return default!;
+                if (expr is T typed) return typed;
+                throw new JsonException(
+                    $"JSON expression of type '{expr.GetType().Name}' cannot be deserialized to '{typeToConvert.Name}'.");
             }
 
             private void ReadResultProperty(ref Utf8JsonReader reader, Expr result, string propName, JsonSerializerOptions options)
