@@ -795,34 +795,12 @@ namespace LiteOrm.Remote.Server
             return (baseName, arguments.ToArray());
         }
 
-        private static readonly Dictionary<string, Type> CSharpAliasTypes = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["bool"] = typeof(bool),
-            ["byte"] = typeof(byte),
-            ["sbyte"] = typeof(sbyte),
-            ["char"] = typeof(char),
-            ["decimal"] = typeof(decimal),
-            ["double"] = typeof(double),
-            ["float"] = typeof(float),
-            ["int"] = typeof(int),
-            ["uint"] = typeof(uint),
-            ["long"] = typeof(long),
-            ["ulong"] = typeof(ulong),
-            ["short"] = typeof(short),
-            ["ushort"] = typeof(ushort),
-            ["object"] = typeof(object),
-            ["string"] = typeof(string),
-        };
-
         private static Type ResolveGenericTypeArgument(string name)
         {
             var typeName = name.Trim();
             var type = TypeResolverHelper.FindType(typeName)
-                ?? Type.GetType(typeName, throwOnError: false);
-            if (type is null && CSharpAliasTypes.TryGetValue(typeName, out var aliasType))
-                type = aliasType;
-            if (type is null && typeName.IndexOf('.') < 0)
-                type = Type.GetType($"System.{char.ToUpperInvariant(typeName[0])}{typeName[1..]}", throwOnError: false);
+                ?? Type.GetType(typeName, throwOnError: false)
+                ?? LiteOrmMcpCatalog.ResolveSimpleClrType(typeName);
             return type ?? throw new ArgumentException($"Unable to resolve generic type argument '{name}'.");
         }
 

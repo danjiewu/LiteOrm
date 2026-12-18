@@ -154,7 +154,7 @@ namespace LiteOrm.Remote.Server
         public Type ResolveQueryType(Type type) => GetViewType(type) ?? type;
 
         /// <summary>
-        /// 解析投影结果类型：支持目录实体短名/全名，以及通过类型解析器或全名查找的 DTO 类型；未指定时返回 <paramref name="defaultType"/>。
+        /// 解析投影结果类型：支持目录实体短名/全名，以及通过类型解析器、全名、C# 基础类型别名或 <c>System.*</c> 简单名查找的具体类型；未指定时返回 <paramref name="defaultType"/>。
         /// </summary>
         public Type ResolveResultType(string? name, Type defaultType)
         {
@@ -164,11 +164,42 @@ namespace LiteOrm.Remote.Server
             if (entity is not null) return entity;
 
             var resolved = TypeResolverHelper.FindType(normalized)
-                ?? Type.GetType(normalized, throwOnError: false);
+                ?? Type.GetType(normalized, throwOnError: false)
+                ?? ResolveSimpleClrType(normalized);
             if (resolved is not null && !resolved.IsInterface && !resolved.IsAbstract && !resolved.IsGenericTypeDefinition)
                 return resolved;
 
-            throw new KeyNotFoundException($"Result type '{name}' was not found. Use a concrete entity or DTO type name.");
+            throw new KeyNotFoundException($"Result type '{name}' was not found. Use a concrete entity or DTO type name, a C# basic type alias such as 'string'/'int', or a System.* type name.");
+        }
+
+        private static readonly Dictionary<string, Type> CSharpAliasTypes = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["bool"] = typeof(bool),
+            ["byte"] = typeof(byte),
+            ["sbyte"] = typeof(sbyte),
+            ["char"] = typeof(char),
+            ["decimal"] = typeof(decimal),
+            ["double"] = typeof(double),
+            ["float"] = typeof(float),
+            ["int"] = typeof(int),
+            ["uint"] = typeof(uint),
+            ["long"] = typeof(long),
+            ["ulong"] = typeof(ulong),
+            ["short"] = typeof(short),
+            ["ushort"] = typeof(ushort),
+            ["object"] = typeof(object),
+            ["string"] = typeof(string),
+        };
+
+        /// <summary>
+        /// 解析 C# 基础类型别名（如 <c>int</c>、<c>string</c>）或 <c>System.*</c> 简单名（如 <c>Int32</c>、<c>DateTime</c>）；无法解析时返回 null。
+        /// </summary>
+        internal static Type? ResolveSimpleClrType(string typeName)
+        {
+            if (CSharpAliasTypes.TryGetValue(typeName, out var aliasType)) return aliasType;
+            if (typeName.IndexOf('.') < 0)
+                return Type.GetType($"System.{char.ToUpperInvariant(typeName[0])}{typeName[1..]}", throwOnError: false);
+            return null;
         }
 
         private Type? FindEntity(string normalized)

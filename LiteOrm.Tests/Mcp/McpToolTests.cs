@@ -318,6 +318,31 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal("bob", typedResult["items"]![0]!["name"]!.GetValue<string>());
             Assert.Equal(30, typedResult["items"]![0]!["age"]!.GetValue<int>());
 
+            // resultType 支持 C# 基础类型别名与 System.* 简单名（标量按单列投影读取）
+            var scalarNameSelect = new SelectExpr(
+                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Name") == "bob"),
+                Expr.Prop("Name").As("Name"));
+            var aliasResult = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["selectExpr"] = JsonSerializer.Serialize<Expr>(scalarNameSelect),
+                ["resultType"] = "string",
+            });
+            Assert.Equal(1, aliasResult["count"]!.GetValue<int>());
+            Assert.Equal("bob", aliasResult["items"]![0]!.GetValue<string>());
+
+            var scalarAgeSelect = new SelectExpr(
+                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Name") == "bob"),
+                Expr.Prop("Age").As("Age"));
+            var simpleNameResult = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["selectExpr"] = JsonSerializer.Serialize<Expr>(scalarAgeSelect),
+                ["resultType"] = "Int32",
+            });
+            Assert.Equal(1, simpleNameResult["count"]!.GetValue<int>());
+            Assert.Equal(30, simpleNameResult["items"]![0]!.GetValue<int>());
+
             // 同一 SelectExpr 不指定 resultType 时返回字典行
             var defaultDictResult = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
             {

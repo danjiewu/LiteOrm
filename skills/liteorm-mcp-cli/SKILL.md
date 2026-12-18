@@ -269,7 +269,7 @@ stdio 代理常用启动参数：
 |------|------|------|
 | `entity` | 是 | 实体或视图名称；解析后优先使用对应视图类型 |
 | `selectExpr` | 是 | 完整 SelectExpr JSON（对象或 JSON 字符串），至少包含一个 `Selects` 投影项；结构见 4.5 |
-| `resultType` | 否 | 省略或空白时调用 `SearchAsDict` 返回字典行（键为列名/别名）；填写具体目标类型名（目录实体的短名/全名，或类型解析器可识别的 DTO 类型名/全名，如 `MyApp.Models.OrderSummary`）时调用 `SearchAs<TResult>` 返回强类型投影行（JSON 输出 camelCase）。不能传字典、接口、抽象类或开放泛型类型 |
+| `resultType` | 否 | 省略或空白时调用 `SearchAsDict` 返回字典行（键为列名/别名）；填写具体目标类型名（目录实体的短名/全名，或类型解析器可识别的 DTO 类型名/全名，如 `MyApp.Models.OrderSummary`）时调用 `SearchAs<TResult>` 返回强类型投影行（JSON 输出 camelCase）；也支持 C# 基础类型别名（`string`、`int`、`decimal`、`bool`、`long` 等）与 `System.*` 简单名（如 `Int32`、`DateTime`、`Guid`、`Decimal`，大小写不敏感），此时按标量投影仅读取结果集第 0 列，适用于单列查询。不能传字典、接口、抽象类或开放泛型类型 |
 | `tableArgs` | 否 | 分表表名参数数组 |
 | `includeTotal` | 否 | 为 `true` 时按 `selectExpr` 中的 `Where` 条件统计 `total` |
 
@@ -279,7 +279,7 @@ stdio 代理常用启动参数：
 - `entity` 传基础实体短名时可查询并投影视图关联列（如 `DeptName`）；`$table` 显式指定为该基础实体 `fullName` 时同样会按对应视图类型解析。
 - `selectExpr` 顶层结构中 `$select` 的值是源片段，`Selects` 与 `$select` 同级；不要将 `Selects` 放进 `$select` 的值对象内部。
 - `Section` 提供分页；返回的 `skip` 默认 0，`take` 在无 `Section` 时为 `items.Count`。`count` 为当页行数，`total` 仅在 `includeTotal=true` 时返回。
-- 字典结果键保持投影别名/列名大小写；强类型结果按 `resultType` 的 CLR 类型反序列化后序列化。
+- 字典结果键保持投影别名/列名大小写；强类型结果按 `resultType` 的 CLR 类型反序列化后序列化；`resultType` 为基础类型（如 `string`、`int`）时 `items` 为标量数组（如 `["alice","bob"]`），仅读取结果集第 0 列，因此应只投影一列。
 
 默认按字典读取（省略 `resultType`）：
 
@@ -987,7 +987,7 @@ LiteOrm 为各数据库注册了常用函数处理器；未注册函数走默认
 - **日期/Guid/字节数组比较失败**：使用 `{"@":{"$datetime":"..."}}`、`{"@":{"$guid":"..."}}`、`{"@":{"$bytes":"..."}}` 等类型标记。
 - **`LIKE` 与 `CONTAINS` 混淆**：`contains`/`startswith`/`endswith` 自动加通配符并转义；`like` 需自行提供 `%`/`_` 模式。
 - **`Substring`/`IndexOf` 索引偏移错误**：按 0 基书写，引擎/方言处理器负责转换，不要手动 +1/-1。
-- **`liteorm_query_dynamic` 报 SelectExpr 错误**：`selectExpr` 必须是完整 SelectExpr（含至少一个 `Selects`），不能传 LogicExpr/filter；`resultType` 省略时按字典读取，指定时须为具体 CLR 类型名；`$table` 可省略并默认使用 `entity` 对应类型，显式指定时用 `liteorm_list_entities` 返回的基础实体 `fullName`。
+- **`liteorm_query_dynamic` 报 SelectExpr 错误**：`selectExpr` 必须是完整 SelectExpr（含至少一个 `Selects`），不能传 LogicExpr/filter；`resultType` 省略时按字典读取，指定时须为具体 CLR 类型名（支持 `string`/`int` 等基础类型别名与 `Int32`/`DateTime` 等 `System.*` 简单名，标量类型只取第 0 列）；`$table` 可省略并默认使用 `entity` 对应类型，显式指定时用 `liteorm_list_entities` 返回的基础实体 `fullName`。
 - **`id` 找不到记录**：单主键传标量；复合主键按 `primaryKeyColumns` 顺序传数组；数字主键不要传成带空格的字符串。
 - **写工具不存在**：服务端未开启 `EnableWriteOperations` 或 stdio 代理未加 `--allow-write`；只读场景不要尝试写。`liteorm_service_invoke` 同样只在开启写能力时暴露。
 - **`liteorm_service_invoke` 报未注册服务**：服务实现未在服务端 DI 容器注册（需通过 `AddLiteOrm()` 的 `[AutoRegister]` 自动注册或手动注册实现类）。

@@ -276,11 +276,11 @@ namespace LiteOrm.Mcp
             yield return new ToolDefinition
             {
                 Name = "liteorm_query_dynamic",
-                Description = "Execute a dynamic projection query from a SelectExpr JSON. $table/source may be omitted to default to the query type resolved from 'entity' (view type preferred). Returns dictionary rows keyed by column name/alias via SearchAsDict when resultType is omitted or blank; when resultType is specified, returns typed projection rows via SearchAs<TResult>.",
+                Description = "Execute a dynamic projection query from a SelectExpr JSON. $table/source may be omitted to default to the query type resolved from 'entity' (view type preferred). Returns dictionary rows keyed by column name/alias via SearchAsDict when resultType is omitted or blank; when resultType is specified, returns typed projection rows via SearchAs<TResult> (accepts entity/DTO names, C# basic type aliases like string/int, or System.* type names for scalar projections).",
                 InputSchema = Schema(
                     ("entity", Str("Entity name"), true),
                     ("selectExpr", JsonOrString("Complete SelectExpr JSON (object or JSON string) including source, filter, ordering, paging, and selected columns"), true),
-                    ("resultType", Str("Optional target type name for typed SearchAs projection; omit or leave blank to read rows as dictionaries (SearchAsDict)"), false),
+                    ("resultType", Str("Optional target type name for typed SearchAs projection: entity/DTO type name, C# basic type alias (e.g. string, int), or System.* type name (e.g. System.Int32); omit or leave blank to read rows as dictionaries (SearchAsDict)"), false),
                     ("tableArgs", StrArray("Sharding table name arguments"), false),
                     ("includeTotal", Bool("Whether to also return the total count matching the SelectExpr Where condition"), false)),
                 Handler = async (args, ct) => await gateway.QueryDynamicEntitiesAsync(new DynamicQueryRequest
