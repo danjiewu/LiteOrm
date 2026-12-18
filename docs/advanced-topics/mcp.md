@@ -227,8 +227,8 @@ app.MapLiteOrmMcp("/mcp");
 语义约定：
 
 - **分页**：`skip` 默认 0；`take` 未传时取 `MaxRows`（默认 200），传入值超过上限时截断到上限。
-- **分表**：`tableArgs` 透传到 Common 接口的 `IEntityViewService<T>.Search/Count/SearchOne/GetObject` 与 `IEntityService.DeleteID/DeleteAll/UpdateAll`；`insert`/`update` 仅当实体实现 `IArged` 时按其 `TableArgs` 分表。
-- **过滤/排序**：`filter` 反序列化为 `LogicExpr`；`orderBy` 转为 `OrderByItemExpr`；查询表达式按 `Expr.From(type) → Where(filter) → OrderBy(...) → Section(skip, take)` 组合后交给 `IEntityViewService<T>.Search` 执行。
+- **分表**：`tableArgs` 透传到 Common 异步接口的 `IEntityViewServiceAsync<T>.SearchAsync/CountAsync/SearchOneAsync/GetObjectAsync` 与 `IEntityServiceAsync.DeleteIDAsync/DeleteAllAsync/UpdateAllAsync`；`insert`/`update` 仅当实体实现 `IArged` 时按其 `TableArgs` 分表。
+- **过滤/排序**：`filter` 反序列化为 `LogicExpr`；`orderBy` 转为 `OrderByItemExpr`；查询表达式按 `Expr.From(type) → Where(filter) → OrderBy(...) → Section(skip, take)` 组合后交给 `IEntityViewServiceAsync<T>.SearchAsync` 执行。
 - **写门控（双重）**：`EnableWriteOperations` 默认 `false`。关闭时 4 个写工具不会出现在 `tools/list`，网关方法也会抛出 `InvalidOperationException` 拒绝调用。CLI 侧额外的 `--allow-write` 用于本地显式确认。
 - **删除保护**：`delete` 未提供 `id` 且未提供 `filter` 时直接拒绝，不执行整表删除；`update_where` 必须提供完整 `UpdateExpr`。
 - **实体 JSON**：默认使用 `JsonSerializerDefaults.Web`（camelCase 输出、大小写不敏感读取），与实体属性名对应；`liteorm_get` 的主键值按主键属性的 CLR 类型反序列化，复合主键按主键列顺序传数组。
@@ -405,7 +405,7 @@ builder.Services.AddLiteOrmMcp(options =>
                   │ 创建 IServiceScope
         ┌─────────┼────────────────────────────┐
         ▼         ▼                            ▼
- TableInfoProvider       ExprValidator      IEntityViewService<T> / IEntityService<T>
+ TableInfoProvider       ExprValidator      IEntityViewServiceAsync<T> / IEntityServiceAsync<T>
  (实体 / 服务目录)        (表达式校验)        (Common 接口 / 会话 / 分表 / 数据库)
 ```
 
@@ -449,11 +449,11 @@ builder.Services.AddLiteOrmMcp(options =>
 | 文件 | 职责 |
 |-|-|
 | `Gateway/LiteOrmMcpCatalog.cs` | 程序集扫描实体（`[Table]`）与服务接口（`[Service]`）；名称解析（短名/全名/属性名/泛型服务名）；服务方法枚举（与分发器一致规则）；应用 `EntityFilter` / `ServiceFilter` / `MethodFilter` 筛选 |
-| `Gateway/LiteOrmMcpService.cs` | 进程内网关实现：元数据、Expr 校验、通过 Common `IEntityViewService<T>` / `IEntityService<T>` 的数据访问、写门控 |
+| `Gateway/LiteOrmMcpService.cs` | 进程内网关实现：元数据、Expr 校验、通过 Common `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>` 的异步数据访问、写门控 |
 | `LiteOrmMcpExtensions.cs` | `AddLiteOrmMcp`（`AddMcpServer().WithHttpTransport(Stateless=true)`）、`AddLiteOrmMcpGateway`、`MapLiteOrmMcp`（委托 `MapMcp`）、`RunStdioAsync`（SDK `StdioServerTransport`） |
 | `RemoteAuthentication.cs` | 可选统一鉴权；`RemoteAuthenticationOptions` 与 `UseRemoteAuthentication`（详见 [远程服务](./remote-service.md)） |
 
-**依赖边界**：`LiteOrm.Mcp` 只承担“契约、源生成 JSON 与工具/资源适配”，不引用核心库 `LiteOrm`、`LiteOrm.Remote*`、ASP.NET Core、DI 或 Hosting，不提供 SQL 预览与方言能力；`LiteOrm.Remote.Server` 承担完整 MCP 宿主与进程内网关实现；进程内宿主需调用 `AddLiteOrm()` 注册 Common 接口实现（`IEntityViewService<>` / `IEntityService<>`）。`RemoteLiteOrmMcpGateway` 位于 `LiteOrm.Cli` 并直接实现远程调用 JSON 协议，避免引入 `LiteOrm.Remote` 的 Castle 动态代理依赖，使 CLI 可独立 NativeAOT 发布。若后续需要供第三方复用远程 MCP 客户端，可再从 CLI 抽离为独立可选包 `LiteOrm.Mcp.Remote`。
+**依赖边界**：`LiteOrm.Mcp` 只承担“契约、源生成 JSON 与工具/资源适配”，不引用核心库 `LiteOrm`、`LiteOrm.Remote*`、ASP.NET Core、DI 或 Hosting，不提供 SQL 预览与方言能力；`LiteOrm.Remote.Server` 承担完整 MCP 宿主与进程内网关实现；进程内宿主需调用 `AddLiteOrm()` 注册 Common 接口实现（`IEntityViewServiceAsync<>` / `IEntityServiceAsync<>`）。`RemoteLiteOrmMcpGateway` 位于 `LiteOrm.Cli` 并直接实现远程调用 JSON 协议，避免引入 `LiteOrm.Remote` 的 Castle 动态代理依赖，使 CLI 可独立 NativeAOT 发布。若后续需要供第三方复用远程 MCP 客户端，可再从 CLI 抽离为独立可选包 `LiteOrm.Mcp.Remote`。
 
 ### 9.1 DI 与宿主扩展 API
 
@@ -487,7 +487,7 @@ var provider = services.BuildServiceProvider();
 await provider.RunStdioAsync();
 ```
 
-`AddLiteOrmMcpGateway` 会额外执行 `TypeResolverHelper.Register(nameof(ILiteOrmMcpGateway), typeof(ILiteOrmMcpGateway))`，确保 `RemoteServiceDispatcher` 的 `ITypeNameResolver` 能按服务名解析网关接口；同时将 `LiteOrmMcpService` 注册为单例，每次网关调用内部通过 `IServiceScopeFactory.CreateScope()` 获取 `IEntityViewService<T>` / `IEntityService<T>`，避免跨调用共享会话。
+`AddLiteOrmMcpGateway` 会额外执行 `TypeResolverHelper.Register(nameof(ILiteOrmMcpGateway), typeof(ILiteOrmMcpGateway))`，确保 `RemoteServiceDispatcher` 的 `ITypeNameResolver` 能按服务名解析网关接口；同时将 `LiteOrmMcpService` 注册为单例，每次网关调用内部通过 `IServiceScopeFactory.CreateAsyncScope()` 获取 `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>`，避免跨调用共享会话。
 
 ### 9.2 网关契约与远程传输
 

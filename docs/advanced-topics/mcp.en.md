@@ -227,8 +227,8 @@ The tool only deserializes and validates the expression according to the mode; i
 Semantics:
 
 - **Paging**: `skip` defaults to 0; `take` defaults to `MaxRows` (200) when omitted, and values above the cap are truncated.
-- **Sharding**: `tableArgs` is passed through to `IEntityViewService<T>.Search/Count/SearchOne/GetObject` and `IEntityService.DeleteID/DeleteAll/UpdateAll`; `insert`/`update` only apply to entities implementing `IArged` (using their `TableArgs`).
-- **Filter/sort**: `filter` is deserialized into `LogicExpr`; `orderBy` is converted into `OrderByItemExpr`; query expressions are composed as `Expr.From(type) → Where(filter) → OrderBy(...) → Section(skip, take)` and executed through `IEntityViewService<T>.Search`.
+- **Sharding**: `tableArgs` is passed through to the Common async interfaces `IEntityViewServiceAsync<T>.SearchAsync/CountAsync/SearchOneAsync/GetObjectAsync` and `IEntityServiceAsync.DeleteIDAsync/DeleteAllAsync/UpdateAllAsync`; `insert`/`update` only apply to entities implementing `IArged` (using their `TableArgs`).
+- **Filter/sort**: `filter` is deserialized into `LogicExpr`; `orderBy` is converted into `OrderByItemExpr`; query expressions are composed as `Expr.From(type) → Where(filter) → OrderBy(...) → Section(skip, take)` and executed through `IEntityViewServiceAsync<T>.SearchAsync`.
 - **Write gate (double)**: `EnableWriteOperations` defaults to `false`. When disabled, the four write tools do not appear in `tools/list`, and gateway methods also throw `InvalidOperationException` to reject calls. The CLI's `--allow-write` is an additional local confirmation.
 - **Delete protection**: `delete` is rejected when neither `id` nor `filter` is provided, preventing full-table deletion; `update_where` requires a complete `UpdateExpr`.
 - **Entity JSON**: uses `JsonSerializerDefaults.Web` by default (camelCase output, case-insensitive input) matching entity property names; `liteorm_get` deserializes key values using the primary key properties' CLR types, and composite keys are passed as an array in primary key column order.
@@ -405,7 +405,7 @@ Entities, services, or methods rejected by the filters are absent from `liteorm_
                   │ creates IServiceScope
         ┌─────────┼────────────────────────────┐
         ▼         ▼                            ▼
- TableInfoProvider       ExprValidator      IEntityViewService<T> / IEntityService<T>
+ TableInfoProvider       ExprValidator      IEntityViewServiceAsync<T> / IEntityServiceAsync<T>
  (entity/service catalog) (expression validation) (Common interfaces / session / sharding / database)
 ```
 
@@ -449,11 +449,11 @@ Dual transport semantics:
 | File | Responsibility |
 |-|-|
 | `Gateway/LiteOrmMcpCatalog.cs` | Scans assemblies for entities (`[Table]`) and service interfaces (`[Service]`); name resolution (short/full/property/generic service names); service method enumeration matching dispatcher rules; applies `EntityFilter` / `ServiceFilter` / `MethodFilter` |
-| `Gateway/LiteOrmMcpService.cs` | In-process gateway implementation: metadata, Expr validation, data access via Common `IEntityViewService<T>` / `IEntityService<T>`, write gating |
+| `Gateway/LiteOrmMcpService.cs` | In-process gateway implementation: metadata, Expr validation, async data access via Common `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>`, write gating |
 | `LiteOrmMcpExtensions.cs` | `AddLiteOrmMcp` (`AddMcpServer().WithHttpTransport(Stateless=true)`), `AddLiteOrmMcpGateway`, `MapLiteOrmMcp` (delegates to `MapMcp`), `RunStdioAsync` (SDK `StdioServerTransport`) |
 | `RemoteAuthentication.cs` | Optional unified authentication; `RemoteAuthenticationOptions` and `UseRemoteAuthentication` (see [Remote Service](./remote-service.en.md)) |
 
-**Dependency boundaries**: `LiteOrm.Mcp` only handles contracts, source-generated JSON, and tool/resource adapters. It does not reference the core `LiteOrm` library, `LiteOrm.Remote*`, ASP.NET Core, DI, or Hosting, and does not provide SQL preview or dialect capabilities. `LiteOrm.Remote.Server` provides the full MCP host and in-process gateway implementation; in-process hosts must call `AddLiteOrm()` to register Common interface implementations (`IEntityViewService<>` / `IEntityService<>`). `RemoteLiteOrmMcpGateway` lives in `LiteOrm.Cli` and implements the remote invocation JSON protocol directly, avoiding the Castle DynamicProxy dependency of `LiteOrm.Remote` so the CLI can be published with NativeAOT. If third-party reuse of the remote MCP client is needed later, extract it from the CLI into an optional `LiteOrm.Mcp.Remote` package.
+**Dependency boundaries**: `LiteOrm.Mcp` only handles contracts, source-generated JSON, and tool/resource adapters. It does not reference the core `LiteOrm` library, `LiteOrm.Remote*`, ASP.NET Core, DI, or Hosting, and does not provide SQL preview or dialect capabilities. `LiteOrm.Remote.Server` provides the full MCP host and in-process gateway implementation; in-process hosts must call `AddLiteOrm()` to register Common interface implementations (`IEntityViewServiceAsync<>` / `IEntityServiceAsync<>`). `RemoteLiteOrmMcpGateway` lives in `LiteOrm.Cli` and implements the remote invocation JSON protocol directly, avoiding the Castle DynamicProxy dependency of `LiteOrm.Remote` so the CLI can be published with NativeAOT. If third-party reuse of the remote MCP client is needed later, extract it from the CLI into an optional `LiteOrm.Mcp.Remote` package.
 
 ### 9.1 DI and Host Extension APIs
 
@@ -487,7 +487,7 @@ var provider = services.BuildServiceProvider();
 await provider.RunStdioAsync();
 ```
 
-`AddLiteOrmMcpGateway` additionally calls `TypeResolverHelper.Register(nameof(ILiteOrmMcpGateway), typeof(ILiteOrmMcpGateway))` so `RemoteServiceDispatcher`'s `ITypeNameResolver` can resolve the gateway interface by service name. It also registers `LiteOrmMcpService` as a singleton; each gateway call creates a scope via `IServiceScopeFactory.CreateScope()` to resolve `IEntityViewService<T>` / `IEntityService<T>`, avoiding shared sessions across calls.
+`AddLiteOrmMcpGateway` additionally calls `TypeResolverHelper.Register(nameof(ILiteOrmMcpGateway), typeof(ILiteOrmMcpGateway))` so `RemoteServiceDispatcher`'s `ITypeNameResolver` can resolve the gateway interface by service name. It also registers `LiteOrmMcpService` as a singleton; each gateway call creates a scope via `IServiceScopeFactory.CreateAsyncScope()` to resolve `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>`, avoiding shared sessions across calls.
 
 ### 9.2 Gateway Contract and Remote Transport
 

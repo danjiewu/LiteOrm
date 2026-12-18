@@ -455,7 +455,7 @@ namespace LiteOrm.Mcp
         /// <summary>实体 JSON。</summary>
         public string DataJson { get; set; } = string.Empty;
 
-        /// <summary>分表表名参数（Common <c>IEntityService.Insert</c> 不接受显式 tableArgs，仅当实体实现 <c>IArged</c> 时按其 <c>TableArgs</c> 分表）。</summary>
+        /// <summary>分表表名参数（Common <c>IEntityServiceAsync.InsertAsync</c> 不接受显式 tableArgs，仅当实体实现 <c>IArged</c> 时按其 <c>TableArgs</c> 分表）。</summary>
         public string[]? TableArgs { get; set; }
     }
 
@@ -478,7 +478,7 @@ namespace LiteOrm.Mcp
         /// <summary>实体 JSON。</summary>
         public string DataJson { get; set; } = string.Empty;
 
-        /// <summary>分表表名参数（Common <c>IEntityService.Update</c> 不接受显式 tableArgs，仅当实体实现 <c>IArged</c> 时按其 <c>TableArgs</c> 分表）。</summary>
+        /// <summary>分表表名参数（Common <c>IEntityServiceAsync.UpdateAsync</c> 不接受显式 tableArgs，仅当实体实现 <c>IArged</c> 时按其 <c>TableArgs</c> 分表）。</summary>
         public string[]? TableArgs { get; set; }
     }
 

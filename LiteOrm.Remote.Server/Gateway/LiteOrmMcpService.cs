@@ -10,7 +10,7 @@ namespace LiteOrm.Remote.Server
 {
     /// <summary>
     /// <see cref="ILiteOrmMcpGateway"/> 的进程内实现：复用 LiteOrm 的元数据提供器、Expr 校验
-    /// 与 Common 业务服务接口（<see cref="IEntityViewService{T}"/> / <see cref="IEntityService{T}"/>）。
+    /// 与 Common 异步业务服务接口（<see cref="IEntityViewServiceAsync{T}"/> / <see cref="IEntityServiceAsync{T}"/>）。
     /// </summary>
     public sealed class LiteOrmMcpService : ILiteOrmMcpGateway
     {
@@ -267,7 +267,7 @@ namespace LiteOrm.Remote.Server
         #region 数据访问
 
         /// <inheritdoc />
-        public Task<QueryResponse> QueryEntitiesAsync(QueryRequest request, CancellationToken cancellationToken = default)
+        public async Task<QueryResponse> QueryEntitiesAsync(QueryRequest request, CancellationToken cancellationToken = default)
         {
             if (request is null) throw new ArgumentNullException(nameof(request));
             var type = _catalog.ResolveEntity(request.Entity);
@@ -282,109 +282,99 @@ namespace LiteOrm.Remote.Server
             IOrderByAnchor ordered = whereExpr;
             if (request.OrderBy is { Count: > 0 })
             {
-                var items = request.OrderBy
+                var orderByItems = request.OrderBy
                     .Where(o => !string.IsNullOrWhiteSpace(o.Field))
                     .Select(o => new OrderByItemExpr(Expr.Prop(o.Field.Trim()), !o.Descending))
                     .ToArray();
-                if (items.Length > 0) ordered = whereExpr.OrderBy(items);
+                if (orderByItems.Length > 0) ordered = whereExpr.OrderBy(orderByItems);
             }
             ISectionAnchor sectionAnchor = ordered;
             Expr expr = sectionAnchor.Section(skip, take);
 
-            return Task.FromResult(ExecuteInScope(sp =>
-            {
-                var service = ResolveViewService(sp, type);
-                IList items = service.Search(expr, request.TableArgs!);
-                int? total = null;
-                if (request.IncludeTotal)
-                    total = service.Count(filter, request.TableArgs);
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var service = ResolveViewService(scope.ServiceProvider, type);
+            IList items = await service.SearchAsync(expr, request.TableArgs, cancellationToken).ConfigureAwait(false);
+            int? total = null;
+            if (request.IncludeTotal)
+                total = await service.CountAsync(filter, request.TableArgs, cancellationToken).ConfigureAwait(false);
 
-                return new QueryResponse
-                {
-                    Items = JsonSerializer.SerializeToElement(items, items.GetType(), _jsonOptions),
-                    Count = items.Count,
-                    Total = total,
-                    Skip = skip,
-                    Take = take,
-                };
-            }));
+            return new QueryResponse
+            {
+                Items = JsonSerializer.SerializeToElement(items, items.GetType(), _jsonOptions),
+                Count = items.Count,
+                Total = total,
+                Skip = skip,
+                Take = take,
+            };
         }
 
         /// <inheritdoc />
-        public Task<CountResponse> CountEntitiesAsync(CountRequest request, CancellationToken cancellationToken = default)
+        public async Task<CountResponse> CountEntitiesAsync(CountRequest request, CancellationToken cancellationToken = default)
         {
             if (request is null) throw new ArgumentNullException(nameof(request));
             var type = _catalog.ResolveEntity(request.Entity);
             var filter = ParseLogicExpr(request.FilterJson);
 
-            return Task.FromResult(ExecuteInScope(sp =>
-            {
-                var service = ResolveViewService(sp, type);
-                var count = service.Count(filter, request.TableArgs);
-                return new CountResponse { Count = count };
-            }));
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var service = ResolveViewService(scope.ServiceProvider, type);
+            var count = await service.CountAsync(filter, request.TableArgs, cancellationToken).ConfigureAwait(false);
+            return new CountResponse { Count = count };
         }
 
         /// <inheritdoc />
-        public Task<GetResponse> GetEntityAsync(GetRequest request, CancellationToken cancellationToken = default)
+        public async Task<GetResponse> GetEntityAsync(GetRequest request, CancellationToken cancellationToken = default)
         {
             if (request is null) throw new ArgumentNullException(nameof(request));
             var type = _catalog.ResolveEntity(request.Entity);
             var keys = ParseKeys(type, request.KeyJson);
 
-            return Task.FromResult(ExecuteInScope(sp =>
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var service = ResolveViewService(scope.ServiceProvider, type);
+            object? entity = keys.Length == 1
+                ? await service.GetObjectAsync(keys[0], request.TableArgs, cancellationToken).ConfigureAwait(false)
+                : await service.SearchOneAsync(BuildKeyFilter(type, keys), request.TableArgs, cancellationToken).ConfigureAwait(false);
+            if (entity is null) return new GetResponse { Found = false };
+            return new GetResponse
             {
-                var service = ResolveViewService(sp, type);
-                object? entity = keys.Length == 1
-                    ? service.GetObject(keys[0], request.TableArgs!)
-                    : service.SearchOne(BuildKeyFilter(type, keys), request.TableArgs);
-                if (entity is null) return new GetResponse { Found = false };
-                return new GetResponse
-                {
-                    Found = true,
-                    Entity = JsonSerializer.SerializeToElement(entity, type, _jsonOptions),
-                };
-            }));
+                Found = true,
+                Entity = JsonSerializer.SerializeToElement(entity, type, _jsonOptions),
+            };
         }
 
         /// <inheritdoc />
-        public Task<InsertResponse> InsertEntityAsync(InsertRequest request, CancellationToken cancellationToken = default)
+        public async Task<InsertResponse> InsertEntityAsync(InsertRequest request, CancellationToken cancellationToken = default)
         {
             EnsureWriteEnabled();
             if (request is null) throw new ArgumentNullException(nameof(request));
             var type = _catalog.ResolveEntity(request.Entity);
             var entity = DeserializeEntity(type, request.DataJson);
 
-            return Task.FromResult(ExecuteInScope(sp =>
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var service = ResolveWriteService(scope.ServiceProvider, type);
+            var success = await service.InsertAsync(entity, cancellationToken).ConfigureAwait(false);
+            return new InsertResponse
             {
-                var service = ResolveWriteService(sp, type);
-                var success = service.Insert(entity);
-                return new InsertResponse
-                {
-                    Success = success,
-                    Entity = JsonSerializer.SerializeToElement(entity, type, _jsonOptions),
-                };
-            }));
+                Success = success,
+                Entity = JsonSerializer.SerializeToElement(entity, type, _jsonOptions),
+            };
         }
 
         /// <inheritdoc />
-        public Task<UpdateResponse> UpdateEntityAsync(UpdateRequest request, CancellationToken cancellationToken = default)
+        public async Task<UpdateResponse> UpdateEntityAsync(UpdateRequest request, CancellationToken cancellationToken = default)
         {
             EnsureWriteEnabled();
             if (request is null) throw new ArgumentNullException(nameof(request));
             var type = _catalog.ResolveEntity(request.Entity);
             var entity = DeserializeEntity(type, request.DataJson);
 
-            return Task.FromResult(ExecuteInScope(sp =>
-            {
-                var service = ResolveWriteService(sp, type);
-                var success = service.Update(entity);
-                return new UpdateResponse { Success = success };
-            }));
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var service = ResolveWriteService(scope.ServiceProvider, type);
+            var success = await service.UpdateAsync(entity, cancellationToken).ConfigureAwait(false);
+            return new UpdateResponse { Success = success };
         }
 
         /// <inheritdoc />
-        public Task<DeleteResponse> DeleteEntityAsync(DeleteRequest request, CancellationToken cancellationToken = default)
+        public async Task<DeleteResponse> DeleteEntityAsync(DeleteRequest request, CancellationToken cancellationToken = default)
         {
             EnsureWriteEnabled();
             if (request is null) throw new ArgumentNullException(nameof(request));
@@ -393,32 +383,28 @@ namespace LiteOrm.Remote.Server
             if (!string.IsNullOrWhiteSpace(request.KeyJson))
             {
                 var keys = ParseKeys(type, request.KeyJson);
-                return Task.FromResult(ExecuteInScope(sp =>
-                {
-                    var service = ResolveWriteService(sp, type);
-                    var success = keys.Length == 1
-                        ? service.DeleteID(keys[0], request.TableArgs!)
-                        : service.DeleteAll(BuildKeyFilter(type, keys), request.TableArgs) > 0;
-                    return new DeleteResponse { Success = success, Affected = success ? 1 : 0 };
-                }));
+                await using var scope = _scopeFactory.CreateAsyncScope();
+                var service = ResolveWriteService(scope.ServiceProvider, type);
+                var success = keys.Length == 1
+                    ? await service.DeleteIDAsync(keys[0], request.TableArgs, cancellationToken).ConfigureAwait(false)
+                    : await service.DeleteAllAsync(BuildKeyFilter(type, keys), request.TableArgs, cancellationToken).ConfigureAwait(false) > 0;
+                return new DeleteResponse { Success = success, Affected = success ? 1 : 0 };
             }
 
             if (!string.IsNullOrWhiteSpace(request.FilterJson))
             {
                 var filter = ParseLogicExpr(request.FilterJson);
-                return Task.FromResult(ExecuteInScope(sp =>
-                {
-                    var service = ResolveWriteService(sp, type);
-                    var affected = service.DeleteAll(filter, request.TableArgs);
-                    return new DeleteResponse { Success = true, Affected = affected };
-                }));
+                await using var scope = _scopeFactory.CreateAsyncScope();
+                var service = ResolveWriteService(scope.ServiceProvider, type);
+                var affected = await service.DeleteAllAsync(filter, request.TableArgs, cancellationToken).ConfigureAwait(false);
+                return new DeleteResponse { Success = true, Affected = affected };
             }
 
             throw new ArgumentException("Either 'id' (key) or 'filter' is required for delete; deleting the whole table is not allowed.");
         }
 
         /// <inheritdoc />
-        public Task<UpdateWhereResponse> UpdateWhereAsync(UpdateWhereRequest request, CancellationToken cancellationToken = default)
+        public async Task<UpdateWhereResponse> UpdateWhereAsync(UpdateWhereRequest request, CancellationToken cancellationToken = default)
         {
             EnsureWriteEnabled();
             if (request is null) throw new ArgumentNullException(nameof(request));
@@ -437,12 +423,10 @@ namespace LiteOrm.Remote.Server
                 throw new ArgumentException($"Invalid UpdateExpr JSON: {ex.Message}", ex);
             }
 
-            return Task.FromResult(ExecuteInScope(sp =>
-            {
-                var service = ResolveWriteService(sp, type);
-                var affected = service.UpdateAll(updateExpr, request.TableArgs!);
-                return new UpdateWhereResponse { Affected = affected };
-            }));
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var service = ResolveWriteService(scope.ServiceProvider, type);
+            var affected = await service.UpdateAllAsync(updateExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
+            return new UpdateWhereResponse { Affected = affected };
         }
 
         #endregion
@@ -561,14 +545,14 @@ namespace LiteOrm.Remote.Server
             return keys;
         }
 
-        private static IEntityViewService ResolveViewService(IServiceProvider serviceProvider, Type entityType)
+        private static IEntityViewServiceAsync ResolveViewService(IServiceProvider serviceProvider, Type entityType)
         {
-            return (IEntityViewService)serviceProvider.GetRequiredService(typeof(IEntityViewService<>).MakeGenericType(entityType));
+            return (IEntityViewServiceAsync)serviceProvider.GetRequiredService(typeof(IEntityViewServiceAsync<>).MakeGenericType(entityType));
         }
 
-        private static IEntityService ResolveWriteService(IServiceProvider serviceProvider, Type entityType)
+        private static IEntityServiceAsync ResolveWriteService(IServiceProvider serviceProvider, Type entityType)
         {
-            return (IEntityService)serviceProvider.GetRequiredService(typeof(IEntityService<>).MakeGenericType(entityType));
+            return (IEntityServiceAsync)serviceProvider.GetRequiredService(typeof(IEntityServiceAsync<>).MakeGenericType(entityType));
         }
 
         private LogicExpr BuildKeyFilter(Type entityType, object[] keys)
@@ -581,12 +565,6 @@ namespace LiteOrm.Remote.Server
                 filter = filter is null ? condition : filter & condition;
             }
             return filter ?? throw new InvalidOperationException($"Entity '{entityType.Name}' has no primary key columns.");
-        }
-
-        private T ExecuteInScope<T>(Func<IServiceProvider, T> action)
-        {
-            using var scope = _scopeFactory.CreateScope();
-            return action(scope.ServiceProvider);
         }
 
         #endregion
