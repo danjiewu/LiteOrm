@@ -33,7 +33,7 @@ namespace LiteOrm.Tests.Mcp
             var result = await host.CallToolSuccessAsync("liteorm_list_entities", Args(("keyword", SqliteTestUser)));
             var entities = result["entities"]!.AsArray();
 
-            var entity = Assert.Single(entities, e => e!["name"]!.GetValue<string>() == SqliteTestUser);
+            var entity = Assert.Single(entities, e => e!["entityType"]!.GetValue<string>() == SqliteTestUser);
             Assert.Equal("SqliteTestUsers", entity!["tableName"]!.GetValue<string>());
             Assert.Equal("SQLite 测试用户", entity["description"]!.GetValue<string>());
             Assert.Equal(4, entity["columnCount"]!.GetValue<int>());
@@ -47,7 +47,7 @@ namespace LiteOrm.Tests.Mcp
 
             var schema = await host.CallToolSuccessAsync("liteorm_describe_entity", Args(("entity", SqliteTestUser)));
 
-            Assert.Equal(SqliteTestUser, schema["name"]!.GetValue<string>());
+            Assert.Equal(SqliteTestUser, schema["entityType"]!.GetValue<string>());
             Assert.Equal("SQLite 测试用户", schema["description"]!.GetValue<string>());
             Assert.Equal("SqliteTestUsers", schema["tableName"]!.GetValue<string>());
             Assert.Contains("Id", schema["primaryKeyColumns"]!.AsArray().Select(n => n!.GetValue<string>()));
@@ -432,12 +432,104 @@ namespace LiteOrm.Tests.Mcp
         }
 
         [Fact]
+        public async Task Metadata_ShouldExposeEntityTypeAndViewType_AndQueriesPreferViewType()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var host = await McpTestHost.CreateAsync(enableWrite: true, cancellationToken: ct);
+
+            var sqliteList = await host.CallToolSuccessAsync("liteorm_list_entities", Args(("keyword", SqliteTestUser)));
+            var sqlite = Assert.Single(sqliteList["entities"]!.AsArray());
+            Assert.Equal(SqliteTestUser, sqlite!["entityType"]!.GetValue<string>());
+            Assert.Null(sqlite["viewType"]);
+
+            // 同表基础实体与视图聚合成一行，视图通过 viewType 表达
+            var userList = await host.CallToolSuccessAsync("liteorm_list_entities", Args(("keyword", "TestUser")));
+            var userEntities = userList["entities"]!.AsArray();
+            var userSummary = Assert.Single(userEntities, e => e!["entityType"]!.GetValue<string>() == "TestUser");
+            Assert.Equal("TestUserView", userSummary!["viewType"]!.GetValue<string>());
+            Assert.Equal(typeof(LiteOrm.Tests.Models.TestUser).FullName, userSummary["fullName"]!.GetValue<string>());
+            Assert.Null(userSummary["name"]);
+            Assert.Null(userSummary["typeName"]);
+            Assert.DoesNotContain(userEntities, e => e!["entityType"]!.GetValue<string>() == "TestUserView");
+
+            // 关键字匹配视图名时也能返回对应的聚合行
+            var viewList = await host.CallToolSuccessAsync("liteorm_list_entities", Args(("keyword", "TestUserView")));
+            var viewMatched = Assert.Single(viewList["entities"]!.AsArray());
+            Assert.Equal("TestUser", viewMatched!["entityType"]!.GetValue<string>());
+            Assert.Equal("TestUserView", viewMatched["viewType"]!.GetValue<string>());
+
+            var schema = await host.CallToolSuccessAsync("liteorm_describe_entity", Args(("entity", "TestUser")));
+            Assert.Null(schema["name"]);
+            Assert.Equal("TestUser", schema["entityType"]!.GetValue<string>());
+            Assert.Equal("TestUserView", schema["viewType"]!.GetValue<string>());
+            Assert.Contains(schema["joins"]!.AsArray(), j => j!["entity"]!.GetValue<string>() == "TestDepartment");
+
+            var relations = await host.CallToolSuccessAsync("liteorm_describe_entity_relations", Args(("entity", "TestUser")));
+            Assert.Equal("TestUser", relations["entityType"]!.GetValue<string>());
+            Assert.Equal("TestUserView", relations["viewType"]!.GetValue<string>());
+
+            var dept = await host.CallToolSuccessAsync("liteorm_insert", new JsonObject
+            {
+                ["entity"] = "TestDepartment",
+                ["data"] = new JsonObject { ["name"] = "Dept A" },
+            });
+            var deptId = dept["entity"]!["id"]!.GetValue<int>();
+            var user = await host.CallToolSuccessAsync("liteorm_insert", new JsonObject
+            {
+                ["entity"] = "TestUser",
+                ["data"] = new JsonObject
+                {
+                    ["name"] = "view-user",
+                    ["age"] = 20,
+                    ["createTime"] = "2024-01-02T03:04:05",
+                    ["deptId"] = deptId,
+                },
+            });
+            var userId = user["entity"]!["id"]!.GetValue<int>();
+
+            var query = await host.CallToolSuccessAsync("liteorm_query", new JsonObject
+            {
+                ["entity"] = "TestUser",
+                ["filter"] = JsonNode.Parse("{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"view-user\"}}"),
+            });
+            var row = Assert.Single(query["items"]!.AsArray());
+            Assert.Equal("view-user", row!["name"]!.GetValue<string>());
+            Assert.Equal("Dept A", row["deptName"]!.GetValue<string>());
+
+            var get = await host.CallToolSuccessAsync("liteorm_get", Args(("entity", "TestUser"), ("id", userId)));
+            Assert.True(get["found"]!.GetValue<bool>());
+            Assert.Equal("Dept A", get["entity"]!["deptName"]!.GetValue<string>());
+
+            var count = await host.CallToolSuccessAsync("liteorm_count", new JsonObject
+            {
+                ["entity"] = "TestUser",
+                ["filter"] = JsonNode.Parse("{\"$\":\"==\",\"Left\":{\"#\":\"DeptName\"},\"Right\":{\"@\":\"Dept A\"}}"),
+            });
+            Assert.Equal(1, count["count"]!.GetValue<int>());
+
+            var selectExpr = new SelectExpr(
+                new WhereExpr(new FromExpr(typeof(Models.TestUser)), Expr.Prop("Name") == "view-user"),
+                Expr.Prop("Name").As("UserName"),
+                Expr.Prop("DeptName").As("DeptName"));
+            var dynamic = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
+            {
+                ["entity"] = "TestUser",
+                ["selectExpr"] = JsonSerializer.Serialize<Expr>(selectExpr),
+            });
+            var dynRow = Assert.Single(dynamic["items"]!.AsArray());
+            Assert.Equal("view-user", dynRow!["UserName"]!.GetValue<string>());
+            Assert.Equal("Dept A", dynRow["DeptName"]!.GetValue<string>());
+        }
+
+        [Fact]
         public async Task DescribeEntityRelations_ShouldReturnForwardAndReverseRelations()
         {
             await using var host = await McpTestHost.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             var userRelations = await host.CallToolSuccessAsync("liteorm_describe_entity_relations", Args(("entity", "TestUser")));
-            Assert.Equal("TestUser", userRelations["entity"]!.GetValue<string>());
+            Assert.Equal("TestUser", userRelations["entityType"]!.GetValue<string>());
+            Assert.Equal("TestUserView", userRelations["viewType"]!.GetValue<string>());
+            Assert.Null(userRelations["entity"]);
             var userDept = Assert.Single(userRelations["forward"]!.AsArray(), r =>
                 r!["sourceEntity"]!.GetValue<string>() == "TestUser" &&
                 r["targetEntity"]!.GetValue<string>() == "TestDepartment")!;

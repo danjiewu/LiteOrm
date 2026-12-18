@@ -68,7 +68,7 @@ namespace LiteOrm.Mcp
     /// <summary>实体列表请求。</summary>
     public sealed class EntityListRequest
     {
-        /// <summary>按名称/全名/表名模糊过滤（不区分大小写）。</summary>
+        /// <summary>按实体名/视图名/全名/表名模糊过滤（不区分大小写）。</summary>
         public string? Keyword { get; set; }
 
         /// <summary>按数据源名称精确过滤（不区分大小写）。</summary>
@@ -82,17 +82,17 @@ namespace LiteOrm.Mcp
         public List<EntitySummaryDto> Entities { get; set; } = new();
     }
 
-    /// <summary>实体摘要。</summary>
+    /// <summary>实体摘要（按基础实体聚合，每个基础实体返回一行）。</summary>
     public sealed class EntitySummaryDto
     {
-        /// <summary>短类型名，作为工具入参 <c>entity</c> 使用。</summary>
-        public string Name { get; set; } = string.Empty;
-
-        /// <summary>序列化类型名（泛型形式）。</summary>
-        public string TypeName { get; set; } = string.Empty;
-
-        /// <summary>完整类型名。</summary>
+        /// <summary>基础实体完整类型名。</summary>
         public string FullName { get; set; } = string.Empty;
+
+        /// <summary>基础实体类型短名，作为工具入参 <c>entity</c> 的规范名称（对应写操作）。</summary>
+        public string EntityType { get; set; } = string.Empty;
+
+        /// <summary>对应的视图类型短名（查询时优先使用，也可作为 <c>entity</c> 入参）；没有对应视图时为 null。</summary>
+        public string? ViewType { get; set; }
 
         /// <summary>实体描述（来自实体类型上的 <see cref="System.ComponentModel.DescriptionAttribute"/>）。</summary>
         public string? Description { get; set; }
@@ -120,11 +120,14 @@ namespace LiteOrm.Mcp
     /// <summary>实体结构响应。</summary>
     public sealed class EntitySchemaResponse
     {
-        /// <summary>实体短名。</summary>
-        public string Name { get; set; } = string.Empty;
-
-        /// <summary>完整类型名。</summary>
+        /// <summary>完整类型名（存在对应视图时为视图类型全名）。</summary>
         public string FullName { get; set; } = string.Empty;
+
+        /// <summary>基础实体类型短名（对应写操作及元数据中的实体类型）。</summary>
+        public string EntityType { get; set; } = string.Empty;
+
+        /// <summary>对应的视图类型短名（查询时优先使用）；没有对应视图时为 null。</summary>
+        public string? ViewType { get; set; }
 
         /// <summary>实体描述（来自实体类型上的 <see cref="System.ComponentModel.DescriptionAttribute"/>）。</summary>
         public string? Description { get; set; }
@@ -247,8 +250,11 @@ namespace LiteOrm.Mcp
     /// <summary>实体关联关系响应：正向与反向关联图。</summary>
     public sealed class EntityRelationsResponse
     {
-        /// <summary>实体短名。</summary>
-        public string Entity { get; set; } = string.Empty;
+        /// <summary>基础实体类型短名。</summary>
+        public string EntityType { get; set; } = string.Empty;
+
+        /// <summary>对应的视图类型短名（查询时优先使用）；没有对应视图时为 null。</summary>
+        public string? ViewType { get; set; }
 
         /// <summary>当前实体声明的正向关联（来源实体 → 目标实体）。</summary>
         public List<EntityRelationDto> Forward { get; set; } = new();

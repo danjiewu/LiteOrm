@@ -48,7 +48,7 @@ namespace LiteOrm.Tests.Mcp
 
                 // 1. 元数据
                 var list = await remote.ListEntitiesAsync(new EntityListRequest { Keyword = SqliteTestUser }, ct);
-                var summary = Assert.Single(list.Entities, e => e.Name == SqliteTestUser);
+                var summary = Assert.Single(list.Entities, e => e.EntityType == SqliteTestUser);
                 Assert.Equal("SqliteTestUsers", summary.TableName);
 
                 var schema = await remote.DescribeEntityAsync(new EntitySchemaRequest { Entity = SqliteTestUser }, ct);
@@ -228,8 +228,8 @@ namespace LiteOrm.Tests.Mcp
                 var remoteList = await remote.ListEntitiesAsync(new EntityListRequest(), ct);
                 var localList = await local.ListEntitiesAsync(new EntityListRequest(), ct);
                 Assert.Equal(
-                    localList.Entities.Select(e => e.Name),
-                    remoteList.Entities.Select(e => e.Name));
+                    localList.Entities.Select(e => e.EntityType),
+                    remoteList.Entities.Select(e => e.EntityType));
 
                 var exprRequest = new ExprValidateRequest { ExprJson = "{\"#\":\"Name\"}", Mode = "any" };
                 var remoteExpr = await remote.ValidateExprAsync(exprRequest, ct);
@@ -240,7 +240,8 @@ namespace LiteOrm.Tests.Mcp
                 var relationsRequest = new EntityRelationsRequest { Entity = "TestUserView" };
                 var remoteRelations = await remote.DescribeEntityRelationsAsync(relationsRequest, ct);
                 var localRelations = await local.DescribeEntityRelationsAsync(relationsRequest, ct);
-                Assert.Equal(localRelations.Entity, remoteRelations.Entity);
+                Assert.Equal(localRelations.EntityType, remoteRelations.EntityType);
+                Assert.Equal(localRelations.ViewType, remoteRelations.ViewType);
                 Assert.Equal(localRelations.Forward.Count, remoteRelations.Forward.Count);
                 Assert.Equal(localRelations.Reverse.Count, remoteRelations.Reverse.Count);
                 var remoteParent = Assert.Single(remoteRelations.Forward, r =>

@@ -12,12 +12,14 @@ namespace LiteOrm.Remote.Server
         private readonly LiteOrmMcpOptions _options;
         private readonly Lazy<IReadOnlyList<Type>> _entityTypes;
         private readonly Lazy<IReadOnlyList<Type>> _serviceTypes;
+        private readonly Lazy<(Dictionary<Type, Type> BaseEntityTypes, Dictionary<Type, Type> ViewTypes)> _entityTypeMappings;
 
         public LiteOrmMcpCatalog(LiteOrmMcpOptions options)
         {
             _options = options ?? throw new ArgumentNullException(nameof(options));
             _entityTypes = new Lazy<IReadOnlyList<Type>>(BuildEntityTypes, LazyThreadSafetyMode.ExecutionAndPublication);
             _serviceTypes = new Lazy<IReadOnlyList<Type>>(BuildServiceTypes, LazyThreadSafetyMode.ExecutionAndPublication);
+            _entityTypeMappings = new Lazy<(Dictionary<Type, Type>, Dictionary<Type, Type>)>(BuildEntityTypeMappings, LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
         /// <summary>
@@ -97,6 +99,59 @@ namespace LiteOrm.Remote.Server
                 .ThenBy(m => m.Method.DeclaringType?.Name, StringComparer.Ordinal)
                 .ToList();
         }
+
+        /// <summary>
+        /// 获取类型对应的基础实体类型：若该类型是目录中某个实体的同表派生视图，则返回其基础实体类型；否则返回自身。
+        /// </summary>
+        public Type GetBaseEntityType(Type type)
+        {
+            var mappings = _entityTypeMappings.Value;
+            return mappings.BaseEntityTypes.TryGetValue(type, out var baseType) ? baseType : type;
+        }
+
+        /// <summary>
+        /// 获取类型对应的视图类型：若类型本身是视图则返回自身；若为基础实体且存在同表派生视图则返回对应视图；否则返回 null。
+        /// </summary>
+        public Type? GetViewType(Type type)
+        {
+            var mappings = _entityTypeMappings.Value;
+            if (mappings.BaseEntityTypes.TryGetValue(type, out var baseType))
+            {
+                if (baseType != type) return type;
+                return mappings.ViewTypes.TryGetValue(baseType, out var viewType) ? viewType : null;
+            }
+
+            string? tableName;
+            try
+            {
+                tableName = TableInfoProvider.Instance.GetTableDefinition(type)?.Name;
+            }
+            catch
+            {
+                return null;
+            }
+            if (string.IsNullOrEmpty(tableName)) return null;
+
+            return GetEntityTypes()
+                .Where(t => t != type && type.IsAssignableFrom(t))
+                .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault(t =>
+                {
+                    try
+                    {
+                        return string.Equals(TableInfoProvider.Instance.GetTableDefinition(t)?.Name, tableName, StringComparison.OrdinalIgnoreCase);
+                    }
+                    catch
+                    {
+                        return false;
+                    }
+                });
+        }
+
+        /// <summary>
+        /// 解析查询使用的类型：优先返回对应的视图类型，没有视图时返回实体类型本身。
+        /// </summary>
+        public Type ResolveQueryType(Type type) => GetViewType(type) ?? type;
 
         /// <summary>
         /// 解析投影结果类型：支持目录实体短名/全名，以及通过类型解析器或全名查找的 DTO 类型；未指定时返回 <paramref name="defaultType"/>。
@@ -223,6 +278,68 @@ namespace LiteOrm.Remote.Server
             }
             result.Add(s.Substring(start).Trim());
             return result.Where(x => x.Length > 0).ToArray();
+        }
+
+        private (Dictionary<Type, Type> BaseEntityTypes, Dictionary<Type, Type> ViewTypes) BuildEntityTypeMappings()
+        {
+            var entityTypes = GetEntityTypes();
+            var entityTypeSet = new HashSet<Type>(entityTypes);
+            var tableNames = new Dictionary<Type, string?>();
+            foreach (var type in entityTypes)
+            {
+                string? tableName = null;
+                try
+                {
+                    tableName = TableInfoProvider.Instance.GetTableDefinition(type)?.Name;
+                }
+                catch
+                {
+                    // 单个实体元数据异常不影响其他类型的映射
+                }
+                tableNames[type] = tableName;
+            }
+
+            var baseEntityTypes = new Dictionary<Type, Type>();
+            foreach (var type in entityTypes)
+            {
+                var baseType = type;
+                while (true)
+                {
+                    Type? parent = baseType.BaseType;
+                    Type? matched = null;
+                    while (parent is not null)
+                    {
+                        if (entityTypeSet.Contains(parent) &&
+                            !string.IsNullOrEmpty(tableNames[type]) &&
+                            string.Equals(tableNames[type], tableNames.GetValueOrDefault(parent), StringComparison.OrdinalIgnoreCase))
+                        {
+                            matched = parent;
+                            break;
+                        }
+                        parent = parent.BaseType;
+                    }
+                    if (matched is null) break;
+                    baseType = matched;
+                }
+                baseEntityTypes[type] = baseType;
+            }
+
+            var viewTypes = new Dictionary<Type, Type>();
+            foreach (var baseType in entityTypes)
+            {
+                if (!baseEntityTypes.TryGetValue(baseType, out var mappedBase) || mappedBase != baseType) continue;
+                var candidates = entityTypes
+                    .Where(t => t != baseType && baseEntityTypes.TryGetValue(t, out var b) && b == baseType)
+                    .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                if (candidates.Count == 0) continue;
+
+                var preferred = candidates.FirstOrDefault(t => string.Equals(t.Name, baseType.Name + "View", StringComparison.OrdinalIgnoreCase))
+                    ?? candidates[0];
+                viewTypes[baseType] = preferred;
+            }
+
+            return (baseEntityTypes, viewTypes);
         }
 
         private IReadOnlyList<Type> BuildEntityTypes()

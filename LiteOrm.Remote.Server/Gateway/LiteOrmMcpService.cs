@@ -50,6 +50,9 @@ namespace LiteOrm.Remote.Server
             var entities = new List<EntitySummaryDto>();
             foreach (var type in _catalog.GetEntityTypes())
             {
+                // 同一张表的基础实体与派生视图只保留基础实体一行，视图通过 viewType 表达
+                if (_catalog.GetBaseEntityType(type) != type) continue;
+
                 TableDefinition? def;
                 try
                 {
@@ -63,15 +66,16 @@ namespace LiteOrm.Remote.Server
 
                 var tableName = def?.Name ?? type.Name;
                 var ds = def?.DataSource;
+                var viewType = _catalog.GetViewType(type);
 
-                if (keyword is not null && !MatchesKeyword(type, tableName, keyword)) continue;
+                if (keyword is not null && !MatchesKeyword(type, viewType, tableName, keyword)) continue;
                 if (dataSource is not null && !string.Equals(ds, dataSource, StringComparison.OrdinalIgnoreCase)) continue;
 
                 entities.Add(new EntitySummaryDto
                 {
-                    Name = type.Name,
-                    TypeName = TypeResolverHelper.GetName(type),
                     FullName = type.FullName ?? type.Name,
+                    EntityType = type.Name,
+                    ViewType = viewType?.Name,
                     Description = GetDescription(type),
                     TableName = tableName,
                     DataSource = ds,
@@ -87,14 +91,18 @@ namespace LiteOrm.Remote.Server
         public Task<EntitySchemaResponse> DescribeEntityAsync(EntitySchemaRequest request, CancellationToken cancellationToken = default)
         {
             if (request is null) throw new ArgumentNullException(nameof(request));
-            var type = _catalog.ResolveEntity(request.Entity);
-            var def = GetDefinition(type);
+            var resolvedType = _catalog.ResolveEntity(request.Entity);
+            var entityType = _catalog.GetBaseEntityType(resolvedType);
+            var viewType = _catalog.GetViewType(resolvedType);
+            var schemaType = viewType ?? resolvedType;
+            var def = GetDefinition(schemaType);
 
             var response = new EntitySchemaResponse
             {
-                Name = type.Name,
-                FullName = type.FullName ?? type.Name,
-                Description = GetDescription(type),
+                FullName = schemaType.FullName ?? schemaType.Name,
+                EntityType = entityType.Name,
+                ViewType = viewType?.Name,
+                Description = GetDescription(schemaType) ?? GetDescription(entityType),
                 TableName = def.Name,
                 DataSource = def.DataSource,
                 SyncTable = def.SyncTable.ToString(),
@@ -130,7 +138,7 @@ namespace LiteOrm.Remote.Server
                 });
             }
 
-            var view = TableInfoProvider.Instance.GetTableView(type);
+            var view = TableInfoProvider.Instance.GetTableView(schemaType);
             if (view is not null)
             {
                 foreach (var joined in view.JoinedTables.Where(jt => jt.Used))
@@ -156,7 +164,11 @@ namespace LiteOrm.Remote.Server
             var type = _catalog.ResolveEntity(request.Entity);
             var def = GetDefinition(type);
 
-            var response = new EntityRelationsResponse { Entity = type.Name };
+            var response = new EntityRelationsResponse
+            {
+                EntityType = _catalog.GetBaseEntityType(type).Name,
+                ViewType = _catalog.GetViewType(type)?.Name,
+            };
 
             var view = TableInfoProvider.Instance.GetTableView(type);
             if (view is not null)
@@ -330,7 +342,7 @@ namespace LiteOrm.Remote.Server
         public async Task<QueryResponse> QueryEntitiesAsync(QueryRequest request, CancellationToken cancellationToken = default)
         {
             if (request is null) throw new ArgumentNullException(nameof(request));
-            var type = _catalog.ResolveEntity(request.Entity);
+            var type = _catalog.ResolveQueryType(_catalog.ResolveEntity(request.Entity));
             var filter = request.Filter;
 
             var maxRows = Math.Max(1, _options.MaxRows);
@@ -373,29 +385,31 @@ namespace LiteOrm.Remote.Server
         {
             if (request is null) throw new ArgumentNullException(nameof(request));
             var entityType = _catalog.ResolveEntity(request.Entity);
+            var queryType = _catalog.ResolveQueryType(entityType);
             var selectExpr = request.SelectExpr
                 ?? throw new ArgumentException("SelectExpr is required for dynamic queries.");
             if (selectExpr.Selects is null || selectExpr.Selects.Count == 0)
                 throw new ArgumentException("SelectExpr must contain at least one select item.");
+            NormalizeSelectExprSourceType(selectExpr, entityType, queryType);
 
             await using var scope = _scopeFactory.CreateAsyncScope();
             IList items;
             if (string.IsNullOrWhiteSpace(request.ResultType))
             {
-                items = await InvokeSearchAsDictAsync(scope.ServiceProvider, entityType, selectExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
+                items = await InvokeSearchAsDictAsync(scope.ServiceProvider, queryType, selectExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
             }
             else
             {
-                var resultType = _catalog.ResolveResultType(request.ResultType, entityType);
+                var resultType = _catalog.ResolveResultType(request.ResultType, queryType);
                 if (typeof(IDictionary).IsAssignableFrom(resultType))
                     throw new ArgumentException("Dictionary projection is used when 'resultType' is omitted; omit 'resultType' to read rows as dictionaries.");
-                items = await InvokeSearchAsAsync(scope.ServiceProvider, entityType, resultType, selectExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
+                items = await InvokeSearchAsAsync(scope.ServiceProvider, queryType, resultType, selectExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
             }
 
             int? total = null;
             if (request.IncludeTotal)
             {
-                var service = ResolveViewService(scope.ServiceProvider, entityType);
+                var service = ResolveViewService(scope.ServiceProvider, queryType);
                 total = await service.CountAsync(FindFilter(selectExpr.Source), request.TableArgs, cancellationToken).ConfigureAwait(false);
             }
 
@@ -408,6 +422,26 @@ namespace LiteOrm.Remote.Server
                 Skip = section?.Skip ?? 0,
                 Take = section?.Take ?? items.Count,
             };
+        }
+
+        private static void NormalizeSelectExprSourceType(SelectExpr selectExpr, Type entityType, Type queryType)
+        {
+            if (entityType == queryType) return;
+            SqlSegment? segment = selectExpr.Source;
+            while (segment is not null)
+            {
+                if (segment is FromExpr from && from.Source is TableExpr fromTable && fromTable.Type == entityType)
+                {
+                    fromTable.Type = queryType;
+                    return;
+                }
+                if (segment is TableExpr table && table.Type == entityType)
+                {
+                    table.Type = queryType;
+                    return;
+                }
+                segment = segment.Source;
+            }
         }
 
         private static async Task<IList> InvokeSearchAsAsync(
@@ -468,7 +502,7 @@ namespace LiteOrm.Remote.Server
         public async Task<CountResponse> CountEntitiesAsync(CountRequest request, CancellationToken cancellationToken = default)
         {
             if (request is null) throw new ArgumentNullException(nameof(request));
-            var type = _catalog.ResolveEntity(request.Entity);
+            var type = _catalog.ResolveQueryType(_catalog.ResolveEntity(request.Entity));
             var filter = request.Filter;
 
             await using var scope = _scopeFactory.CreateAsyncScope();
@@ -481,7 +515,7 @@ namespace LiteOrm.Remote.Server
         public async Task<GetResponse> GetEntityAsync(GetRequest request, CancellationToken cancellationToken = default)
         {
             if (request is null) throw new ArgumentNullException(nameof(request));
-            var type = _catalog.ResolveEntity(request.Entity);
+            var type = _catalog.ResolveQueryType(_catalog.ResolveEntity(request.Entity));
             var keys = ParseKeys(type, request.KeyJson);
 
             await using var scope = _scopeFactory.CreateAsyncScope();
@@ -595,10 +629,12 @@ namespace LiteOrm.Remote.Server
                     "Write operations are disabled. Set LiteOrmMcpOptions.EnableWriteOperations = true (or start the CLI with --allow-write) to enable them.");
         }
 
-        private static bool MatchesKeyword(Type type, string? tableName, string keyword)
+        private static bool MatchesKeyword(Type type, Type? viewType, string? tableName, string keyword)
         {
             return Contains(type.Name, keyword)
                 || Contains(type.FullName, keyword)
+                || Contains(viewType?.Name, keyword)
+                || Contains(viewType?.FullName, keyword)
                 || Contains(tableName, keyword);
 
             static bool Contains(string? value, string keyword)

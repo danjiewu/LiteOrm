@@ -134,9 +134,9 @@ namespace LiteOrm.Mcp
             yield return new ToolDefinition
             {
                 Name = "liteorm_list_entities",
-                Description = "List the LiteOrm entity catalog (entities/views marked with [Table]). Returns the entity short name (used as the 'entity' argument in other tools), description, table name, data source, column count, and primary key.",
+                Description = "List the LiteOrm entity catalog (one row per base entity marked with [Table], aggregating same-table view types). Each item includes entityType (canonical name used as the 'entity' argument; writes use it), viewType (corresponding view type preferred by queries, or null if none), fullName, description, table name, data source, column count, and primary key. The 'entity' argument in other tools accepts both entityType and viewType.",
                 InputSchema = Schema(
-                    ("keyword", Str("Case-insensitive filter by entity name, full name, or table name"), false),
+                    ("keyword", Str("Case-insensitive filter by entity name, view name, full name, or table name"), false),
                     ("dataSource", Str("Exact data source name filter"), false)),
                 Handler = async (args, ct) => await gateway.ListEntitiesAsync(new EntityListRequest
                 {
@@ -148,8 +148,8 @@ namespace LiteOrm.Mcp
             yield return new ToolDefinition
             {
                 Name = "liteorm_describe_entity",
-                Description = "Describe an entity's table schema: description, columns (property/column name, description, type, primary key, identity, computed, timestamp, nullable, length), insertable columns, updatable columns, primary key, and joined tables with descriptions. Use liteorm_describe_entity_relations to inspect the full forward/reverse relationship graph.",
-                InputSchema = Schema(("entity", Str("Entity name (short name or full name); use liteorm_list_entities to discover entities"), true)),
+                Description = "Describe an entity's table schema: entityType, viewType (schema and queries prefer the corresponding view type when present), fullName (of the resolved schema type), description, columns (property/column name, description, type, primary key, identity, computed, timestamp, nullable, length), insertable columns, updatable columns, primary key, and joined tables with descriptions. Use liteorm_describe_entity_relations to inspect the full forward/reverse relationship graph.",
+                InputSchema = Schema(("entity", Str("Entity or view name (short name or full name); use liteorm_list_entities to discover entities"), true)),
                 Handler = async (args, ct) => await gateway.DescribeEntityAsync(new EntitySchemaRequest
                 {
                     Entity = args.RequireString("entity"),
@@ -159,8 +159,8 @@ namespace LiteOrm.Mcp
             yield return new ToolDefinition
             {
                 Name = "liteorm_describe_entity_relations",
-                Description = "Describe an entity's forward and reverse table relationships: each relation edge has sourceEntity, targetEntity, and keyPairs (source/target property names) for understanding the relationship graph.",
-                InputSchema = Schema(("entity", Str("Entity name (short name or full name); use liteorm_list_entities to discover entities"), true)),
+                Description = "Describe an entity's forward and reverse table relationships: returns entityType and viewType, and each relation edge has sourceEntity, targetEntity, and keyPairs (source/target property names) for understanding the relationship graph.",
+                InputSchema = Schema(("entity", Str("Entity or view name (short name or full name); use liteorm_list_entities to discover entities"), true)),
                 Handler = async (args, ct) => await gateway.DescribeEntityRelationsAsync(new EntityRelationsRequest
                 {
                     Entity = args.RequireString("entity"),

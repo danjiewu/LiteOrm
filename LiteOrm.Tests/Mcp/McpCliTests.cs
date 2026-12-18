@@ -81,7 +81,7 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal(0, listExit);
             Assert.Equal(string.Empty, listErr);
             var entities = JsonNode.Parse(listOut)!;
-            Assert.Contains(entities["entities"]!.AsArray(), e => e!["name"]!.GetValue<string>() == "SqliteTestUser");
+            Assert.Contains(entities["entities"]!.AsArray(), e => e!["entityType"]!.GetValue<string>() == "SqliteTestUser");
 
             // entity relations
             var (relationsExit, relationsOut, relationsErr) = await RunAsync(
