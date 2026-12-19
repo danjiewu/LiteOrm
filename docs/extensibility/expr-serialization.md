@@ -70,7 +70,7 @@ LiteOrm 的 `ExprJsonConverter` 默认输出**极简格式**：二元运算直�
 | `Multiply` | `*` |
 | `Divide` | `/` |
 | `Modulo` | `%` |
-| `Concat` | `||` |
+| `Concat` | `\|\|` |
 
 示例：
 

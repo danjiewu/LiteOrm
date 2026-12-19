@@ -123,7 +123,7 @@ stdio 代理常用启动参数：
 }
 ```
 
-同一张表的基础实体与派生视图聚合为一行：`entityType` 为基础实体短名（`entity` 入参的规范名称，写操作使用），`viewType` 为对应视图类型短名（无对应视图时为 `null`，查询类工具优先使用）；`keyword` 不区分大小写匹配实体名、视图名、全名与表名，`dataSource` 精确匹配（不区分大小写）。目录可能受服务端 `EntityFilter` 等配置筛选，仅返回已开放的实体。
+基础实体与名称以 `View` 结尾（大小写不敏感，前缀与基础实体同名）的视图聚合为一行：`entityType` 为基础实体短名（`entity` 入参的规范名称，写操作使用），`viewType` 为对应视图类型短名（无对应视图时为 `null`，查询类工具优先使用）；`keyword` 不区分大小写匹配实体名、视图名、全名与表名，`dataSource` 精确匹配（不区分大小写）。目录可能受服务端 `EntityFilter` 等配置筛选，仅返回已开放的实体。
 
 **`liteorm_describe_entity` 调用：**
 
@@ -269,7 +269,7 @@ stdio 代理常用启动参数：
 |------|------|------|
 | `entity` | 是 | 实体或视图名称；解析后优先使用对应视图类型 |
 | `selectExpr` | 是 | 完整 SelectExpr JSON（对象或 JSON 字符串），至少包含一个 `Selects` 投影项；结构见 4.5 |
-| `resultType` | 否 | 省略、空白或其他值（如自定义 DTO、实体类型名、未知类型等）时调用 `SearchAsDict` 返回字典行（键为列名/别名）；仅当填写内部基础标量类型时调用 `SearchAs<TResult>` 返回标量投影（`items` 为标量数组），支持 C# 别名（`string`、`int`、`decimal`、`bool`、`long` 等）、`System.*` 简单名（如 `Int32`、`DateTime`、`Guid`、`Decimal`，大小写不敏感）或 CLR 全名；标量投影仅读取结果集第 0 列且要求 `Selects` 恰好一项（否则明确报错） |
+| `resultType` | 否 | 省略、空白或其他值（如自定义 DTO、实体类型名、未知类型等）时调用 `SearchAsDict` 返回字典行（键为列名/别名）；仅当填写内部基础标量类型时调用 `SearchAs<TResult>` 返回标量投影（`items` 为标量数组），支持 C# 别名（`string`、`int`、`decimal`、`bool`、`long` 等）、`System.*` 简单名（如 `Int32`、`DateTime`、`Guid`、`Decimal`，大小写不敏感）或 CLR 全名；标量投影要求 `Selects` 恰好一项（否则明确报错） |
 | `tableArgs` | 否 | 分表表名参数数组 |
 | `includeTotal` | 否 | 为 `true` 时按 `selectExpr` 中的 `Where` 条件统计 `total` |
 
@@ -330,7 +330,7 @@ stdio 代理常用启动参数：
 }
 ```
 
-指定 `resultType` 按强类型读取：
+指定基础标量 `resultType` 按标量读取（仅支持基础标量类型且 `Selects` 必须恰好一项）：
 
 ```json
 {
@@ -343,16 +343,15 @@ stdio 代理常用启动参数：
         "Where": {"==": [{"#": "Status"}, {"@": "Paid"}]}
       },
       "Selects": [
-        {"Alias": "OrderNo", "Value": {"#": "OrderNo"}},
-        {"Alias": "Amount", "Value": {"#": "Amount"}}
+        {"Alias": "OrderNo", "Value": {"#": "OrderNo"}}
       ]
     },
-    "resultType": "MyApp.Models.OrderSummary"
+    "resultType": "string"
   }
 }
 ```
 
-返回示例：`{"items":[{"orderNo":"A2026001","amount":268.0}],"count":1,"skip":0,"take":1}`。
+返回示例：`{"items":["A2026001"],"count":1,"skip":0,"take":1}`。多列投影或自定义 DTO/实体类型名等不支持的 `resultType` 会回退为字典方式返回，例如省略 `resultType` 时返回 `{"items":[{"OrderNo":"A2026001","Amount":268.0}],...}`。
 
 **`liteorm_count`：**
 
@@ -709,7 +708,7 @@ null
 | `*` | 乘法 | `{"*":[{"#":"Price"},{"#":"Quantity"}]}` |
 | `/` | 除法 | `{"/":[{"#":"Total"},{"@":2}]}` |
 | `%` | 取余 | `{"%":[{"#":"Id"},{"@":2}]}` |
-| `\|\|` | 字符串连接 | `{"\|\|":[{"#":"FirstName"}," ",{"#":"LastName"}]}` |
+| `||` | 字符串连接 | `{"||":[{"#":"FirstName"}," ",{"#":"LastName"}]}` |
 
 > 字符串拼接推荐显式使用 `{"||": [...]}` 或 `{"$fn": ["Concat", ...]}`，不要依赖 `+` 做字符串拼接。
 

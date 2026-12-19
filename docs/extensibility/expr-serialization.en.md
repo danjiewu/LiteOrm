@@ -70,7 +70,7 @@ Value binary operations use the same `{"<op>": [Left, Right]}` shape:
 | `Multiply` | `*` |
 | `Divide` | `/` |
 | `Modulo` | `%` |
-| `Concat` | `||` |
+| `Concat` | `\|\|` |
 
 Example:
 
