@@ -1,22 +1,16 @@
 # 变更日志 (Changelog)
 
-## v8.2.8 (2026-12-18)
+## v8.2.8 (2026-12-20)
 
 ### 破坏性变更
 
-- **MCP 写门控改为 `ToolFilter`**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`）：移除 `LiteOrmMcpOptions.EnableWriteOperations`，改为 `ToolFilter`（`Func<string, bool>?`）；默认 `null` 时只读（放行内置只读工具与自定义工具，拒绝内置写工具与 `liteorm_service_invoke`），工具暴露与网关写操作/服务调用守卫共用该筛选；CLI 保留 `--allow-write`。
+- **MCP 写门控改为 `ToolFilter`**：移除 `LiteOrmMcpOptions.EnableWriteOperations`，改用 `ToolFilter`（默认只读）；CLI 保留 `--allow-write`。
 
-### 新特性
+### 新特性与改进
 
-- **MCP 表关联关系元数据**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`）：新增 `DescribeEntityRelationsAsync` 网关方法、`liteorm_describe_entity_relations` 工具、`liteorm://relations/{entity}` 资源与 CLI `entity relations` 命令，返回实体的正向与反向关联（来源/目标实体及键属性映射）。
-- **MCP 可扩展工具/资源**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：新增 `LiteOrmMcpToolDefinition` / `LiteOrmMcpResourceDefinition` / `LiteOrmMcpToolContext` / `LiteOrmMcpResourceContext` 及 `LiteOrmMcpOptions.Tools` / `Resources`、`AddTool` / `AddResource`，支持自定义工具/资源、同名覆盖内置与宿主 DI 服务解析；新增 `liteorm://expr-format` 资源（内置资源共 6 个）与默认精简 `Instructions`；工具错误返回结构化 `McpToolError { errorCode, message, hint?, field? }`。
-- **字典投影查询**（`LiteOrm` / `LiteOrm.Common` / `LiteOrm.Remote`）：新增 `SearchAsDict` / `SearchAsDictAsync`、`SearchOneAsDict` / `SearchOneAsDictAsync` 及 DAO `SearchAsDict(SelectExpr / ref ExprString)`，将每行投影为 `Dictionary<string, object?>`（key 为列名/别名，大小写不敏感；value 为原始列值，`DBNull` 转为 `null`）。
-
-### 改进
-
-- **MCP 数据访问异步化**（`LiteOrm.Remote.Server`）：改为调用 `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>` 异步接口，每次数据访问使用异步 DI 作用域并传递 `CancellationToken`。
-- **MCP 健壮性与安全加固**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：`McpContracts` JSON 字段统一为 `JsonElement`/`JsonElement?` 并去掉 `Json` 后缀（工具入口仍兼容对象/数组/JSON 字符串）；`liteorm_validate_expr` 仅校验语法/结构；`liteorm_query` 校验 `orderBy` 字段并列出可用字段；`liteorm_list_entities` 返回 `skipped[]`；自定义服务 `[ServicePermission]` 改为 fail-closed（缺少/不可用 `IUserContext` 时拒绝）；写操作与服务调用通过可选 `ILoggerFactory` 输出审计日志；动态查询 `take` 返回实际生效值、关系图按目录缓存、`MaxOutputCharacters` 错误强调输出保护。
-- **内置服务接口描述与可空标注**（`LiteOrm.Common` / `LiteOrm` / `LiteOrm.Remote` / `LiteOrm.Demo`）：补全实体查询/更改服务接口及方法、参数的英文 `Description` 元数据，并修正 `GetObject`、`SearchOne`、`SearchOneAs` 及其异步版本与扩展方法的可空类型标注。
+- **MCP 扩展与关联元数据**：支持自定义/覆盖工具与资源（`AddTool` / `AddResource`、宿主 DI、`liteorm://expr-format`）及 `liteorm_describe_entity_relations` 关联查询；新增 `SearchAsDict` / `SearchOneAsDict` 字典投影查询。
+- **MCP 数据访问与安全**：数据访问改用异步服务接口；契约 JSON 字段统一为 `JsonElement`；`liteorm_validate_expr` 仅校验语法；`[ServicePermission]` 改为 fail-closed；补充结构化错误、写操作/服务调用审计日志、`orderBy` 字段校验、`skipped[]` 与输出保护。
+- **内置服务描述**：补全实体查询/更改服务接口及方法的描述与可空标注。
 
 ***
 
