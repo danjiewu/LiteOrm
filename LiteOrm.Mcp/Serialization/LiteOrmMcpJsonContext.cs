@@ -18,6 +18,7 @@ namespace LiteOrm.Mcp
     [JsonSerializable(typeof(EntitySchemaResponse))]
     [JsonSerializable(typeof(ColumnSchemaDto))]
     [JsonSerializable(typeof(JoinSchemaDto))]
+    [JsonSerializable(typeof(IndexSchemaDto))]
     [JsonSerializable(typeof(EntityRelationsRequest))]
     [JsonSerializable(typeof(EntityRelationsResponse))]
     [JsonSerializable(typeof(EntityRelationDto))]

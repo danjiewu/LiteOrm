@@ -8,7 +8,7 @@
 
 ### 新特性与改进
 
-- **MCP 扩展与关联元数据**：支持自定义/覆盖工具与资源（`AddTool` / `AddResource`、宿主 DI、`liteorm://expr-format`）及 `liteorm_describe_entity_relations` 关联查询；新增 `SearchAsDict` / `SearchOneAsDict` 字典投影查询。
+- **MCP 扩展与元数据**：支持自定义/覆盖工具与资源（`AddTool` / `AddResource`、宿主 DI、`liteorm://expr-format`）；实体元数据新增表级 `indexes[]` 与 `liteorm_describe_entity_relations` 关联查询；新增 `SearchAsDict` / `SearchOneAsDict` 字典投影查询。
 - **MCP 数据访问与安全**：数据访问改用异步服务接口；契约 JSON 字段统一为 `JsonElement`；`liteorm_validate_expr` 仅校验语法；`[ServicePermission]` 改为 fail-closed；补充结构化错误、写操作/服务调用审计日志、`orderBy` 字段校验、`skipped[]` 与输出保护。
 - **内置服务描述**：补全实体查询/更改服务接口及方法的描述与可空标注。
 

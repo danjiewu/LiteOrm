@@ -202,7 +202,7 @@ liteorm-cli service list --keyword User
 liteorm-cli service describe IEntityViewService
 ```
 
-- `entity describe` 展示列、主键、自增、时间戳、可插入/可更新列与关联表。
+- `entity describe` 展示列、主键、自增、时间戳、可插入/可更新列、关联表与表级索引。
 - `entity relations` 展示实体的正向与反向关联关系（来源/目标实体及键属性映射）。
 - `service describe` 展示服务方法/参数及权限摘要，支持泛型服务名与 `[ServiceMethod]` 别名规则。
 

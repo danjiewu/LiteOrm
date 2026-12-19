@@ -8,7 +8,7 @@
 
 ### New Features and Improvements
 
-- **MCP extensibility and relation metadata**: custom/override tools and resources (`AddTool` / `AddResource`, host DI, `liteorm://expr-format`) plus `liteorm_describe_entity_relations`; added `SearchAsDict` / `SearchOneAsDict` dictionary projection queries.
+- **MCP extensibility and metadata**: custom/override tools and resources (`AddTool` / `AddResource`, host DI, `liteorm://expr-format`); entity metadata now includes table-level `indexes[]` and `liteorm_describe_entity_relations`; added `SearchAsDict` / `SearchOneAsDict` dictionary projection queries.
 - **MCP data access and security**: data tools now use async service interfaces; contract JSON fields are unified as `JsonElement`; `liteorm_validate_expr` validates syntax only; `[ServicePermission]` is fail-closed; added structured errors, audit logs for writes/service calls, `orderBy` validation, `skipped[]`, and output protection.
 - **Built-in service descriptions**: completed descriptions and nullable annotations for entity query/mutation service interfaces and methods.
 

@@ -123,6 +123,12 @@ namespace LiteOrm.Remote.Server
                 TimestampColumn = def.TimestampColumn?.PropertyName,
                 InsertableColumns = def.InsertableColumns.Select(c => c.PropertyName).ToList(),
                 UpdatableColumns = def.UpdatableColumns.Select(c => c.PropertyName).ToList(),
+                Indexes = def.Indexes.Select(index => new IndexSchemaDto
+                {
+                    Name = index.Name,
+                    Columns = index.Columns.ToList(),
+                    IsUnique = index.IsUnique,
+                }).ToList(),
             };
 
             foreach (var column in def.Columns)

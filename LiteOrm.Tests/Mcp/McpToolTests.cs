@@ -21,6 +21,21 @@ namespace LiteOrm.Tests.Mcp
         void Hidden();
     }
 
+    [Table("McpIndexedEntities")]
+    [TableIndex("Name", "Age", Name = "IX_McpIndexedEntities_Name_Age", IsUnique = true)]
+    [TableIndex("Age")]
+    public class McpIndexedEntity
+    {
+        [Column("Id", IsPrimaryKey = true, IsIdentity = true)]
+        public int Id { get; set; }
+
+        [Column("Name")]
+        public string? Name { get; set; }
+
+        [Column("Age")]
+        public int Age { get; set; }
+    }
+
     public class McpToolTests
     {
         private const string SqliteTestUser = "SqliteTestUser";
@@ -65,6 +80,27 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal("Name", nameColumn["columnName"]!.GetValue<string>());
             Assert.Equal("String", nameColumn["propertyType"]!.GetValue<string>());
             Assert.Equal("用户名称", nameColumn["description"]!.GetValue<string>());
+            Assert.Empty(schema["indexes"]!.AsArray());
+        }
+
+        [Fact]
+        public async Task DescribeEntity_ShouldReturnTableIndexes()
+        {
+            await using var host = await McpTestHost.CreateAsync(
+                configure: options => options.EntityTypes = new[] { typeof(Models.SqliteTestUser), typeof(McpIndexedEntity) },
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            var schema = await host.CallToolSuccessAsync("liteorm_describe_entity", Args(("entity", nameof(McpIndexedEntity))));
+            var indexes = schema["indexes"]!.AsArray();
+
+            Assert.Equal(2, indexes.Count);
+            var composite = Assert.Single(indexes, i => i!["name"]?.GetValue<string>() == "IX_McpIndexedEntities_Name_Age");
+            Assert.True(composite!["isUnique"]!.GetValue<bool>());
+            Assert.Equal(new[] { "Name", "Age" }, composite["columns"]!.AsArray().Select(c => c!.GetValue<string>()));
+
+            var single = Assert.Single(indexes, i => i!["name"] is null);
+            Assert.False(single!["isUnique"]!.GetValue<bool>());
+            Assert.Equal(new[] { "Age" }, single["columns"]!.AsArray().Select(c => c!.GetValue<string>()));
         }
 
         [Fact]

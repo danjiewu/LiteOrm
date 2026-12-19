@@ -232,7 +232,7 @@ namespace LiteOrm.Mcp
                 Uri = "liteorm://entities/{entity}",
                 Name = "entity-schema",
                 Title = "Entity Schema",
-                Description = "Table schema of the specified entity (description, columns with descriptions, primary keys, identity columns, writable columns, joined tables)",
+                Description = "Table schema of the specified entity (description, columns with descriptions, primary keys, identity columns, writable columns, joined tables, indexes)",
                 Handler = async (ctx, ct) => await gateway.DescribeEntityAsync(
                     new EntitySchemaRequest { Entity = ctx.Variables["entity"] }, ct).ConfigureAwait(false),
             };

@@ -202,7 +202,7 @@ liteorm-cli service list --keyword User
 liteorm-cli service describe IEntityViewService
 ```
 
-- `entity describe` displays columns, primary key, identity, timestamp, insertable/updatable columns, and joined tables.
+- `entity describe` displays columns, primary key, identity, timestamp, insertable/updatable columns, joined tables, and table-level indexes.
 - `entity relations` displays forward and reverse table relationships (source/target entities and key property mappings).
 - `service describe` displays service methods/parameters and permission summaries, supporting generic service names and `[ServiceMethod]` alias rules.
 

@@ -90,7 +90,7 @@ stdio 代理常用启动参数：
 | 工具 | 必填 | 可选 | 返回 |
 |------|------|------|------|
 | `liteorm_list_entities` | 无 | `keyword`, `dataSource` | 按基础实体聚合的 `entities[]`（每基础实体一行）：`entityType`、`viewType`、`fullName`、`description`、`tableName`、`dataSource`、`columnCount`、`primaryKeyColumns`；元数据读取失败被跳过的实体记录在 `skipped[]`（`entityType`/`reason`） |
-| `liteorm_describe_entity` | `entity` | 无 | 实体结构（存在对应 `viewType` 时列与关联表优先基于视图解析）：`entityType`、`viewType`、`fullName`、`description`、`tableName`、`dataSource`、`columns[]`（含 `description`）、`primaryKeyColumns`、`identityColumn`、`timestampColumn`、`insertableColumns`、`updatableColumns`、`joins[]` 等 |
+| `liteorm_describe_entity` | `entity` | 无 | 实体结构（存在对应 `viewType` 时列与关联表优先基于视图解析）：`entityType`、`viewType`、`fullName`、`description`、`tableName`、`dataSource`、`columns[]`（含 `description`）、`primaryKeyColumns`、`identityColumn`、`timestampColumn`、`insertableColumns`、`updatableColumns`、`joins[]`、`indexes[]`（`name`、`columns[]`、`isUnique`）等 |
 | `liteorm_describe_entity_relations` | `entity` | 无 | 实体正向/反向表关联图：`entityType`、`viewType`、`forward[]`、`reverse[]`，每条边含 `sourceEntity`、`targetEntity`、`keyPairs[]`（`sourcePropertyName`/`targetPropertyName`） |
 | `liteorm_list_services` | 无 | `keyword` | `services[]`：`name`、`fullName`、`description`、`methodCount`、`allowAnonymous`、`allowRoles` |
 | `liteorm_describe_service` | `service` | 无 | 服务结构：`name`、`fullName`、`description`、`isGeneric`、`allowAnonymous`、`allowRoles`、`methods[]`（`name`、`declaredName`、`returnType`、`description`、`isAsync`、`parameters[]` 含 `name`/`type`/`description`/`hasOutArgument`/`isCancellationToken`） |

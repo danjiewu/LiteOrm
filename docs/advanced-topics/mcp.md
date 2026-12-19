@@ -186,7 +186,7 @@ app.MapLiteOrmMcp("/mcp");
 | 工具 | 必填参数 | 可选参数 | 返回内容 |
 |-|-|-|-|
 | `liteorm_list_entities` | 无 | `keyword`, `dataSource` | 按基础实体聚合的 `[Table]` 实体摘要：`entityType`、对应视图类型 `viewType`、`fullName`、表名、数据源、列数、主键属性名；元数据读取失败的实体跳过并记录在 `skipped[]`（`entityType`/`reason`） |
-| `liteorm_describe_entity` | `entity` | 无 | 实体表结构（优先基于对应 `viewType`）：`entityType`/`viewType`、列定义、主键、自增列、时间戳列、可插入/可更新列、关联表 |
+| `liteorm_describe_entity` | `entity` | 无 | 实体表结构（优先基于对应 `viewType`）：`entityType`/`viewType`、列定义、主键、自增列、时间戳列、可插入/可更新列、关联表、表级索引 |
 | `liteorm_describe_entity_relations` | `entity` | 无 | 实体正向与反向表关联关系：`entityType`/`viewType`、来源/目标实体与键属性映射 |
 | `liteorm_list_services` | 无 | `keyword` | `[Service]` 服务接口摘要：名称、方法数、权限摘要 |
 | `liteorm_describe_service` | `service` | 无 | 服务接口方法、参数元数据；支持泛型服务名（如 `IEntityViewService<User>`）与 `[ServiceMethod]` 别名规则 |
@@ -194,7 +194,7 @@ app.MapLiteOrmMcp("/mcp");
 关键返回字段：
 
 - `liteorm_list_entities`：`entities[]` 含 `entityType`、`viewType`、`fullName`、`description`、`tableName`、`dataSource`、`columnCount`、`primaryKeyColumns`（不再返回冗余的 `name`、`typeName`）。基础实体与名称以 `View` 结尾（大小写不敏感，前缀与基础实体同名）的视图聚合成一行：`entityType` 为基础实体类型短名（写操作及 `entity` 入参的规范名称），`viewType` 为对应视图类型短名（无对应视图时为 `null`，查询时优先使用）；`keyword` 同时匹配实体名、视图名、全名与表名；元数据读取失败的实体会被跳过并记录在 `skipped[]`（`entityType`/`reason`），同时输出 warning 日志。
-- `liteorm_describe_entity`：`entityType`、`viewType`、`fullName`、`description`、`tableName`、`dataSource`、`syncTable`、`columns[]`（`propertyName`/`columnName`/`propertyType`/`description`/`dbType`/`mode`、主键/自增/计算列/时间戳/索引/唯一/可空/长度/默认值、`hasExpression`、`hasConstantFilter`）、`primaryKeyColumns`、`identityColumn`、`timestampColumn`、`insertableColumns`、`updatableColumns`、`joins[]`（含 `description`）。存在对应 `viewType` 时，列与关联表元数据基于 `viewType` 解析，`fullName` 为解析后实际 schema 类型的全名；`entity` 入参同时接受 `entityType` 与 `viewType`。
+- `liteorm_describe_entity`：`entityType`、`viewType`、`fullName`、`description`、`tableName`、`dataSource`、`syncTable`、`columns[]`（`propertyName`/`columnName`/`propertyType`/`description`/`dbType`/`mode`、主键/自增/计算列/时间戳/索引/唯一/可空/长度/默认值、`hasExpression`、`hasConstantFilter`）、`primaryKeyColumns`、`identityColumn`、`timestampColumn`、`insertableColumns`、`updatableColumns`、`joins[]`（含 `description`）、`indexes[]`（表级索引：`name`、`columns[]`、`isUnique`；`name` 为 `null` 时使用默认命名）。存在对应 `viewType` 时，列与关联表元数据基于 `viewType` 解析，`fullName` 为解析后实际 schema 类型的全名；`entity` 入参同时接受 `entityType` 与 `viewType`。
 - `liteorm_describe_entity_relations`：`entityType`、`viewType`、`forward[]`、`reverse[]`；每条关联边含 `sourceEntity`、`targetEntity`、`keyPairs[]`（`sourcePropertyName`/`targetPropertyName`）。`forward` 返回当前实体声明的全部关联，`reverse` 返回引用当前实体的关联。
 - 查询类工具（`liteorm_query`、`liteorm_query_dynamic`、`liteorm_count`、`liteorm_get`）解析实体或视图名称后优先使用对应的 `viewType`（如 `TestUser` → `TestUserView`），无对应视图时回退到 `entityType`。
 - `liteorm_list_services`：`services[]` 含 `name`（`[Service].Name` 或类型名）、`fullName`、`description`、`methodCount`、`allowAnonymous`、`allowRoles`。

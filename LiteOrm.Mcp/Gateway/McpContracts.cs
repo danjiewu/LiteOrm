@@ -180,6 +180,22 @@ namespace LiteOrm.Mcp
 
         /// <summary>关联表列表。</summary>
         public List<JoinSchemaDto> Joins { get; set; } = new();
+
+        /// <summary>表级索引列表（对应 <see cref="TableIndexAttribute"/>）。</summary>
+        public List<IndexSchemaDto> Indexes { get; set; } = new();
+    }
+
+    /// <summary>表级索引结构。</summary>
+    public sealed class IndexSchemaDto
+    {
+        /// <summary>索引名称；为 null 时使用默认命名规则。</summary>
+        public string? Name { get; set; }
+
+        /// <summary>索引列名列表（数据库列名，按索引列顺序排列）。</summary>
+        public List<string> Columns { get; set; } = new();
+
+        /// <summary>是否唯一索引。</summary>
+        public bool IsUnique { get; set; }
     }
 
     /// <summary>列结构。</summary>
