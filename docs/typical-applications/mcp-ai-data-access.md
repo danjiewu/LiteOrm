@@ -181,7 +181,7 @@ public sealed class HttpUserContext : IUserContext
 说明：
 
 - 示例中客服/主管身份携带 `SupportAgent` / `SupportSupervisor` 角色，`report-bot-key` 绑定的 `ReportBot` 访问业务端点会被 403 拒绝。若报表机器人需要查询，建议单独部署一个保持默认 `ToolFilter = null` 的只读实例，只接受 `ReportBot` 角色。
-- 若生产环境要求“AI 只能写备注、不能改订单金额/状态或删除订单”，不要仅依赖 AI 提示词：可通过 `ToolFilter` 只放行所需工具（如示例仅放行 `liteorm_insert`），或拆分为只读实例 + 受控写入实例，或只开放受控业务服务接口；数据库账号只授予必要权限。`ToolFilter` 只按工具名控制暴露与调用，不是细粒度字段权限。
+- 若生产环境要求“AI 只能写备注、不能改订单金额/状态或删除订单”，不要仅依赖 AI 提示词：可通过 `ToolFilter` 只放行所需工具（如示例仅放行 `liteorm_insert`），或拆分为只读实例 + 受控写入实例，或只开放受控业务服务接口；数据库账号只授予必要权限。`ToolFilter` 同时守卫所有读、写与服务调用网关方法，但只按工具名做静态筛选，不是细粒度字段权限，也不提供按请求的用户/角色授权。
 - `LiteOrmMcpOptions.Instructions` 是该场景的业务约束提示，会随 `initialize` 下发给 MCP 客户端，帮助 AI 遵守“先查结构、先校验、写前确认、不改金额/不删单”的流程；服务端默认已提供精简引导说明，可覆盖或设为 `null` 关闭。
 
 ## 四、AI 客户端配置

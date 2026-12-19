@@ -271,6 +271,54 @@ namespace LiteOrm.Tests.Mcp
             }
         }
 
+        [Fact]
+        public async Task RemoteGateway_ShouldEnforceToolFilterOnReadMethods()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var dbPath = Path.Combine(Path.GetTempPath(), $"liteorm-mcp-remote-{Guid.NewGuid():N}.db");
+            try
+            {
+                var services = new ServiceCollection();
+                services.AddSingleton(McpTestHost.BuildConfiguration(dbPath));
+                services.AddLiteOrm(options => options.AutoRegisterServices = false);
+                services.AddLiteOrmMcpGateway(options =>
+                {
+                    options.Assemblies = new[] { typeof(McpTestHost).Assembly };
+                    options.EntityTypes = new[] { typeof(Models.SqliteTestUser) };
+                    options.ToolFilter = name => name == "liteorm_list_entities";
+                    options.MaxRows = 50;
+                });
+                services.AddRemoteServer(options =>
+                {
+                    options.Assemblies = new[] { typeof(ILiteOrmMcpGateway).Assembly };
+                });
+
+                using var provider = services.BuildServiceProvider();
+                using var scope = provider.CreateScope();
+                var dispatcher = scope.ServiceProvider.GetRequiredService<RemoteServiceDispatcher>();
+                var remote = CreateRemoteGateway(dispatcher);
+
+                var list = await remote.ListEntitiesAsync(new EntityListRequest { Keyword = SqliteTestUser }, ct);
+                Assert.Contains(list.Entities, e => e.EntityType == SqliteTestUser);
+
+                var ex = await Assert.ThrowsAsync<ServiceException>(() =>
+                    remote.QueryEntitiesAsync(new QueryRequest { Entity = SqliteTestUser }, ct));
+                Assert.Contains("liteorm_query", ex.Message);
+                Assert.Contains("disabled", ex.Message, StringComparison.OrdinalIgnoreCase);
+            }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(dbPath)) File.Delete(dbPath);
+                }
+                catch
+                {
+                    // 忽略文件清理失败
+                }
+            }
+        }
+
         private static RemoteLiteOrmMcpGateway CreateRemoteGateway(RemoteServiceDispatcher dispatcher)
         {
             var httpClient = new HttpClient(new DispatcherHttpMessageHandler(dispatcher))

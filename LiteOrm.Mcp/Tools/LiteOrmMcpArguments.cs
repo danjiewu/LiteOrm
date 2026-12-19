@@ -51,7 +51,7 @@ namespace LiteOrm.Mcp
         {
             var value = GetString(name);
             if (string.IsNullOrWhiteSpace(value))
-                throw new ArgumentException($"Argument '{name}' is required.");
+                throw new LiteOrmMcpValidationException(name, $"Argument '{name}' is required.");
             return value;
         }
 
@@ -71,7 +71,7 @@ namespace LiteOrm.Mcp
         {
             var value = GetJsonElement(name, parseJsonString);
             if (value is null || value.Value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
-                throw new ArgumentException($"Argument '{name}' is required.");
+                throw new LiteOrmMcpValidationException(name, $"Argument '{name}' is required.");
             return value.Value;
         }
 
@@ -89,7 +89,7 @@ namespace LiteOrm.Mcp
             if (!TryGet(name, out var value)) return null;
             if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number)) return number;
             if (value.ValueKind == JsonValueKind.String && int.TryParse(value.GetString(), out number)) return number;
-            throw new ArgumentException($"Argument '{name}' must be an integer.");
+            throw new LiteOrmMcpValidationException(name, $"Argument '{name}' must be an integer.");
         }
 
         /// <summary>读取布尔参数。</summary>
@@ -101,7 +101,7 @@ namespace LiteOrm.Mcp
                 JsonValueKind.True => true,
                 JsonValueKind.False => false,
                 JsonValueKind.String when bool.TryParse(value.GetString(), out var parsed) => parsed,
-                _ => throw new ArgumentException($"Argument '{name}' must be a boolean."),
+                _ => throw new LiteOrmMcpValidationException(name, $"Argument '{name}' must be a boolean."),
             };
         }
 
@@ -121,7 +121,7 @@ namespace LiteOrm.Mcp
                 if (string.IsNullOrWhiteSpace(text)) return null;
                 return text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             }
-            throw new ArgumentException($"Argument '{name}' must be an array of strings.");
+            throw new LiteOrmMcpValidationException(name, $"Argument '{name}' must be an array of strings.");
         }
 
         /// <summary>读取排序参数。</summary>
@@ -174,7 +174,7 @@ namespace LiteOrm.Mcp
             }
             else
             {
-                throw new ArgumentException($"Argument '{name}' must be an array or comma-separated string.");
+                throw new LiteOrmMcpValidationException(name, $"Argument '{name}' must be an array or comma-separated string.");
             }
 
             return result.Count == 0 ? null : result;
@@ -190,7 +190,7 @@ namespace LiteOrm.Mcp
             }
             catch (JsonException ex)
             {
-                throw new ArgumentException($"Invalid '{name}' JSON: {ex.Message}", ex);
+                throw new McpToolException("invalid_argument", $"Invalid '{name}' JSON: {ex.Message}", "Check the tool arguments and their JSON shape.", name, ex);
             }
         }
 

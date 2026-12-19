@@ -1,14 +1,58 @@
+using LiteOrm.Common;
 using LiteOrm.Mcp;
+using LiteOrm.Service;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
 
 namespace LiteOrm.Tests.Mcp
 {
+    [Service(Name = "McpAmbiguousService")]
+    [Description("MCP ambiguous service")]
+    public interface IMcpAmbiguousService
+    {
+        [ServiceMethod(MethodName = "same")]
+        string First();
+
+        [ServiceMethod(MethodName = "same")]
+        string Second();
+    }
+
+    public sealed class McpAmbiguousService : IMcpAmbiguousService
+    {
+        public string First() => "first";
+        public string Second() => "second";
+    }
+
+    public sealed class McpScopeTracker
+    {
+        public ConcurrentBag<Guid> Created { get; } = new();
+        public int Disposed;
+    }
+
+    public sealed class McpScopedProbe : IDisposable
+    {
+        private readonly McpScopeTracker _tracker;
+
+        public McpScopedProbe(McpScopeTracker tracker)
+        {
+            _tracker = tracker;
+            Id = Guid.NewGuid();
+            tracker.Created.Add(Id);
+        }
+
+        public Guid Id { get; }
+
+        public void Dispose() => Interlocked.Increment(ref _tracker.Disposed);
+    }
+
     public class McpExtensibilityTests
     {
         private const string SqliteTestUser = "SqliteTestUser";
@@ -124,21 +168,344 @@ namespace LiteOrm.Tests.Mcp
             });
             Assert.True(insert["success"]!.GetValue<bool>());
 
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            var list = await host.Gateway.ListEntitiesAsync(new EntityListRequest(), ct);
+            Assert.Contains(list.Entities, e => e.EntityType == SqliteTestUser);
+
+            var queryError = await Assert.ThrowsAsync<McpToolException>(() =>
+                host.Gateway.QueryEntitiesAsync(new QueryRequest { Entity = SqliteTestUser }, ct));
+            Assert.Equal("tool_disabled", queryError.ErrorCode);
+            Assert.Contains("liteorm_query", queryError.Message);
+
+            var updateError = await Assert.ThrowsAsync<McpToolException>(() =>
                 host.Gateway.UpdateEntityAsync(new UpdateRequest
                 {
                     Entity = SqliteTestUser,
                     Data = JsonSerializer.SerializeToElement(new { id = 1, name = "x" }),
                 }, ct));
+            Assert.Equal("tool_disabled", updateError.ErrorCode);
 
-            var invokeError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            var invokeError = await Assert.ThrowsAsync<McpToolException>(() =>
                 host.Gateway.InvokeServiceAsync(new ServiceInvokeRequest
                 {
                     Service = "McpCustomService",
                     Method = "greet",
                     Arguments = JsonDocument.Parse("{\"name\":\"Alice\"}").RootElement.Clone(),
                 }, ct));
+            Assert.Equal("tool_disabled", invokeError.ErrorCode);
             Assert.Contains("liteorm_service_invoke", invokeError.Message);
+        }
+
+        [Fact]
+        public async Task DefaultReadOnlyMode_ShouldAllowAllReadGatewayMethods()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var host = await McpTestHost.CreateAsync(enableWrite: false, cancellationToken: ct);
+            var gateway = host.Gateway;
+
+            // 直接通过业务服务准备数据表，用于验证只读网关方法
+            using (var seedScope = host.Provider.CreateScope())
+            {
+                var writeService = seedScope.ServiceProvider.GetRequiredService<IEntityServiceAsync<Models.SqliteTestUser>>();
+                await writeService.InsertAsync(new Models.SqliteTestUser
+                {
+                    Name = "seed",
+                    Age = 18,
+                    CreateTime = new DateTime(2024, 1, 2, 3, 4, 5),
+                }, ct);
+            }
+
+            var entities = await gateway.ListEntitiesAsync(new EntityListRequest(), ct);
+            Assert.Contains(entities.Entities, e => e.EntityType == SqliteTestUser);
+            var schema = await gateway.DescribeEntityAsync(new EntitySchemaRequest { Entity = SqliteTestUser }, ct);
+            Assert.Equal(SqliteTestUser, schema.EntityType);
+            var relations = await gateway.DescribeEntityRelationsAsync(new EntityRelationsRequest { Entity = SqliteTestUser }, ct);
+            Assert.Equal(SqliteTestUser, relations.EntityType);
+            var services = await gateway.ListServicesAsync(new ServiceListRequest(), ct);
+            Assert.NotEmpty(services.Services);
+            var serviceSchema = await gateway.DescribeServiceAsync(new ServiceSchemaRequest { Service = "McpSampleService" }, ct);
+            Assert.Equal("McpSampleService", serviceSchema.Name);
+            var validation = await gateway.ValidateExprAsync(new ExprValidateRequest
+            {
+                Expr = JsonDocument.Parse("{\"#\":\"Name\"}").RootElement.Clone(),
+                Mode = "any",
+            }, ct);
+            Assert.True(validation.Valid);
+
+            var query = await gateway.QueryEntitiesAsync(new QueryRequest { Entity = SqliteTestUser }, ct);
+            Assert.Equal(1, query.Count);
+            var userId = query.Items[0].GetProperty("id").GetInt32();
+            var selectExpr = new SelectExpr(
+                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), null),
+                Expr.Prop("Name").As("Name"));
+            var dynamicQuery = await gateway.QueryDynamicEntitiesAsync(new DynamicQueryRequest
+            {
+                Entity = SqliteTestUser,
+                SelectExpr = selectExpr,
+            }, ct);
+            Assert.Equal(JsonValueKind.Array, dynamicQuery.Items.ValueKind);
+            Assert.Equal(1, dynamicQuery.Count);
+            var count = await gateway.CountEntitiesAsync(new CountRequest { Entity = SqliteTestUser }, ct);
+            Assert.Equal(1, count.Count);
+            var get = await gateway.GetEntityAsync(new GetRequest
+            {
+                Entity = SqliteTestUser,
+                Key = JsonSerializer.SerializeToElement(userId),
+            }, ct);
+            Assert.True(get.Found);
+        }
+
+        [Fact]
+        public async Task ToolFilter_ShouldCoverAllGatewayReadMethods()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var host = await McpTestHost.CreateAsync(
+                enableWrite: false,
+                configure: options => options.ToolFilter = name => name == "liteorm_list_entities",
+                cancellationToken: ct);
+
+            var entities = await host.Gateway.ListEntitiesAsync(new EntityListRequest(), ct);
+            Assert.Contains(entities.Entities, e => e.EntityType == SqliteTestUser);
+
+            await AssertDisabledAsync("liteorm_query", () => host.Gateway.QueryEntitiesAsync(new QueryRequest { Entity = SqliteTestUser }, ct));
+            await AssertDisabledAsync("liteorm_query_dynamic", () => host.Gateway.QueryDynamicEntitiesAsync(new DynamicQueryRequest
+            {
+                Entity = SqliteTestUser,
+                SelectExpr = new SelectExpr(new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), null), Expr.Prop("Name").As("Name")),
+            }, ct));
+            await AssertDisabledAsync("liteorm_count", () => host.Gateway.CountEntitiesAsync(new CountRequest { Entity = SqliteTestUser }, ct));
+            await AssertDisabledAsync("liteorm_get", () => host.Gateway.GetEntityAsync(new GetRequest
+            {
+                Entity = SqliteTestUser,
+                Key = JsonSerializer.SerializeToElement(1),
+            }, ct));
+            await AssertDisabledAsync("liteorm_describe_entity", () => host.Gateway.DescribeEntityAsync(new EntitySchemaRequest { Entity = SqliteTestUser }, ct));
+            await AssertDisabledAsync("liteorm_describe_entity_relations", () => host.Gateway.DescribeEntityRelationsAsync(new EntityRelationsRequest { Entity = SqliteTestUser }, ct));
+            await AssertDisabledAsync("liteorm_list_services", () => host.Gateway.ListServicesAsync(new ServiceListRequest(), ct));
+            await AssertDisabledAsync("liteorm_describe_service", () => host.Gateway.DescribeServiceAsync(new ServiceSchemaRequest { Service = "McpSampleService" }, ct));
+            await AssertDisabledAsync("liteorm_validate_expr", () => host.Gateway.ValidateExprAsync(new ExprValidateRequest
+            {
+                Expr = JsonDocument.Parse("{\"#\":\"Name\"}").RootElement.Clone(),
+                Mode = "any",
+            }, ct));
+        }
+
+        [Fact]
+        public async Task UseGlobalType_ShouldControlGlobalFallbackForEntitiesAndServices()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var indexedEntityName = typeof(McpIndexedEntity).FullName!;
+            var sampleServiceName = typeof(IMcpSampleService).FullName!;
+
+            await using (var limited = await McpTestHost.CreateAsync(
+                enableWrite: false,
+                configure: options =>
+                {
+                    options.Assemblies = Array.Empty<Assembly>();
+                    options.EntityTypes = new[] { typeof(Models.SqliteTestUser) };
+                    options.UseGlobalType = false;
+                },
+                cancellationToken: ct))
+            {
+                var entityError = await limited.CallToolAsync("liteorm_describe_entity", Args(("entity", indexedEntityName)));
+                Assert.True(entityError.IsError);
+                Assert.Equal("not_found", entityError.Structured!["errorCode"]!.GetValue<string>());
+
+                var serviceError = await limited.CallToolAsync("liteorm_describe_service", Args(("service", sampleServiceName)));
+                Assert.True(serviceError.IsError);
+                Assert.Equal("not_found", serviceError.Structured!["errorCode"]!.GetValue<string>());
+
+                // 目录内类型与泛型服务名仍可解析
+                var schema = await limited.CallToolSuccessAsync("liteorm_describe_entity", Args(("entity", SqliteTestUser)));
+                Assert.Equal("SqliteTestUsers", schema["tableName"]!.GetValue<string>());
+                var genericService = await limited.CallToolSuccessAsync("liteorm_describe_service", Args(("service", $"IEntityViewService<{SqliteTestUser}>")));
+                Assert.True(genericService["isGeneric"]!.GetValue<bool>());
+            }
+
+            await using (var global = await McpTestHost.CreateAsync(
+                enableWrite: false,
+                configure: options =>
+                {
+                    options.Assemblies = Array.Empty<Assembly>();
+                    options.EntityTypes = new[] { typeof(Models.SqliteTestUser) };
+                    options.UseGlobalType = true;
+                },
+                cancellationToken: ct))
+            {
+                var schema = await global.CallToolSuccessAsync("liteorm_describe_entity", Args(("entity", indexedEntityName)));
+                Assert.Equal("McpIndexedEntities", schema["tableName"]!.GetValue<string>());
+                var serviceSchema = await global.CallToolSuccessAsync("liteorm_describe_service", Args(("service", sampleServiceName)));
+                Assert.Equal("McpSampleService", serviceSchema["name"]!.GetValue<string>());
+            }
+
+            await using (var filtered = await McpTestHost.CreateAsync(
+                enableWrite: false,
+                configure: options =>
+                {
+                    options.Assemblies = Array.Empty<Assembly>();
+                    options.EntityTypes = new[] { typeof(Models.SqliteTestUser) };
+                    options.UseGlobalType = true;
+                    options.EntityFilter = type => type != typeof(McpIndexedEntity);
+                    options.ServiceFilter = type => type != typeof(IMcpSampleService);
+                },
+                cancellationToken: ct))
+            {
+                var entityError = await filtered.CallToolAsync("liteorm_describe_entity", Args(("entity", indexedEntityName)));
+                Assert.True(entityError.IsError);
+                Assert.Equal("not_found", entityError.Structured!["errorCode"]!.GetValue<string>());
+
+                var serviceError = await filtered.CallToolAsync("liteorm_describe_service", Args(("service", sampleServiceName)));
+                Assert.True(serviceError.IsError);
+                Assert.Equal("not_found", serviceError.Structured!["errorCode"]!.GetValue<string>());
+            }
+        }
+
+        [Fact]
+        public async Task CustomToolsAndResources_ShouldUsePerCallScopes()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var tracker = new McpScopeTracker();
+            await using var host = await McpTestHost.CreateAsync(
+                enableWrite: false,
+                configure: options =>
+                {
+                    options.AddTool(new LiteOrmMcpToolDefinition
+                    {
+                        Name = "scope_probe",
+                        Handler = (ctx, _) => ValueTask.FromResult<object?>(new JsonObject
+                        {
+                            ["id"] = ctx.Services!.GetRequiredService<McpScopedProbe>().Id.ToString(),
+                        }),
+                    });
+                    options.AddResource(new LiteOrmMcpResourceDefinition
+                    {
+                        Uri = "scope://probe",
+                        Name = "probe",
+                        Handler = (ctx, _) => ValueTask.FromResult<object?>(ctx.Services!.GetRequiredService<McpScopedProbe>().Id.ToString()),
+                    });
+                },
+                configureServices: services =>
+                {
+                    services.AddSingleton(tracker);
+                    services.AddScoped<McpScopedProbe>();
+                },
+                cancellationToken: ct);
+
+            var first = await host.CallToolSuccessAsync("scope_probe");
+            Assert.Single(tracker.Created);
+            Assert.Equal(1, tracker.Disposed);
+            var second = await host.CallToolSuccessAsync("scope_probe");
+            Assert.Equal(2, tracker.Created.Count);
+            Assert.Equal(2, tracker.Disposed);
+            Assert.NotEqual(first["id"]!.GetValue<string>(), second["id"]!.GetValue<string>());
+
+            var read = await host.Client.ReadResourceAsync(new ReadResourceRequestParams { Uri = "scope://probe" }, ct);
+            var text = Assert.IsType<TextResourceContents>(read.Contents[0]).Text;
+            Assert.Equal(3, tracker.Created.Count);
+            Assert.Equal(3, tracker.Disposed);
+            Assert.Contains(Guid.Parse(text!), tracker.Created);
+        }
+
+        [Fact]
+        public async Task ToolErrors_ShouldPopulateFieldAndAmbiguousCode()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var host = await McpTestHost.CreateAsync(
+                enableWrite: true,
+                configureServices: services => services.AddSingleton<IMcpAmbiguousService>(new McpAmbiguousService()),
+                cancellationToken: ct);
+
+            var missing = await host.CallToolAsync("liteorm_describe_entity", new JsonObject());
+            Assert.Equal("entity", missing.Structured!["field"]!.GetValue<string>());
+
+            var badInt = await host.CallToolAsync("liteorm_query", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["skip"] = "abc",
+            });
+            Assert.True(badInt.IsError);
+            Assert.Equal("invalid_argument", badInt.Structured!["errorCode"]!.GetValue<string>());
+            Assert.Equal("skip", badInt.Structured["field"]!.GetValue<string>());
+
+            var badFilter = await host.CallToolAsync("liteorm_query", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["filter"] = "{bad-json",
+            });
+            Assert.True(badFilter.IsError);
+            Assert.Equal("invalid_argument", badFilter.Structured!["errorCode"]!.GetValue<string>());
+            Assert.Equal("filter", badFilter.Structured["field"]!.GetValue<string>());
+
+            var ambiguous = await host.CallToolAsync("liteorm_service_invoke", new JsonObject
+            {
+                ["service"] = "McpAmbiguousService",
+                ["method"] = "same",
+            });
+            Assert.True(ambiguous.IsError);
+            Assert.Equal("ambiguous", ambiguous.Structured!["errorCode"]!.GetValue<string>());
+            Assert.Equal("method", ambiguous.Structured["field"]!.GetValue<string>());
+        }
+
+        [Fact]
+        public async Task Resources_ShouldEnforceMaxOutputCharacters()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var host = await McpTestHost.CreateAsync(
+                enableWrite: false,
+                configure: options =>
+                {
+                    options.MaxOutputCharacters = 20;
+                    options.AddResource(new LiteOrmMcpResourceDefinition
+                    {
+                        Uri = "custom://large",
+                        Name = "large",
+                        Handler = (_, _) => ValueTask.FromResult<object?>(new string('x', 100)),
+                    });
+                },
+                cancellationToken: ct);
+
+            var builtIn = await Assert.ThrowsAsync<McpProtocolException>(async () =>
+                await host.Client.ReadResourceAsync(new ReadResourceRequestParams { Uri = "liteorm://entities" }, ct));
+            Assert.Contains("output_too_large", builtIn.Message);
+            Assert.Contains("MaxOutputCharacters", builtIn.Message);
+
+            var custom = await Assert.ThrowsAsync<McpProtocolException>(async () =>
+                await host.Client.ReadResourceAsync(new ReadResourceRequestParams { Uri = "custom://large" }, ct));
+            Assert.Contains("output_too_large", custom.Message);
+            Assert.Contains("MaxOutputCharacters", custom.Message);
+        }
+
+        [Theory]
+        [InlineData("MaxRows")]
+        [InlineData("MaxSelectItems")]
+        [InlineData("MaxOutputCharacters")]
+        public async Task InvalidOptions_ShouldThrowOnRegistration(string optionName)
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var ex = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+                McpTestHost.CreateAsync(
+                    configure: options =>
+                    {
+                        if (optionName == "MaxRows") options.MaxRows = 0;
+                        else if (optionName == "MaxSelectItems") options.MaxSelectItems = -1;
+                        else options.MaxOutputCharacters = 0;
+                    },
+                    cancellationToken: ct));
+            Assert.Equal(optionName, ex.ParamName);
+        }
+
+        private static async Task AssertDisabledAsync(string toolName, Func<Task> call)
+        {
+            var ex = await Assert.ThrowsAsync<McpToolException>(call);
+            Assert.Equal("tool_disabled", ex.ErrorCode);
+            Assert.Contains(toolName, ex.Message);
+        }
+
+        private static JsonObject Args(params (string Name, object? Value)[] pairs)
+        {
+            var obj = new JsonObject();
+            foreach (var (name, value) in pairs)
+                obj[name] = value is null ? null : JsonSerializer.SerializeToNode(value);
+            return obj;
         }
 
         [Fact]
@@ -175,6 +542,7 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal("invalid_argument", missing.Structured!["errorCode"]!.GetValue<string>());
             Assert.Contains("entity", missing.Structured["message"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
             Assert.NotNull(missing.Structured["hint"]);
+            Assert.Equal("entity", missing.Structured["field"]!.GetValue<string>());
 
             var notFound = await host.CallToolAsync("liteorm_describe_entity", new JsonObject { ["entity"] = "NoSuchEntity" });
             Assert.True(notFound.IsError);

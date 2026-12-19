@@ -5,11 +5,16 @@
 ### Breaking Changes
 
 - **MCP write gating switched to `ToolFilter`**: removed `LiteOrmMcpOptions.EnableWriteOperations` in favor of `ToolFilter` (read-only by default); the CLI retains `--allow-write`.
+- **MCP `ToolFilter` now covers all gateway methods**: `ToolFilter` now guards all read, write, and service-invocation gateway methods (the default `null` still allows read tools and denies write tools and `liteorm_service_invoke`); rejected calls throw `McpToolException` (`errorCode = tool_disabled`). It performs static tool-name filtering only and does not provide per-request authorization.
+- **MCP catalog-only name resolution by default**: entities, services, and generic method type arguments resolve only within the catalog by default and no longer fall back to global `TypeResolverHelper`; added `LiteOrmMcpOptions.UseGlobalType` (default `false`), which restores the global fallback while retaining `EntityFilter` / `ServiceFilter` constraints.
+- **`IUserContext` migration** (`LiteOrm.Common` / `LiteOrm.DependencyInjection` / `LiteOrm.Remote.Server`): `IUserContext` moved from `LiteOrm.DependencyInjection` to `LiteOrm.Common` (namespace remains `LiteOrm.Service`); the MCP gateway resolves user context directly and no longer uses reflection.
 
 ### New Features and Improvements
 
 - **MCP extensibility and metadata**: custom/override tools and resources (`AddTool` / `AddResource`, host DI, `liteorm://expr-format`); entity metadata now includes table-level `indexes[]` and `liteorm_describe_entity_relations`; added `SearchAsDict` / `SearchOneAsDict` dictionary projection queries.
 - **MCP data access and security**: data tools now use async service interfaces; contract JSON fields are unified as `JsonElement`; `liteorm_validate_expr` validates syntax only; `[ServicePermission]` is fail-closed; added structured errors, audit logs for writes/service calls, `orderBy` validation, `skipped[]`, and output protection.
+- **MCP architecture hardening** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server`): each custom tool/resource invocation creates an independent async DI scope for safe scoped service resolution and automatic disposal; `IUserContext` is resolved in the same scope as the target service; prebuilt entity/service name dictionaries and generic service cache, plus cached `TableDefinition`, resource template regexes, and tool list.
+- **MCP error codes and output limits** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server`): error code conventions add `tool_disabled` / `output_too_large` / `ambiguous` and populate `McpToolError.Field`; `MaxOutputCharacters` covers all data tools (`liteorm_query` / `liteorm_query_dynamic` / `liteorm_count` / `liteorm_get`) and all resource reads, returning `output_too_large` without truncating; `MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` are validated to be positive at registration.
 - **Built-in service descriptions**: completed descriptions and nullable annotations for entity query/mutation service interfaces and methods.
 
 ***

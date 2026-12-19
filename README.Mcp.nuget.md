@@ -37,10 +37,10 @@ app.MapLiteOrmMcp("/mcp");
 
 ### Included
 
-- **Tools**: entity/service metadata and relation discovery, Expr syntax validation, queries/count/get, and gated write tools (`insert`, `update`, `delete`, `update_where`, `liteorm_service_invoke`). `ToolFilter` defaults to read-only; `liteorm_service_invoke` enforces `[ServicePermission]` and supports `[ArgumentOut]`.
-- **Resources**: `liteorm://entities`, `liteorm://services`, `liteorm://expr-format`, and entity/relations/service templates.
-- **Extensible**: add or override tools/resources via `LiteOrmMcpOptions.AddTool` / `AddResource`; handlers receive arguments and host `IServiceProvider`.
-- **Safe by default**: structured `McpToolError` responses, audit logs for writes/service calls, `MaxRows` limits, no raw SQL execution.
+- **Tools**: entity/service metadata and relation discovery, Expr syntax validation, queries/count/get, and gated write tools (`insert`, `update`, `delete`, `update_where`, `liteorm_service_invoke`). `ToolFilter` defaults to read-only and guards all read/write/service gateway methods (static tool-name filtering only); `liteorm_service_invoke` enforces `[ServicePermission]` via `IUserContext` and supports `[ArgumentOut]`.
+- **Resources**: `liteorm://entities`, `liteorm://services`, `liteorm://expr-format`, and entity/relations/service templates, with the same `MaxOutputCharacters` limit.
+- **Extensible**: add or override tools/resources via `LiteOrmMcpOptions.AddTool` / `AddResource`; handlers receive arguments and a per-call scoped host `IServiceProvider` (async DI scope created and disposed per call).
+- **Safe by default**: structured `McpToolError` responses (`errorCode`/`message`/`hint`/`field`, including `tool_disabled` and `output_too_large`), catalog-whitelisted name resolution (`UseGlobalType` off by default), audit logs for writes/service calls, positive-validated `MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` limits, no raw SQL execution.
 
 ### Documentation
 
@@ -86,10 +86,10 @@ app.MapLiteOrmMcp("/mcp");
 
 ### 包含能力
 
-- **工具**：实体/服务元数据与关联发现、Expr 语法校验、查询/计数/按主键读取，以及受筛选门控的写工具（`insert`、`update`、`delete`、`update_where`、`liteorm_service_invoke`）。`ToolFilter` 默认只读；`liteorm_service_invoke` 支持 `[ServicePermission]` 校验与 `[ArgumentOut]` 输出。
-- **资源**：`liteorm://entities`、`liteorm://services`、`liteorm://expr-format`，以及实体/关联/服务模板。
-- **可扩展**：通过 `LiteOrmMcpOptions.AddTool` / `AddResource` 添加或覆盖工具与资源，处理器可读取参数并访问宿主 `IServiceProvider`。
-- **默认安全**：结构化 `McpToolError` 错误、写操作/服务调用审计日志、`MaxRows` 等上限，不提供原始 SQL 执行。
+- **工具**：实体/服务元数据与关联发现、Expr 语法校验、查询/计数/按主键读取，以及受筛选门控的写工具（`insert`、`update`、`delete`、`update_where`、`liteorm_service_invoke`）。`ToolFilter` 默认只读，且统一守卫所有读/写/服务调用网关方法（仅静态按工具名筛选）；`liteorm_service_invoke` 通过 `IUserContext` 做 `[ServicePermission]` 校验并支持 `[ArgumentOut]` 输出。
+- **资源**：`liteorm://entities`、`liteorm://services`、`liteorm://expr-format`，以及实体/关联/服务模板；资源读取同样受 `MaxOutputCharacters` 限制。
+- **可扩展**：通过 `LiteOrmMcpOptions.AddTool` / `AddResource` 添加或覆盖工具与资源，处理器可读取参数并访问当前调用作用域的宿主 `IServiceProvider`（每次调用创建并释放独立异步 DI 作用域）。
+- **默认安全**：结构化 `McpToolError` 错误（`errorCode`/`message`/`hint`/`field`，含 `tool_disabled`、`output_too_large`）、目录白名单名称解析（`UseGlobalType` 默认关闭）、写操作/服务调用审计日志、`MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` 注册时正数校验，不提供原始 SQL 执行。
 
 ### 文档与资源
 

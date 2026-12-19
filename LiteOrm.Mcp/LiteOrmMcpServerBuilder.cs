@@ -22,6 +22,8 @@ namespace LiteOrm.Mcp
             if (gateway is null) throw new ArgumentNullException(nameof(gateway));
             if (options is null) throw new ArgumentNullException(nameof(options));
 
+            ValidateOptions(options);
+
             serverOptions.ServerInfo = new Implementation
             {
                 Name = options.ServerName,
@@ -41,6 +43,16 @@ namespace LiteOrm.Mcp
                 ListResourceTemplatesHandler = resources.ListResourceTemplatesAsync,
                 ReadResourceHandler = resources.ReadResourceAsync,
             };
+        }
+
+        internal static void ValidateOptions(LiteOrmMcpOptions options)
+        {
+            if (options.MaxRows <= 0)
+                throw new ArgumentOutOfRangeException(nameof(LiteOrmMcpOptions.MaxRows), options.MaxRows, "MaxRows must be a positive integer.");
+            if (options.MaxSelectItems <= 0)
+                throw new ArgumentOutOfRangeException(nameof(LiteOrmMcpOptions.MaxSelectItems), options.MaxSelectItems, "MaxSelectItems must be a positive integer.");
+            if (options.MaxOutputCharacters <= 0)
+                throw new ArgumentOutOfRangeException(nameof(LiteOrmMcpOptions.MaxOutputCharacters), options.MaxOutputCharacters, "MaxOutputCharacters must be a positive integer.");
         }
     }
 }

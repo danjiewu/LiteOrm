@@ -41,6 +41,7 @@ namespace LiteOrm.Remote.Server
 
             var options = new LiteOrmMcpOptions();
             configure?.Invoke(options);
+            ValidateOptions(options);
 
             services.TryAddSingleton(options);
             services.TryAddSingleton<LiteOrmMcpCatalog>();
@@ -119,6 +120,16 @@ namespace LiteOrm.Remote.Server
             var transport = new StdioServerTransport(serverOptions, loggerFactory);
             var server = McpServer.Create(transport, serverOptions, loggerFactory, serviceProvider);
             await server.RunAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        private static void ValidateOptions(LiteOrmMcpOptions options)
+        {
+            if (options.MaxRows <= 0)
+                throw new ArgumentOutOfRangeException(nameof(LiteOrmMcpOptions.MaxRows), options.MaxRows, "MaxRows must be a positive integer.");
+            if (options.MaxSelectItems <= 0)
+                throw new ArgumentOutOfRangeException(nameof(LiteOrmMcpOptions.MaxSelectItems), options.MaxSelectItems, "MaxSelectItems must be a positive integer.");
+            if (options.MaxOutputCharacters <= 0)
+                throw new ArgumentOutOfRangeException(nameof(LiteOrmMcpOptions.MaxOutputCharacters), options.MaxOutputCharacters, "MaxOutputCharacters must be a positive integer.");
         }
     }
 }

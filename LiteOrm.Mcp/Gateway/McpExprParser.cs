@@ -23,7 +23,7 @@ namespace LiteOrm.Mcp
             var expr = ParseExpr(json, "filter");
             if (expr is null) return null;
             if (expr is LogicExpr logicExpr) return logicExpr;
-            throw new ArgumentException($"Argument 'filter' must be a logic expression (LogicExpr), but got '{expr.GetType().Name}'.");
+            throw new LiteOrmMcpValidationException("filter", $"Argument 'filter' must be a logic expression (LogicExpr), but got '{expr.GetType().Name}'.");
         }
 
         /// <summary>
@@ -40,7 +40,7 @@ namespace LiteOrm.Mcp
             var expr = ParseExpr(json, "selectExpr");
             if (expr is null) return null;
             if (expr is SelectExpr selectExpr) return selectExpr;
-            throw new ArgumentException($"Argument 'selectExpr' must be a SelectExpr, but got '{expr.GetType().Name}'.");
+            throw new LiteOrmMcpValidationException("selectExpr", $"Argument 'selectExpr' must be a SelectExpr, but got '{expr.GetType().Name}'.");
         }
 
         /// <summary>
@@ -61,7 +61,7 @@ namespace LiteOrm.Mcp
                 }
                 catch (JsonException ex)
                 {
-                    throw new ArgumentException($"Invalid '{argumentName}' Expr JSON: {ex.Message}", ex);
+                    throw new LiteOrmMcpValidationException(argumentName, $"Invalid '{argumentName}' Expr JSON: {ex.Message}", ex);
                 }
             }
 
@@ -70,12 +70,12 @@ namespace LiteOrm.Mcp
                 var typeInfo = (JsonTypeInfo<TExpr>)LiteOrmMcpJsonContext.Default.GetTypeInfo(typeof(TExpr))!;
                 var expr = JsonSerializer.Deserialize(element, typeInfo);
                 if (expr is null)
-                    throw new ArgumentException($"Argument '{argumentName}' JSON evaluated to null.");
+                    throw new LiteOrmMcpValidationException(argumentName, $"Argument '{argumentName}' JSON evaluated to null.");
                 return expr;
             }
             catch (JsonException ex)
             {
-                throw new ArgumentException($"Invalid '{argumentName}' Expr JSON: {ex.Message}", ex);
+                throw new LiteOrmMcpValidationException(argumentName, $"Invalid '{argumentName}' Expr JSON: {ex.Message}", ex);
             }
         }
 
@@ -92,7 +92,7 @@ namespace LiteOrm.Mcp
             }
             catch (JsonException ex)
             {
-                throw new ArgumentException($"Invalid '{argumentName}' Expr JSON: {ex.Message}", ex);
+                throw new LiteOrmMcpValidationException(argumentName, $"Invalid '{argumentName}' Expr JSON: {ex.Message}", ex);
             }
         }
     }

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -26,7 +27,10 @@ namespace LiteOrm.Mcp
 
         private readonly JsonSerializerOptions _jsonOptions;
         private readonly IServiceProvider? _services;
+        private readonly IServiceScopeFactory? _scopeFactory;
         private readonly IReadOnlyList<LiteOrmMcpResourceDefinition> _resources;
+        private readonly Dictionary<LiteOrmMcpResourceDefinition, Regex> _templateMatchers;
+        private readonly int _maxOutputCharacters;
 
         public LiteOrmMcpResources(
             ILiteOrmMcpGateway gateway,
@@ -36,8 +40,13 @@ namespace LiteOrm.Mcp
             _ = gateway ?? throw new ArgumentNullException(nameof(gateway));
             if (options is null) throw new ArgumentNullException(nameof(options));
             _services = services;
+            _scopeFactory = services?.GetService(typeof(IServiceScopeFactory)) as IServiceScopeFactory;
             _jsonOptions = options.JsonSerializerOptions;
+            _maxOutputCharacters = options.MaxOutputCharacters;
             _resources = BuildDefinitions(gateway, options);
+            _templateMatchers = _resources
+                .Where(r => r.IsTemplate)
+                .ToDictionary(r => r, r => BuildTemplateRegex(r.Uri));
         }
 
         public ValueTask<ListResourcesResult> ListResourcesAsync(RequestContext<ListResourcesRequestParams> context, CancellationToken cancellationToken)
@@ -85,19 +94,38 @@ namespace LiteOrm.Mcp
             if (definition is null)
                 throw new McpProtocolException($"Unknown resource URI: {uri}", McpErrorCode.InvalidParams);
 
+            AsyncServiceScope? scope = null;
             object? payload;
             try
             {
-                var resourceContext = new LiteOrmMcpResourceContext(uri, variables, _services);
-                payload = await definition.Handler(resourceContext, cancellationToken).ConfigureAwait(false);
+                IServiceProvider? callServices = _services;
+                if (_scopeFactory is not null)
+                {
+                    scope = _scopeFactory.CreateAsyncScope();
+                    callServices = scope.Value.ServiceProvider;
+                }
+
+                try
+                {
+                    var resourceContext = new LiteOrmMcpResourceContext(uri, variables, callServices);
+                    payload = await definition.Handler(resourceContext, cancellationToken).ConfigureAwait(false);
+                }
+                catch (McpProtocolException)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (ex is KeyNotFoundException or ArgumentException or InvalidOperationException)
+                {
+                    var message = ex is McpToolException { ErrorCode: var errorCode }
+                        ? $"{errorCode}: {ex.Message}"
+                        : ex.Message;
+                    throw new McpProtocolException(message, McpErrorCode.InvalidParams);
+                }
             }
-            catch (McpProtocolException)
+            finally
             {
-                throw;
-            }
-            catch (Exception ex) when (ex is KeyNotFoundException or ArgumentException or InvalidOperationException)
-            {
-                throw new McpProtocolException(ex.Message, McpErrorCode.InvalidParams);
+                if (scope.HasValue)
+                    await scope.Value.DisposeAsync().ConfigureAwait(false);
             }
 
             var text = payload switch
@@ -108,6 +136,13 @@ namespace LiteOrm.Mcp
                 JsonElement element => element.GetRawText(),
                 _ => JsonSerializer.Serialize(payload, _jsonOptions.GetTypeInfo(payload.GetType())),
             };
+            if (text.Length > _maxOutputCharacters)
+            {
+                throw new McpProtocolException(
+                    $"output_too_large: Resource output exceeds MaxOutputCharacters ({_maxOutputCharacters}) with {text.Length} characters.",
+                    McpErrorCode.InternalError);
+            }
+
             return new ReadResourceResult
             {
                 Contents = new List<ResourceContents>
@@ -136,7 +171,8 @@ namespace LiteOrm.Mcp
             foreach (var resource in _resources)
             {
                 if (!resource.IsTemplate) continue;
-                var match = BuildTemplateRegex(resource.Uri).Match(uri);
+                if (!_templateMatchers.TryGetValue(resource, out var matcher)) continue;
+                var match = matcher.Match(uri);
                 if (!match.Success) continue;
 
                 var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

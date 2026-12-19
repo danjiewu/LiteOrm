@@ -4,11 +4,11 @@ using LiteOrm.Service;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
-using System.Security.Principal;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -26,6 +26,7 @@ namespace LiteOrm.Remote.Server
         private readonly JsonSerializerOptions _jsonOptions;
         private readonly ILogger? _logger;
         private readonly Lazy<IReadOnlyList<RelationEdge>> _relationEdges;
+        private readonly ConcurrentDictionary<Type, TableDefinition> _definitionCache = new();
 
         /// <summary>
         /// 使用服务提供者与选项创建实例。
@@ -52,6 +53,7 @@ namespace LiteOrm.Remote.Server
         /// <inheritdoc />
         public Task<EntityListResponse> ListEntitiesAsync(EntityListRequest request, CancellationToken cancellationToken = default)
         {
+            EnsureToolEnabled("liteorm_list_entities");
             request ??= new EntityListRequest();
             var keyword = string.IsNullOrWhiteSpace(request.Keyword) ? null : request.Keyword.Trim();
             var dataSource = string.IsNullOrWhiteSpace(request.DataSource) ? null : request.DataSource.Trim();
@@ -101,6 +103,7 @@ namespace LiteOrm.Remote.Server
         /// <inheritdoc />
         public Task<EntitySchemaResponse> DescribeEntityAsync(EntitySchemaRequest request, CancellationToken cancellationToken = default)
         {
+            EnsureToolEnabled("liteorm_describe_entity");
             if (request is null) throw new ArgumentNullException(nameof(request));
             var resolvedType = _catalog.ResolveEntity(request.Entity);
             var entityType = _catalog.GetBaseEntityType(resolvedType);
@@ -177,6 +180,7 @@ namespace LiteOrm.Remote.Server
         /// <inheritdoc />
         public Task<EntityRelationsResponse> DescribeEntityRelationsAsync(EntityRelationsRequest request, CancellationToken cancellationToken = default)
         {
+            EnsureToolEnabled("liteorm_describe_entity_relations");
             if (request is null) throw new ArgumentNullException(nameof(request));
             var type = _catalog.ResolveEntity(request.Entity);
             var def = GetDefinition(type);
@@ -240,6 +244,7 @@ namespace LiteOrm.Remote.Server
         /// <inheritdoc />
         public Task<ServiceListResponse> ListServicesAsync(ServiceListRequest request, CancellationToken cancellationToken = default)
         {
+            EnsureToolEnabled("liteorm_list_services");
             request ??= new ServiceListRequest();
             var keyword = string.IsNullOrWhiteSpace(request.Keyword) ? null : request.Keyword.Trim();
 
@@ -267,6 +272,7 @@ namespace LiteOrm.Remote.Server
         /// <inheritdoc />
         public Task<ServiceSchemaResponse> DescribeServiceAsync(ServiceSchemaRequest request, CancellationToken cancellationToken = default)
         {
+            EnsureToolEnabled("liteorm_describe_service");
             if (request is null) throw new ArgumentNullException(nameof(request));
             var type = _catalog.ResolveService(request.Service);
             var attr = type.GetCustomAttribute<ServiceAttribute>(true);
@@ -386,6 +392,7 @@ namespace LiteOrm.Remote.Server
         /// <inheritdoc />
         public Task<ExprValidateResponse> ValidateExprAsync(ExprValidateRequest request, CancellationToken cancellationToken = default)
         {
+            EnsureToolEnabled("liteorm_validate_expr");
             if (request is null) throw new ArgumentNullException(nameof(request));
             var response = new ExprValidateResponse();
             try
@@ -434,11 +441,12 @@ namespace LiteOrm.Remote.Server
         /// <inheritdoc />
         public async Task<QueryResponse> QueryEntitiesAsync(QueryRequest request, CancellationToken cancellationToken = default)
         {
+            EnsureToolEnabled("liteorm_query");
             if (request is null) throw new ArgumentNullException(nameof(request));
             var type = _catalog.ResolveQueryType(_catalog.ResolveEntity(request.Entity));
             var filter = request.Filter;
 
-            var maxRows = Math.Max(1, _options.MaxRows);
+            var maxRows = _options.MaxRows;
             var take = request.Take is > 0 ? Math.Min(request.Take.Value, maxRows) : maxRows;
             var skip = Math.Max(0, request.Skip ?? 0);
             ValidateOrderByFields(type, request.OrderBy);
@@ -464,9 +472,10 @@ namespace LiteOrm.Remote.Server
             if (request.IncludeTotal)
                 total = await service.CountAsync(filter, request.TableArgs, cancellationToken).ConfigureAwait(false);
 
+            var itemsElement = SerializeItemsWithOutputLimit(items);
             return new QueryResponse
             {
-                Items = JsonSerializer.SerializeToElement(items, items.GetType(), _jsonOptions),
+                Items = itemsElement,
                 Count = items.Count,
                 Total = total,
                 Skip = skip,
@@ -477,6 +486,7 @@ namespace LiteOrm.Remote.Server
         /// <inheritdoc />
         public async Task<QueryResponse> QueryDynamicEntitiesAsync(DynamicQueryRequest request, CancellationToken cancellationToken = default)
         {
+            EnsureToolEnabled("liteorm_query_dynamic");
             if (request is null) throw new ArgumentNullException(nameof(request));
             var entityType = _catalog.ResolveEntity(request.Entity);
             var queryType = _catalog.ResolveQueryType(entityType);
@@ -485,7 +495,7 @@ namespace LiteOrm.Remote.Server
             if (selectExpr.Selects is null || selectExpr.Selects.Count == 0)
                 throw new ArgumentException("SelectExpr must contain at least one select item.");
 
-            var maxSelectItems = Math.Max(1, _options.MaxSelectItems);
+            var maxSelectItems = _options.MaxSelectItems;
             var selectItemCount = CountSelectItems(selectExpr);
             if (selectItemCount > maxSelectItems)
                 throw new ArgumentException($"SelectExpr contains {selectItemCount} select items, exceeding MaxSelectItems ({maxSelectItems}).");
@@ -495,7 +505,7 @@ namespace LiteOrm.Remote.Server
             if (resultType is not null && selectExpr.Selects.Count != 1)
                 throw new ArgumentException("A scalar result type requires exactly one select item in SelectExpr.");
 
-            var maxRows = Math.Max(1, _options.MaxRows);
+            var maxRows = _options.MaxRows;
             var effectiveSelectExpr = (SelectExpr)selectExpr.Clone();
             var originalSection = FindSection(effectiveSelectExpr.Source);
             var requestedTake = originalSection?.Take ?? 0;
@@ -529,11 +539,7 @@ namespace LiteOrm.Remote.Server
                 total = await service.CountAsync(FindFilter(effectiveSelectExpr.Source), request.TableArgs, cancellationToken).ConfigureAwait(false);
             }
 
-            var itemsElement = JsonSerializer.SerializeToElement(items, items.GetType(), _jsonOptions);
-            var maxOutputCharacters = Math.Max(1, _options.MaxOutputCharacters);
-            if (itemsElement.GetRawText().Length > maxOutputCharacters)
-                throw new InvalidOperationException($"Query result exceeds MaxOutputCharacters ({maxOutputCharacters}); this limit protects server output size. Reduce MaxRows or select fewer/narrower columns.");
-
+            var itemsElement = SerializeItemsWithOutputLimit(items);
             return new QueryResponse
             {
                 Items = itemsElement,
@@ -604,6 +610,7 @@ namespace LiteOrm.Remote.Server
         /// <inheritdoc />
         public async Task<CountResponse> CountEntitiesAsync(CountRequest request, CancellationToken cancellationToken = default)
         {
+            EnsureToolEnabled("liteorm_count");
             if (request is null) throw new ArgumentNullException(nameof(request));
             var type = _catalog.ResolveQueryType(_catalog.ResolveEntity(request.Entity));
             var filter = request.Filter;
@@ -611,12 +618,15 @@ namespace LiteOrm.Remote.Server
             await using var scope = _scopeFactory.CreateAsyncScope();
             var service = ResolveViewService(scope.ServiceProvider, type);
             var count = await service.CountAsync(filter, request.TableArgs, cancellationToken).ConfigureAwait(false);
-            return new CountResponse { Count = count };
+            var response = new CountResponse { Count = count };
+            EnsureOutputWithinLimit(JsonSerializer.SerializeToElement(response, typeof(CountResponse), _jsonOptions).GetRawText());
+            return response;
         }
 
         /// <inheritdoc />
         public async Task<GetResponse> GetEntityAsync(GetRequest request, CancellationToken cancellationToken = default)
         {
+            EnsureToolEnabled("liteorm_get");
             if (request is null) throw new ArgumentNullException(nameof(request));
             var type = _catalog.ResolveQueryType(_catalog.ResolveEntity(request.Entity));
             var keys = ParseKeys(type, request.Key);
@@ -627,10 +637,12 @@ namespace LiteOrm.Remote.Server
                 ? await service.GetObjectAsync(keys[0], request.TableArgs, cancellationToken).ConfigureAwait(false)
                 : await service.SearchOneAsync(BuildKeyFilter(type, keys), request.TableArgs, cancellationToken).ConfigureAwait(false);
             if (entity is null) return new GetResponse { Found = false };
+            var entityElement = JsonSerializer.SerializeToElement(entity, type, _jsonOptions);
+            EnsureOutputWithinLimit(entityElement.GetRawText());
             return new GetResponse
             {
                 Found = true,
-                Entity = JsonSerializer.SerializeToElement(entity, type, _jsonOptions),
+                Entity = entityElement,
             };
         }
 
@@ -728,8 +740,27 @@ namespace LiteOrm.Remote.Server
         private void EnsureToolEnabled(string toolName)
         {
             if (_options.IsToolEnabled(toolName)) return;
-            throw new InvalidOperationException(
-                $"Tool '{toolName}' is disabled. Configure LiteOrmMcpOptions.ToolFilter to allow it.");
+            throw new McpToolException(
+                "tool_disabled",
+                $"Tool '{toolName}' is disabled. Configure LiteOrmMcpOptions.ToolFilter to allow it.",
+                "Enable this tool in LiteOrmMcpOptions.ToolFilter on the server.");
+        }
+
+        private JsonElement SerializeItemsWithOutputLimit(IList items)
+        {
+            var itemsElement = JsonSerializer.SerializeToElement(items, items.GetType(), _jsonOptions);
+            EnsureOutputWithinLimit(itemsElement.GetRawText());
+            return itemsElement;
+        }
+
+        private void EnsureOutputWithinLimit(string text)
+        {
+            var maxOutputCharacters = _options.MaxOutputCharacters;
+            if (text.Length <= maxOutputCharacters) return;
+            throw new McpToolException(
+                "output_too_large",
+                $"Result exceeds MaxOutputCharacters ({maxOutputCharacters}) with {text.Length} characters; this limit protects server output size. Reduce MaxRows or select fewer/narrower columns.",
+                "Reduce the requested data or raise LiteOrmMcpOptions.MaxOutputCharacters.");
         }
 
         private async Task<T> ExecuteAuditedWriteAsync<T>(string toolName, string? target, Func<Task<T>> action)
@@ -750,33 +781,20 @@ namespace LiteOrm.Remote.Server
             }
         }
 
-        private static readonly Lazy<Type?> UserContextType = new(FindUserContextType);
-
-        private static Type? FindUserContextType()
-        {
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                var type = assembly.GetType("LiteOrm.Service.IUserContext", throwOnError: false);
-                if (type is not null) return type;
-            }
-            return null;
-        }
-
         private static void EnsureServicePermission(Type serviceType, MethodInfo method, IServiceProvider serviceProvider, string requestedService)
         {
             var permission = GetServicePermissionAttribute(method, serviceType);
             if (permission is null || permission.AllowAnonymous) return;
 
             var serviceName = !string.IsNullOrEmpty(GetServiceName(serviceType)) ? GetServiceName(serviceType) : requestedService;
-            var userContextType = UserContextType.Value;
-            var userContext = userContextType is null ? null : serviceProvider.GetService(userContextType);
-            if (userContext is null || userContextType is null)
+            var userContext = serviceProvider.GetService<IUserContext>();
+            if (userContext is null)
             {
                 throw new ServicePermissionException(
                     $"Access to '{serviceName}.{method.Name}' requires an authenticated user, but IUserContext is not registered or available in the server scope.");
             }
 
-            var principal = userContextType.GetProperty("UserPrincipal")?.GetValue(userContext) as IPrincipal;
+            var principal = userContext.UserPrincipal;
             if (principal?.Identity?.IsAuthenticated != true)
                 throw new ServicePermissionException($"Access to '{serviceName}.{method.Name}' requires an authenticated user.");
 
@@ -840,7 +858,7 @@ namespace LiteOrm.Remote.Server
                 throw new ArgumentException(
                     $"Method '{baseName}' on service '{serviceType.Name}' is generic and requires type arguments, for example '{baseName}<T>'.");
 
-            var typeArguments = genericArgumentNames.Select(ResolveGenericTypeArgument).ToArray();
+            var typeArguments = genericArgumentNames.Select(name => ResolveGenericTypeArgument(name)).ToArray();
             try
             {
                 return method.MakeGenericMethod(typeArguments);
@@ -890,12 +908,10 @@ namespace LiteOrm.Remote.Server
             return (baseName, arguments.ToArray());
         }
 
-        private static Type ResolveGenericTypeArgument(string name)
+        private Type ResolveGenericTypeArgument(string name)
         {
             var typeName = name.Trim();
-            var type = TypeResolverHelper.FindType(typeName)
-                ?? Type.GetType(typeName, throwOnError: false)
-                ?? LiteOrmMcpCatalog.ResolveSimpleClrType(typeName);
+            var type = _catalog.ResolveGenericMethodArgument(typeName);
             return type ?? throw new ArgumentException($"Unable to resolve generic type argument '{name}'.");
         }
 
@@ -1103,7 +1119,7 @@ namespace LiteOrm.Remote.Server
             return outArguments;
         }
 
-        private static void ValidateOrderByFields(Type entityType, List<OrderBySpecDto>? orderBy)
+        private void ValidateOrderByFields(Type entityType, List<OrderBySpecDto>? orderBy)
         {
             if (orderBy is null || orderBy.Count == 0) return;
 
@@ -1142,10 +1158,11 @@ namespace LiteOrm.Remote.Server
                 || (type.FullName?.Contains(keyword, StringComparison.OrdinalIgnoreCase) ?? false);
         }
 
-        private static TableDefinition GetDefinition(Type entityType)
+        private TableDefinition GetDefinition(Type entityType)
         {
-            return TableInfoProvider.Instance.GetTableDefinition(entityType)
-                ?? throw new InvalidOperationException($"Entity '{entityType.Name}' has no TableDefinition metadata.");
+            return _definitionCache.GetOrAdd(entityType, static type =>
+                TableInfoProvider.Instance.GetTableDefinition(type)
+                ?? throw new InvalidOperationException($"Entity '{type.Name}' has no TableDefinition metadata."));
         }
 
         private static string? GetDescription(MemberInfo? member)

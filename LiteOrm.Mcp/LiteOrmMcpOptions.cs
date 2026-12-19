@@ -73,13 +73,13 @@ namespace LiteOrm.Mcp
 
         /// <summary>
         /// 实体筛选委托：返回 <c>true</c> 的实体才会进入 MCP 目录、元数据与数据访问。为 <c>null</c> 时不筛选。
-        /// 同时作用于程序集扫描、<see cref="EntityTypes"/> 与名称解析回退结果。
+        /// 同时作用于程序集扫描、<see cref="EntityTypes"/> 与名称解析（含 <see cref="UseGlobalType"/> 全局回退结果）。
         /// </summary>
         public Func<Type, bool>? EntityFilter { get; set; }
 
         /// <summary>
         /// 服务接口筛选委托：返回 <c>true</c> 的服务接口才会进入 MCP 目录并可按名称解析。为 <c>null</c> 时不筛选。
-        /// 泛型服务接口以泛型类型定义传入筛选委托。
+        /// 泛型服务接口以泛型类型定义传入筛选委托；同时约束 <see cref="UseGlobalType"/> 全局回退结果。
         /// </summary>
         public Func<Type, bool>? ServiceFilter { get; set; }
 
@@ -92,9 +92,16 @@ namespace LiteOrm.Mcp
         /// <summary>
         /// 工具筛选委托：按工具名决定是否暴露与允许调用，筛选逻辑由调用方控制。
         /// 为 <c>null</c> 时采用默认只读策略：放行内置只读工具与自定义工具，拒绝内置写工具和 <c>liteorm_service_invoke</c>。
-        /// 工具列表暴露与网关写操作/服务调用守卫共用该判断。
+        /// 工具列表暴露与所有网关方法（含读、写与服务调用）的调用守卫共用该判断。
         /// </summary>
         public Func<string, bool>? ToolFilter { get; set; }
+
+        /// <summary>
+        /// 是否允许目录名称解析在未命中目录时回退到全局类型查找（<c>TypeResolverHelper</c> / <c>Type.GetType</c>）。
+        /// 默认为 <c>false</c>，此时实体、服务与泛型方法类型参数仅限定在目录内或基础类型白名单内；
+        /// 设为 <c>true</c> 可恢复兼容行为，回退结果仍受 <see cref="EntityFilter"/> / <see cref="ServiceFilter"/> 约束。
+        /// </summary>
+        public bool UseGlobalType { get; set; }
 
         /// <summary>
         /// 自定义 MCP 工具集合。同名定义覆盖内置工具。
@@ -131,18 +138,18 @@ namespace LiteOrm.Mcp
             => ToolFilter is null ? !DeniedByDefaultTools.Contains(toolName) : ToolFilter(toolName);
 
         /// <summary>
-        /// 单次查询允许返回的最大行数（<c>take</c> 上限与默认值）。默认为 200。
+        /// 单次查询允许返回的最大行数（<c>take</c> 上限与默认值）。默认为 200；必须为正整数，注册时校验。
         /// </summary>
         public int MaxRows { get; set; } = 200;
 
         /// <summary>
-        /// 动态投影查询 <c>SelectExpr</c> 允许的最大投影项数量（含集合运算后续 Select 的投影项）。默认为 64。
+        /// 动态投影查询 <c>SelectExpr</c> 允许的最大投影项数量（含集合运算后续 Select 的投影项）。默认为 64；必须为正整数，注册时校验。
         /// </summary>
         public int MaxSelectItems { get; set; } = 64;
 
         /// <summary>
-        /// 动态投影查询结果 <c>items</c> 序列化为 JSON 后允许的最大字符数；超过时返回错误而不截断。默认为 1,000,000。
-        /// 该限制用于防止输出过大。
+        /// 所有数据工具（<c>liteorm_query</c> / <c>liteorm_query_dynamic</c> / <c>liteorm_count</c> / <c>liteorm_get</c>）
+        /// 与所有资源读取输出序列化后允许的最大字符数；超限返回 <c>output_too_large</c> 错误而不截断。默认为 1,000,000；必须为正整数，注册时校验。
         /// </summary>
         public int MaxOutputCharacters { get; set; } = 1_000_000;
 
@@ -180,6 +187,7 @@ namespace LiteOrm.Mcp
                 ServiceFilter = ServiceFilter,
                 MethodFilter = MethodFilter,
                 ToolFilter = ToolFilter,
+                UseGlobalType = UseGlobalType,
                 MaxRows = MaxRows,
                 MaxSelectItems = MaxSelectItems,
                 MaxOutputCharacters = MaxOutputCharacters,

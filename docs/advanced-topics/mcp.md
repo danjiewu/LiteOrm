@@ -179,7 +179,7 @@ app.MapLiteOrmMcp("/mcp");
 
 ## 三、工具集
 
-所有工具通过 `ILiteOrmMcpGateway` 调用；工具结果返回 `content[0].text`（格式化 JSON）、`structuredContent`（对象）与 `isError`。工具执行失败时 `isError = true`，`content[0].text` 为错误消息 `message`，`structuredContent` 为 `McpToolError` 对象 `{ errorCode, message, hint?, field? }`；`errorCode` 例如 `invalid_argument`、`not_found`、`forbidden`、`operation_not_allowed`、`internal_error`。工具入口的 JSON 参数（`filter`、`expr`、`selectExpr`、`updateExpr`、`data`、`arguments` 等）兼容 JSON 对象、数组或 JSON 字符串，服务端统一归一化为 `JsonElement`。
+所有工具通过 `ILiteOrmMcpGateway` 调用；工具结果返回 `content[0].text`（格式化 JSON）、`structuredContent`（对象）与 `isError`。工具执行失败时 `isError = true`，`content[0].text` 为错误消息 `message`，`structuredContent` 为 `McpToolError` 对象 `{ errorCode, message, hint?, field? }`；`errorCode` 约定为 `invalid_argument`（参数缺失/类型错/JSON 解析，`field` 指向相关参数）、`not_found`、`forbidden`、`tool_disabled`（`ToolFilter` 拒绝）、`output_too_large`（输出超限）、`ambiguous`（方法歧义）、`operation_not_allowed`、`internal_error`。工具入口的 JSON 参数（`filter`、`expr`、`selectExpr`、`updateExpr`、`data`、`arguments` 等）兼容 JSON 对象、数组或 JSON 字符串，服务端统一归一化为 `JsonElement`。
 
 ### 3.1 元数据（只读）
 
@@ -236,12 +236,12 @@ app.MapLiteOrmMcp("/mcp");
 - **分页**：`skip` 默认 0；`take` 未传时取 `MaxRows`（默认 200），传入值超过上限时截断到上限；`liteorm_query_dynamic` 同样受 `MaxRows` 约束，`selectExpr` 未包含 `Section` 时自动附加 `Section(0, MaxRows)`，已有 `Section` 时 `skip` 不小于 0、`take` 截断到上限。
 - **分表**：`tableArgs` 透传到 Common 异步接口的 `IEntityViewServiceAsync<T>.SearchAsync/CountAsync/SearchOneAsync/GetObjectAsync` 与 `IEntityServiceAsync.DeleteIDAsync/DeleteAllAsync/UpdateAllAsync`；`insert`/`update` 仅当实体实现 `IArged` 时按其 `TableArgs` 分表。
 - **过滤/排序**：工具入参 `filter` 在 MCP 边界解析并校验为强类型 `LogicExpr`（仅接受逻辑表达式，非法 JSON、属性/常量等非逻辑表达式会返回明确错误）；`orderBy` 的字段名会按实体/视图属性校验，未知字段返回错误并列出可用字段，合法的 `orderBy` 转为 `OrderByItemExpr`；查询表达式按 `Expr.From(type) → Where(filter) → OrderBy(...) → Section(skip, take)` 组合后交给 `IEntityViewServiceAsync<T>.SearchAsync` 执行。
-- **动态投影查询**：常规查询与动态查询分离。`liteorm_query_dynamic` 的 `selectExpr` 为完整强类型 `SelectExpr`（包含来源、过滤、排序、分页与投影列），且必须至少包含一个 `SelectItemExpr`；`$table`/来源可省略，省略时默认使用 `entity` 解析出的查询类型（存在 `viewType` 时优先视图类型）；未指定 `resultType`、为空白或不是内部基础标量类型时，调用 `SearchAsDictAsync` 返回按列名/别名索引的字典行；仅当 `resultType` 命中基础标量白名单（C# 别名如 `string`/`int`/`decimal`/`bool`/`long`，`System.*` 简单名如 `Int32`/`DateTime`/`Guid`/`Decimal`，或 CLR 全名；大小写不敏感，不含 `Stream`/`object`/`void` 等）时调用 `SearchAsAsync<TResult>` 返回标量投影结果，并要求 `SelectExpr.Selects` 恰好一项（否则明确报错），标量投影仅读取结果集第 0 列；自定义 DTO、实体类型名、未知类型等不解析为 CLR 类型，而是回退字典模式。动态查询的投影项总数（含 `NextSelects` 集合运算）不能超过 `MaxSelectItems`（默认 64），结果 `items` 序列化后的字符数不能超过 `MaxOutputCharacters`（默认 1,000,000，超限返回强调输出保护的错误而不截断）。`includeTotal` 按 `selectExpr` 中的 `Where` 条件统计总数；返回的 `skip` 默认 0，`take` 始终为实际生效值（无 `Section` 或未提供有效 `Take` 时取 `MaxRows` 上限，有 `Section` 时截断到上限）。
-- **写门控（ToolFilter）**：`LiteOrmMcpOptions.ToolFilter`（`Func<string, bool>?`）默认 `null`，此时只读：放行内置只读工具与用户注册的自定义工具，拒绝内置写工具（`liteorm_insert`/`liteorm_update`/`liteorm_delete`/`liteorm_update_where`）与 `liteorm_service_invoke`——这些工具不会出现在 `tools/list`，对应网关方法也会抛出 `InvalidOperationException` 拒绝调用。配置 `ToolFilter` 后按工具名判断是否允许；工具暴露与网关写操作/服务调用守卫共用同一筛选。CLI 侧保留 `--allow-write` 用于本地显式确认（对应本机 stdio 宿主设置 `ToolFilter = _ => true`），没有单独的 `--allow-service-invoke` 开关。
-- **自定义服务方法调用**：`liteorm_service_invoke` 通过 `service`（支持非泛型短名/全名/`[Service].Name` 及 `IEntityViewService<User>` 等泛型服务名）定位 `[Service]` 接口，通过 `method`（`liteorm_describe_service` 的 `methods[].name`；泛型方法写成 `Name<Type,...>`）按与 `RemoteServiceDispatcher` 相同的规则解析方法，并在独立 DI 作用域解析服务实现（实现需已注册）。`arguments` 支持按参数名（大小写不敏感）的对象或按声明顺序的数组，`CancellationToken` 参数由服务端自动注入且不应传入，可选参数省略时使用默认值；未知参数、缺少必填参数、重载歧义与类型反序列化失败返回明确错误。支持同步方法以及 `Task`/`Task<T>`/`ValueTask`/`ValueTask<T>` 返回，返回值序列化为 `result`（`void`/`Task` 为 `null`）；带 `[ArgumentOut]` 标记的参数输出以 `outArguments[]`（`name`、`value`）返回。调用前按 `[ServicePermission]` 校验权限（fail-closed）：`AllowAnonymous=true` 放行；声明 `[ServicePermission]` 且非 `AllowAnonymous` 时，若 `IUserContext` 未注册或在当前作用域不可用则直接拒绝；否则要求 `UserPrincipal.Identity.IsAuthenticated` 为 true，且声明 `AllowRoles` 时命中任一角色。MCP 网关进程内调用无需依赖 AOP 代理。
+- **动态投影查询**：常规查询与动态查询分离。`liteorm_query_dynamic` 的 `selectExpr` 为完整强类型 `SelectExpr`（包含来源、过滤、排序、分页与投影列），且必须至少包含一个 `SelectItemExpr`；`$table`/来源可省略，省略时默认使用 `entity` 解析出的查询类型（存在 `viewType` 时优先视图类型）；未指定 `resultType`、为空白或不是内部基础标量类型时，调用 `SearchAsDictAsync` 返回按列名/别名索引的字典行；仅当 `resultType` 命中基础标量白名单（C# 别名如 `string`/`int`/`decimal`/`bool`/`long`，`System.*` 简单名如 `Int32`/`DateTime`/`Guid`/`Decimal`，或 CLR 全名；大小写不敏感，不含 `Stream`/`object`/`void` 等）时调用 `SearchAsAsync<TResult>` 返回标量投影结果，并要求 `SelectExpr.Selects` 恰好一项（否则明确报错），标量投影仅读取结果集第 0 列；自定义 DTO、实体类型名、未知类型等不解析为 CLR 类型，而是回退字典模式。动态查询的投影项总数（含 `NextSelects` 集合运算）不能超过 `MaxSelectItems`（默认 64）；所有数据工具（`liteorm_query`、`liteorm_query_dynamic`、`liteorm_count`、`liteorm_get`）的输出与所有 MCP 资源读取（含自定义资源）序列化为 JSON/文本后的字符数不能超过 `MaxOutputCharacters`（默认 1,000,000），超限统一返回 `output_too_large` 错误而不截断。`MaxRows`、`MaxSelectItems`、`MaxOutputCharacters` 在注册时校验必须为正数。`includeTotal` 按 `selectExpr` 中的 `Where` 条件统计总数；返回的 `skip` 默认 0，`take` 始终为实际生效值（无 `Section` 或未提供有效 `Take` 时取 `MaxRows` 上限，有 `Section` 时截断到上限）。
+- **工具筛选（ToolFilter）**：`LiteOrmMcpOptions.ToolFilter`（`Func<string, bool>?`）默认 `null`，此时只读：放行内置只读工具与用户注册的自定义工具，拒绝内置写工具（`liteorm_insert`/`liteorm_update`/`liteorm_delete`/`liteorm_update_where`）与 `liteorm_service_invoke`——这些工具不会出现在 `tools/list`，对应网关方法也会抛出 `McpToolException`（`errorCode = tool_disabled`）拒绝调用。配置 `ToolFilter` 后按工具名判断是否允许；工具暴露与**所有**网关方法（元数据/数据读、写、服务调用，如 `liteorm_list_entities`、`liteorm_query`、`liteorm_count`、`liteorm_get` 等）的调用守卫共用同一筛选。`ToolFilter` 仅做静态工具名筛选，不提供按请求的用户/角色授权。CLI 侧保留 `--allow-write` 用于本地显式确认（对应本机 stdio 宿主设置 `ToolFilter = _ => true`），没有单独的 `--allow-service-invoke` 开关。
+- **自定义服务方法调用**：`liteorm_service_invoke` 通过 `service`（支持非泛型短名/全名/`[Service].Name` 及 `IEntityViewService<User>` 等泛型服务名）定位 `[Service]` 接口，通过 `method`（`liteorm_describe_service` 的 `methods[].name`；泛型方法写成 `Name<Type,...>`）按与 `RemoteServiceDispatcher` 相同的规则解析方法，并在独立 DI 作用域解析服务实现（实现需已注册）。`arguments` 支持按参数名（大小写不敏感）的对象或按声明顺序的数组，`CancellationToken` 参数由服务端自动注入且不应传入，可选参数省略时使用默认值；未知参数、缺少必填参数、重载歧义与类型反序列化失败返回明确错误。支持同步方法以及 `Task`/`Task<T>`/`ValueTask`/`ValueTask<T>` 返回，返回值序列化为 `result`（`void`/`Task` 为 `null`）；带 `[ArgumentOut]` 标记的参数输出以 `outArguments[]`（`name`、`value`）返回。调用前按 `[ServicePermission]` 校验权限（fail-closed）：`AllowAnonymous=true` 放行；声明 `[ServicePermission]` 且非 `AllowAnonymous` 时，若 `IUserContext` 未注册或在当前作用域不可用则直接拒绝；否则要求 `UserPrincipal.Identity.IsAuthenticated` 为 true，且声明 `AllowRoles` 时命中任一角色。`IUserContext` 定义在 `LiteOrm.Common`（命名空间 `LiteOrm.Service`），网关在服务调用所在的同一 DI 作用域内直接解析用户上下文，与目标服务实例共享 scoped 生命周期。MCP 网关进程内调用无需依赖 AOP 代理。
 - **删除保护**：`delete` 未提供 `id` 且未提供 `filter` 时直接拒绝，不执行整表删除；`update_where` 必须提供完整 `UpdateExpr`，其 `$table` 可省略，更新操作始终强制以 `entity` 对应的基础实体为目标表。
 - **实体 JSON**：默认使用 `JsonSerializerDefaults.Web`（camelCase 输出、大小写不敏感读取），与实体属性名对应；`liteorm_get` 的主键值按主键属性的 CLR 类型反序列化，复合主键按主键列顺序传数组。
-- **错误返回**：参数/业务错误以 `isError = true` 的工具结果返回，`content[0].text` 为 `message`，`structuredContent` 为 `McpToolError` 错误对象（`{ errorCode, message, hint?, field? }`，`errorCode` 例如 `invalid_argument`、`not_found`、`forbidden`、`operation_not_allowed`、`internal_error`）；未知工具等协议级错误按 SDK JSON-RPC 错误返回。
+- **错误返回**：参数/业务错误以 `isError = true` 的工具结果返回，`content[0].text` 为 `message`，`structuredContent` 为 `McpToolError` 错误对象（`{ errorCode, message, hint?, field? }`；`errorCode` 约定为 `invalid_argument`（`field` 标识出错参数）、`not_found`、`forbidden`、`tool_disabled`、`output_too_large`、`ambiguous`、`operation_not_allowed`、`internal_error`）；未知工具等协议级错误按 SDK JSON-RPC 错误返回。
 
 ### 3.4 工具调用示例（只读查询流程）
 
@@ -344,15 +344,16 @@ var invocation = await client.CallToolAsync(new CallToolRequestParams
 | `Instructions` | 内置精简引导说明 | 返回给客户端的 `initialize.instructions`；可覆盖，设为 `null` 关闭 |
 | `Assemblies` | 调用方程序集 | 扫描 `[Table]` / `[Service]` 的程序集 |
 | `EntityTypes` | 无 | 显式指定实体类型，避免全程序集扫描 |
-| `EntityFilter` | 无 | `Func<Type, bool>` 实体筛选委托，返回 `true` 才暴露；作用于程序集扫描、`EntityTypes` 与名称解析 |
-| `ServiceFilter` | 无 | `Func<Type, bool>` 服务接口筛选委托（泛型接口以泛型类型定义传入），返回 `true` 才暴露并可解析 |
+| `EntityFilter` | 无 | `Func<Type, bool>` 实体筛选委托，返回 `true` 才暴露；作用于程序集扫描、`EntityTypes` 与名称解析（含 `UseGlobalType` 全局回退结果） |
+| `ServiceFilter` | 无 | `Func<Type, bool>` 服务接口筛选委托（泛型接口以泛型类型定义传入），返回 `true` 才暴露并可解析（含 `UseGlobalType` 全局回退结果） |
 | `MethodFilter` | 无 | `Func<MethodInfo, bool>` 服务方法筛选委托，在 `[ServiceMethod(IsService = false)]` 排除规则之后应用 |
-| `ToolFilter` | `null` | `Func<string, bool>?` 工具筛选委托：按工具名决定是否暴露与允许调用；`null` 时只读（放行内置只读工具与自定义工具，拒绝内置写工具和 `liteorm_service_invoke`）；工具暴露与网关写操作/服务调用守卫共用该判断 |
+| `UseGlobalType` | `false` | 目录名称解析（实体、服务、泛型方法类型参数）未命中目录时是否回退到全局 `TypeResolverHelper.FindType` / `Type.GetType`；默认关闭，仅允许目录内类型；开启后回退结果仍受 `EntityFilter` / `ServiceFilter` 约束 |
+| `ToolFilter` | `null` | `Func<string, bool>?` 工具筛选委托：按工具名决定是否暴露与允许调用；`null` 时只读（放行内置只读工具与自定义工具，拒绝内置写工具和 `liteorm_service_invoke`）；工具暴露与所有网关方法（含读、写与服务调用）的调用守卫共用该判断；仅静态筛选，不提供按请求授权 |
 | `Tools` | 空集合 | 自定义 MCP 工具定义集合（`LiteOrmMcpToolDefinition`），可用 `AddTool` 添加；同名工具覆盖内置工具 |
 | `Resources` | 空集合 | 自定义 MCP 资源定义集合（`LiteOrmMcpResourceDefinition`），可用 `AddResource` 添加；同名资源覆盖内置资源 |
-| `MaxRows` | `200` | 单次查询最大返回行数上限；同时约束 `liteorm_query_dynamic` |
-| `MaxSelectItems` | `64` | 动态查询 `SelectExpr` 允许的最大投影项数量（含 `NextSelects`） |
-| `MaxOutputCharacters` | `1000000` | 动态查询结果 `items` 序列化为 JSON 后的最大字符数，超限返回错误 |
+| `MaxRows` | `200` | 单次查询最大返回行数上限；同时约束 `liteorm_query_dynamic`；必须为正整数，注册时校验 |
+| `MaxSelectItems` | `64` | 动态查询 `SelectExpr` 允许的最大投影项数量（含 `NextSelects`）；必须为正整数，注册时校验 |
+| `MaxOutputCharacters` | `1000000` | 所有数据工具（`liteorm_query` / `liteorm_query_dynamic` / `liteorm_count` / `liteorm_get`）与资源读取输出序列化后的最大字符数，超限返回 `output_too_large` 错误而不截断；必须为正整数，注册时校验 |
 | `JsonSerializerOptions` | Web/camelCase + `LiteOrmMcpJsonContext` | 实体与结果 JSON 序列化选项；默认同时保留 JIT 反射解析器以支持任意实体类型 |
 
 NativeAOT 场景如自定义 `JsonSerializerOptions`，请提供自定义 `TypeInfoResolver`/源生成上下文；默认选项已绑定 `LiteOrmMcpJsonContext`，AOT 下不依赖反射序列化。
@@ -371,6 +372,8 @@ builder.Services.AddLiteOrmMcp(options =>
 
 未通过筛选的实体/服务/方法不会出现在 `liteorm_list_*` / `liteorm_describe_*` 中，也无法通过数据工具访问；筛选委托为 `null` 时不过滤，保持原有行为。
 
+目录名称解析默认仅在白名单内进行：实体、服务与泛型方法类型参数未命中目录（`Assemblies`、`EntityTypes` 及默认扫描范围）时返回 `not_found`，不会通过全局类型查找解析其他已加载类型。若需兼容历史上未列入目录的已加载类型，可在受控部署中开启 `UseGlobalType = true`（回退结果仍受 `EntityFilter` / `ServiceFilter` 约束）；更推荐将所需类型加入 `Assemblies` / `EntityTypes`。
+
 `ToolFilter` 控制工具暴露与调用范围：
 
 ```csharp
@@ -382,13 +385,13 @@ builder.Services.AddLiteOrmMcp(options =>
 });
 ```
 
-- `ToolFilter = null`（默认）只读：放行内置只读工具与自定义工具，拒绝内置写工具和 `liteorm_service_invoke`。
-- 工具暴露与网关写操作/服务调用守卫共用同一筛选；未通过筛选的工具不出现在 `tools/list`，直接调用对应网关方法也会抛出 `InvalidOperationException`。
+- `ToolFilter = null`（默认）只读：放行内置只读工具与自定义工具，拒绝内置写工具和 `liteorm_service_invoke`；`ToolFilter` 只做静态工具名筛选，不提供按请求授权。
+- 工具暴露与所有网关方法（含元数据/查询/计数/单条读取等读方法、写方法、服务调用）守卫共用同一筛选；未通过筛选的工具不出现在 `tools/list`，直接调用对应网关方法也会抛出 `McpToolException`（`errorCode = tool_disabled`）。默认只读时所有读工具仍可正常调用。
 - CLI 的 `--allow-write` 等价于在本机 stdio 宿主中设置 `ToolFilter = _ => true`；没有单独的 `--allow-service-invoke`。
 
 ### 5.1 自定义工具与资源
 
-可通过 `LiteOrmMcpOptions.Tools` / `Resources`（或 `AddTool` / `AddResource`）注册自定义工具与资源，同名定义覆盖内置定义；自定义工具在 `ToolFilter = null` 时默认可用（配置 `ToolFilter` 后同样受其按名称约束）。处理器可通过 `LiteOrmMcpToolContext.Services` / `LiteOrmMcpResourceContext.Services` 解析宿主 DI 服务（需由 `AddLiteOrmMcp` 或 `RunStdioAsync` 宿主传入服务提供者）：
+可通过 `LiteOrmMcpOptions.Tools` / `Resources`（或 `AddTool` / `AddResource`）注册自定义工具与资源，同名定义覆盖内置定义；自定义工具在 `ToolFilter = null` 时默认可用（配置 `ToolFilter` 后同样受其按名称约束）。处理器可通过 `LiteOrmMcpToolContext.Services` / `LiteOrmMcpResourceContext.Services` 解析宿主 DI 服务（需由 `AddLiteOrmMcp` 或 `RunStdioAsync` 宿主传入服务提供者）；每次工具调用/资源读取都会创建独立异步 DI 作用域，`Services` 为该作用域内的服务提供者（仅在处理器执行期间有效），可安全解析 scoped 服务，调用结束后自动释放：
 
 ```csharp
 using System.Text.Json.Nodes;
@@ -431,7 +434,7 @@ builder.Services.AddLiteOrmMcp(options =>
 
 - `LiteOrmMcpToolDefinition`：`Name`、`Description`、`InputSchema`（`JsonObject`）、`Handler`。
 - `LiteOrmMcpResourceDefinition`：`Uri`（支持 `{var}` 模板变量）、`Name`、`Title`、`Description`、`MimeType`、`Handler`。
-- `LiteOrmMcpToolContext`：`Arguments`、`Services`（`IServiceProvider?`）、`CancellationToken`；`LiteOrmMcpResourceContext`：`Uri`、`Variables`、`Services`。
+- `LiteOrmMcpToolContext`：`Arguments`、`Services`（`IServiceProvider?`，当前调用作用域的服务提供者）、`CancellationToken`；`LiteOrmMcpResourceContext`：`Uri`、`Variables`、`Services`（当前读取作用域的服务提供者）。作用域在处理器返回后释放，不要将 `Services` 或作用域内实例泄漏到处理器返回值之外。
 - 处理器返回值可为可 JSON 序列化对象、`JsonNode`、`JsonElement` 或文本；`ILiteOrmMcpGateway` 仍可在 DI 中替换或包装（如添加遥测/策略）。
 
 ## 六、安全建议与故障排查
@@ -443,13 +446,15 @@ builder.Services.AddLiteOrmMcp(options =>
 | HTTP 401 | 缺少/无效的 API Key 或 Bearer 票据；用户名/密码错误；鉴权已启用但客户端仍匿名 | 检查请求头 `X-Api-Key`、`Authorization: Bearer <ticket>` 或登录凭据；核对服务端 `ApiKeyHeader` / `SignInPath` / `Validate*` 委托 |
 | HTTP 403 | 已认证但缺少授权角色或策略拒绝 | 在 `ValidateApiKey` / `ValidateCredentials` 返回的 `ClaimsPrincipal` 中配置角色，或在宿主中间件中授权 |
 | 工具调用 `isError = true` 且 `errorCode = forbidden` 或提示权限不足 | 声明 `[ServicePermission]` 且非 `AllowAnonymous`；`IUserContext` 未注册或作用域不可用（fail-closed 拒绝）；主体未认证；或角色不满足 | 确认宿主已注册 `IUserContext`（如 `HttpUserContext`）且当前作用域可用、`ClaimsPrincipal.Identity.IsAuthenticated` 为 true 且角色匹配；`liteorm_service_invoke` 由 MCP 网关直接按规则校验（无需 AOP 代理），其它远程服务调用需 AOP（`RegisterLiteOrm()`）生效 |
-| 写工具不在 `tools/list` 中 | `ToolFilter` 未允许该工具（默认 `null` 只读） | 服务端配置 `ToolFilter`（如 `ToolFilter = name => true` 或按工具名放行）；CLI 追加 `--allow-write`（仅控制本地 stdio 工具暴露，不是鉴权）；`liteorm_service_invoke` 同样受 `ToolFilter` 门控 |
+| 工具不在 `tools/list` 中或直接调用网关方法报 `tool_disabled` | `ToolFilter` 未允许该工具（默认 `null` 只读：读工具放行，写工具与 `liteorm_service_invoke` 拒绝） | 服务端配置 `ToolFilter`（如 `ToolFilter = name => true` 或按工具名放行）；`ToolFilter` 同时约束所有读/写/服务调用网关方法；CLI 追加 `--allow-write`（仅控制本地 stdio 工具暴露，不是鉴权）；未通过筛选的工具不会出现在 `tools/list` |
 | `liteorm_service_invoke` 报未注册服务/方法不存在/参数错误 | 服务实现未注册到 DI、方法名或参数与 `liteorm_describe_service` 不一致、传入 `CancellationToken`、泛型方法未写类型参数 | 注册 `[Service]` 实现（`AddLiteOrm()` 自动注册或手动 `AddScoped`/`AddSingleton`）；按元数据核对 `methods[].name` 与参数名；泛型方法写成 `Name<Type,...>` |
-| 实体/服务/方法不在目录中 | 被筛选委托或声明规则排除，或实体元数据读取失败被跳过 | 检查 `LiteOrmMcpOptions.EntityFilter` / `ServiceFilter` / `MethodFilter`；确认服务方法未被 `[ServiceMethod(IsService = false)]` 排除；实体检查 `liteorm_list_entities` 的 `skipped[]` 与服务端 warning 日志 |
+| 实体/服务/方法不在目录中或报 `not_found` | 被筛选委托或声明规则排除，实体元数据读取失败被跳过；或类型未列入目录（默认名称解析仅限目录白名单，不启用全局回退） | 检查 `LiteOrmMcpOptions.EntityFilter` / `ServiceFilter` / `MethodFilter`；确认服务方法未被 `[ServiceMethod(IsService = false)]` 排除；检查 `Assemblies` / `EntityTypes` 是否包含该类型（受控部署可开启 `UseGlobalType = true`）；实体检查 `liteorm_list_entities` 的 `skipped[]` 与服务端 warning 日志 |
+| 注册/启动时报 `MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` 必须为正数 | 上述选项被设为 0 或负数 | 将三个限制选项设为正整数；服务端在注册时校验配置 |
 | `liteorm_query` 报未知 `orderBy` 字段 | `orderBy` 字段未匹配实体/视图属性名 | 按错误中列出的可用字段（或 `liteorm_describe_entity` 的 `columns[].propertyName`）修正 |
 | `liteorm_validate_expr` 返回 `valid = true` 但查询仍报字段错误 | 该工具只校验表达式语法/结构，不校验列名 | 先用 `liteorm_describe_entity` 核对 `columns[].propertyName`，或读取 `liteorm://expr-format` 确认格式 |
 | `liteorm_query_dynamic` 指定 `resultType` 后仍返回字典行 | `resultType` 不在基础标量白名单（如自定义 DTO、实体类型名、未知类型等）；当前仅支持内部基础标量类型，其他值统一回退字典方式返回 | 需要标量投影时使用 `string`/`int`/`decimal`/`DateTime` 等基础类型别名或 `System.*` 名称（且 `Selects` 恰好一项）；需要多列或自定义结构时省略 `resultType` 读取字典行 |
-| `liteorm_query_dynamic` 报投影项或输出超限 | 投影列过多或结果 JSON 超过 `MaxSelectItems` / `MaxOutputCharacters` | 减少投影列、收窄列类型或降低 `MaxRows`；必要时按部署安全策略调整服务端选项 |
+| `liteorm_query_dynamic` 报投影项超限 | 投影列过多，超过 `MaxSelectItems` | 减少投影列；必要时调整 `MaxSelectItems`（必须为正数） |
+| 数据工具或资源读取报 `output_too_large` | 结果序列化后超过 `MaxOutputCharacters`（覆盖所有数据工具与资源读取） | 降低 `MaxRows`、减少查询列/行数或缩减自定义资源输出体量；必要时调整 `MaxOutputCharacters`（必须为正数） |
 | 登录接口返回 400 | 未启用鉴权（`ValidateApiKey` 与 `ValidateCredentials` 均为空） | 在 `AddRemoteServer` 中配置 `options.Authentication.ValidateApiKey` 和/或 `ValidateCredentials` |
 | 配置了鉴权但请求全部匿名通过 | 未调用 `app.UseRemoteAuthentication()` 或客户端未携带凭据且 `AllowAnonymous = true` | 在端点映射前调用 `app.UseRemoteAuthentication()`；确认 `AllowAnonymous` 配置 |
 | `LiteOrm.Remote` 登录后仍 401 | 服务端票据过期，或客户端覆盖了 `TicketHeaderName/TicketFormat` | 重新登录；默认应为 `Authorization` + `Bearer {0}` |
@@ -461,7 +466,8 @@ builder.Services.AddLiteOrmMcp(options =>
 | 误改数据 | `ToolFilter` 默认 `null` 只读：内置写工具与 `liteorm_service_invoke` 不暴露且网关方法拒绝执行；CLI 额外要求 `--allow-write`；自定义服务调用同时受 `ToolFilter` 与 fail-closed 的 `[ServicePermission]` 约束；写操作与服务调用可通过可选 `ILoggerFactory` 输出审计日志 |
 | 误删全表 | `delete` 必须提供 `id` 或 `filter`；`update_where` 必须提供完整 `UpdateExpr` |
 | SQL 注入 | 不提供原始 SQL 执行与 SQL 预览；数据访问通过参数化 Expr 经 Common 服务接口执行 |
-| 结果过大 | `MaxRows` 限制单次查询行数；动态查询额外受 `MaxSelectItems` 与 `MaxOutputCharacters` 约束（超限返回强调输出保护的错误，不截断） |
+| 结果过大 | `MaxRows` 限制单次查询行数；`MaxSelectItems` 限制动态投影项数量；`MaxOutputCharacters` 覆盖所有数据工具与资源读取，超限返回 `output_too_large` 错误，不截断 |
+| 目录外类型解析与暴露 | 名称解析默认仅限目录白名单（`Assemblies` / `EntityTypes` 及筛选规则）；`UseGlobalType` 默认关闭，开启后沿用全局 `TypeResolverHelper` 回退但结果仍受 `EntityFilter` / `ServiceFilter` 约束 |
 | 任意类型解析与实例化 | `resultType` 仅支持内部基础标量白名单，不解析自定义类型/实体/DTO；其他值统一回退 `SearchAsDict` 字典模式，不会触发任意类型构造或属性映射 |
 | 远程调用鉴权 | 网关接口标记 `[ServicePermission(false)]`；`[ServicePermission]` 校验为 fail-closed（未注册或作用域不可用 `IUserContext` 时拒绝）；服务端可结合 `IRemoteInvocationInterceptor`、`IUserContext`、HTTPS 与统一鉴权 |
 | 本地 stdio | 依赖操作系统进程边界/文件权限；不要在子进程参数中明文传递长期凭据 |
@@ -540,22 +546,23 @@ builder.Services.AddLiteOrmMcp(options =>
 
 | 文件 | 职责 |
 |-|-|
-| `LiteOrmMcpOptions.cs` | 选项：`ServerName`、`ServerVersion`、`Instructions`、`Assemblies`、`EntityTypes`、`EntityFilter`、`ServiceFilter`、`MethodFilter`、`ToolFilter`、`Tools`、`Resources`、`MaxRows`、`MaxSelectItems`、`MaxOutputCharacters`、`JsonSerializerOptions`；`Clone` 复制 `ToolFilter`、`Tools`、`Resources` 等 |
+| `LiteOrmMcpOptions.cs` | 选项：`ServerName`、`ServerVersion`、`Instructions`、`Assemblies`、`EntityTypes`、`EntityFilter`、`ServiceFilter`、`MethodFilter`、`UseGlobalType`、`ToolFilter`、`Tools`、`Resources`、`MaxRows`、`MaxSelectItems`、`MaxOutputCharacters`、`JsonSerializerOptions`；`Clone` 复制 `UseGlobalType`、`ToolFilter`、`Tools`、`Resources` 等；`MaxRows`/`MaxSelectItems`/`MaxOutputCharacters` 注册时校验为正数 |
 | `LiteOrmMcpServerBuilder.cs` | 不依赖 DI 的装配辅助：`Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider? services = null)` 设置服务信息/指令并注册工具/资源处理器（传入宿主服务供自定义工具/资源解析 DI），供 Server 宿主与 CLI 共用 |
 | `Extensibility/LiteOrmMcpDefinitions.cs` | 可扩展契约（命名空间 `LiteOrm.Mcp`）：`LiteOrmMcpToolDefinition`、`LiteOrmMcpResourceDefinition`、`LiteOrmMcpToolContext`、`LiteOrmMcpResourceContext` |
 | `Gateway/McpContracts.cs` | `ILiteOrmMcpGateway` 契约与全部请求/响应 DTO（`[Service(Name = nameof(ILiteOrmMcpGateway))]`、`[ServicePermission(false)]`）；JSON 字段统一为 `JsonElement`/`JsonElement?`（无 `Json` 后缀）；含 `McpToolError` 错误 DTO |
 | `Serialization/LiteOrmMcpJsonContext.cs` | 契约 DTO 的源生成 `JsonSerializerContext`（覆盖全部请求/响应/嵌套 DTO），供工具、资源、CLI 远程调用与输出序列化在 NativeAOT 下使用 |
-| `Tools/LiteOrmMcpTools.cs` | 内置 15 个 MCP 工具与自定义工具合并注册（同名覆盖）、手工 JSON Schema、按 `ToolFilter` 过滤暴露、`ListToolsHandler` / `CallToolHandler` 适配与结构化错误 `McpToolError` 构造（按 `JsonTypeInfo` 序列化） |
-| `Tools/LiteOrmMcpResources.cs` | 内置 6 个资源（`entities`、`services`、`expr-format` 及实体/关联关系/服务模板）与自定义资源合并注册（同名覆盖）及 `ListResourcesHandler` / `ListResourceTemplatesHandler` / `ReadResourceHandler` 适配（按 `JsonTypeInfo` 序列化） |
-| `Tools/LiteOrmMcpArguments.cs` | 工具入参访问器（字符串/整数/布尔/数组/OrderBy/JSON 值，供内置与自定义工具使用） |
+| `Tools/LiteOrmMcpTools.cs` | 内置 15 个 MCP 工具与自定义工具合并注册（同名覆盖）、手工 JSON Schema、按 `ToolFilter` 过滤暴露、工具名字典查找、缓存工具列表、每次调用创建独立 `AsyncServiceScope`、`ListToolsHandler` / `CallToolHandler` 适配与结构化错误 `McpToolError` 构造（按 `JsonTypeInfo` 序列化） |
+| `Tools/LiteOrmMcpResources.cs` | 内置 6 个资源（`entities`、`services`、`expr-format` 及实体/关联关系/服务模板）与自定义资源合并注册（同名覆盖）、模板正则预编译缓存、每次读取创建独立 `AsyncServiceScope`、输出字符数限制及 `ListResourcesHandler` / `ListResourceTemplatesHandler` / `ReadResourceHandler` 适配（按 `JsonTypeInfo` 序列化） |
+| `Tools/LiteOrmMcpArguments.cs` | 工具入参访问器（字符串/整数/布尔/数组/OrderBy/JSON 值，供内置与自定义工具使用）；参数校验异常携带 `field` |
+| `Tools/McpToolException.cs` | 结构化工具异常 `McpToolException`（`errorCode`/`hint`/`field`）与参数校验异常 `LiteOrmMcpValidationException`（`field`），映射到 `McpToolError` |
 
 `LiteOrm.Remote.Server`（类库，`net8.0;net10.0;net11.0`，保留 `LiteOrm.Common` 与 `Microsoft.AspNetCore.App`，引用 `LiteOrm.Mcp` 与 `ModelContextProtocol.AspNetCore` `2.4.1`）：
 
 | 文件 | 职责 |
 |-|-|
-| `Gateway/LiteOrmMcpCatalog.cs` | 程序集扫描实体（`[Table]`）与服务接口（`[Service]`）；名称解析（短名/全名/属性名/泛型服务名）；基础实体与 `View` 后缀视图匹配；服务方法枚举（与分发器一致规则）；应用 `EntityFilter` / `ServiceFilter` / `MethodFilter` 筛选；动态查询基础标量 `resultType` 白名单解析 |
-| `Gateway/LiteOrmMcpService.cs` | 进程内网关实现：元数据（元数据读取失败跳过并记录 `skipped[]`/warning）、Expr 校验、通过 Common `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>` 的异步数据访问、`orderBy` 字段校验、动态查询 `take` 返回实际生效值、关系图按目录缓存、`ToolFilter` 写/服务调用门控、自定义服务方法调用（参数绑定、fail-closed 权限校验、`[ArgumentOut]` 输出）、可选 `ILoggerFactory` 审计日志 |
-| `LiteOrmMcpExtensions.cs` | `AddLiteOrmMcp`（`AddMcpServer().WithHttpTransport(Stateless=true)`，向 `Apply` 传入宿主服务）、`AddLiteOrmMcpGateway`、`MapLiteOrmMcp`（委托 `MapMcp`）、`RunStdioAsync`（SDK `StdioServerTransport`，传入宿主服务） |
+| `Gateway/LiteOrmMcpCatalog.cs` | 程序集扫描实体（`[Table]`）与服务接口（`[Service]`）；名称解析（短名/全名/属性名/泛型服务名）预构建实体/服务名称字典与开放泛型服务缓存；默认仅目录白名单内解析，`UseGlobalType = true` 时回退全局 `TypeResolverHelper.FindType` / `Type.GetType` 并保留 `EntityFilter` / `ServiceFilter` 约束；基础实体与 `View` 后缀视图匹配；服务方法枚举（与分发器一致规则）；应用 `EntityFilter` / `ServiceFilter` / `MethodFilter` 筛选；动态查询基础标量 `resultType` 白名单解析 |
+| `Gateway/LiteOrmMcpService.cs` | 进程内网关实现：元数据（元数据读取失败跳过并记录 `skipped[]`/warning）、Expr 校验、通过 Common `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>` 的异步数据访问、`orderBy` 字段校验、动态查询 `take` 返回实际生效值、`TableDefinition` 与关系图按目录缓存、`ToolFilter` 覆盖所有读/写/服务调用网关方法的统一门控（`McpToolException` `tool_disabled`）、数据工具 `MaxOutputCharacters` 输出保护（`output_too_large`）、自定义服务方法调用（参数绑定、通过 `LiteOrm.Common` 的 `IUserContext` 直接做 fail-closed 权限校验、泛型参数经目录解析、`[ArgumentOut]` 输出）、可选 `ILoggerFactory` 审计日志 |
+| `LiteOrmMcpExtensions.cs` | `AddLiteOrmMcp`（校验正数配置、`AddMcpServer().WithHttpTransport(Stateless=true)`，向 `Apply` 传入宿主服务）、`AddLiteOrmMcpGateway`、`MapLiteOrmMcp`（委托 `MapMcp`）、`RunStdioAsync`（SDK `StdioServerTransport`，传入宿主服务） |
 | `RemoteAuthentication.cs` | 可选统一鉴权；`RemoteAuthenticationOptions` 与 `UseRemoteAuthentication`（详见 [远程服务](./remote-service.md)） |
 
 **依赖边界**：`LiteOrm.Mcp` 只承担“契约、源生成 JSON、可扩展定义与工具/资源适配”，不引用核心库 `LiteOrm`、`LiteOrm.Remote*`、ASP.NET Core、DI 或 Hosting，不提供 SQL 预览与方言能力；可扩展定义不依赖 DI，宿主服务以可选 `IServiceProvider` 传入；`LiteOrm.Remote.Server` 承担完整 MCP 宿主与进程内网关实现；进程内宿主需调用 `AddLiteOrm()` 注册 Common 接口实现（`IEntityViewServiceAsync<>` / `IEntityServiceAsync<>`）。`RemoteLiteOrmMcpGateway` 位于 `LiteOrm.Cli` 并直接实现远程调用 JSON 协议，避免引入 `LiteOrm.Remote` 的 Castle 动态代理依赖，使 CLI 可独立 NativeAOT 发布。若后续需要供第三方复用远程 MCP 客户端，可再从 CLI 抽离为独立可选包 `LiteOrm.Mcp.Remote`。
@@ -595,7 +602,7 @@ await provider.RunStdioAsync();
 
 `AddLiteOrmMcpGateway` 会额外执行 `TypeResolverHelper.Register(nameof(ILiteOrmMcpGateway), typeof(ILiteOrmMcpGateway))`，确保 `RemoteServiceDispatcher` 的 `ITypeNameResolver` 能按服务名解析网关接口；同时将 `LiteOrmMcpService` 注册为单例，每次网关调用内部通过 `IServiceScopeFactory.CreateAsyncScope()` 获取 `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>`，避免跨调用共享会话。
 
-- 扩展 API：`LiteOrmMcpServerBuilder.Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider? services = null)` 可传入宿主服务提供者，自定义工具/资源通过 `ctx.Services` 解析业务服务；`AddLiteOrmMcp` 与 `RunStdioAsync` 已自动传入宿主服务（非 DI 的自建 stdio 宿主可显式传入或让 `Services` 为 `null`）。
+- 扩展 API：`LiteOrmMcpServerBuilder.Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider? services = null)` 可传入宿主服务提供者，并校验 `MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` 为正数；自定义工具/资源通过 `ctx.Services` 解析业务服务，每次调用创建独立异步 DI 作用域并在结束后释放；`AddLiteOrmMcp` 与 `RunStdioAsync` 已自动传入宿主服务（非 DI 的自建 stdio 宿主可显式传入或让 `Services` 为 `null`）。
 - 自定义工具/资源：通过 `LiteOrmMcpOptions.Tools` / `Resources` 或 `AddTool` / `AddResource` 注册，同名覆盖内置定义；示例见 [5.1 自定义工具与资源](#51-自定义工具与资源)。
 - 网关替换：`ILiteOrmMcpGateway` 仍可在 DI 中替换或包装，例如 `services.AddSingleton<ILiteOrmMcpGateway>(sp => new WrappingGateway(sp.GetRequiredService<LiteOrmMcpService>()));`。
 
@@ -610,16 +617,16 @@ await provider.RunStdioAsync();
 
 ## 十、测试与验证
 
-测试位于 `LiteOrm.Tests/Mcp`（共 58 个 MCP 测试）：
+测试位于 `LiteOrm.Tests/Mcp`（共 70 个 MCP 测试）：
 
 | 测试文件 | 覆盖内容 |
 |-|-|
 | `McpTestHost.cs` | 隔离的临时 SQLite 文件数据库、`AddLiteOrm` + `AddLiteOrmMcp` 宿主；基于 SDK `StreamServerTransport` / `StreamClientTransport` 与 `McpClient` 的进程内会话与工具调用辅助 |
 | `McpProtocolTests.cs` | SDK 客户端 initialize 后的 serverInfo/指令/能力、当前规范 `2026-07-28` 与旧版 `2025-06-18` 兼容、tools/list `ToolFilter` 工具过滤与 schema、未知工具参数错误、工具缺参 `isError`、resources 列表/模板/读取 |
-| `McpToolTests.cs` | 实体列表与过滤、实体结构（列/主键/自增/可写列）、实体正向/反向关联关系（来源/目标实体与键属性映射）、服务列表与结构（含 `[ServiceMethod]` 别名/隐藏方法/泛型服务名）、`EntityFilter` / `ServiceFilter` / `MethodFilter` 筛选、Expr 校验、insert → query/count/get → update → update-where → delete 全流程、动态查询基础标量 `resultType` 白名单/别名/标量单列校验与不支持类型回退字典、`MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` 限制、写禁用与参数错误处理、`LiteOrm.Mcp` 最小依赖程序集边界断言 |
-| `McpExtensibilityTests.cs` | 自定义工具/资源注册与宿主 DI 服务解析、同名工具/资源覆盖内置、`ToolFilter` 同时控制工具暴露与网关写/服务调用守卫、结构化错误（`errorCode`/`message`/`hint`）、默认 instructions 与 `Instructions = null` 关闭、`liteorm://expr-format`、`orderBy` 非法字段错误、写操作/服务调用审计日志 |
-| `McpServiceInvokeTests.cs` | `liteorm_service_invoke`：命名/位置参数、可选默认参数、同步与异步返回值、泛型方法、void 方法、`[ArgumentOut]` 输出、参数/方法/未注册服务错误、写门控、`[ServicePermission]` 认证与角色校验、缺少 `IUserContext` 时对受保护服务 fail-closed 拒绝 |
-| `McpRemoteGatewayTests.cs` | 进程内 `HttpMessageHandler` 经 `RemoteServiceDispatcher` 验证元数据/Expr 校验/数据 CRUD/自定义服务调用/错误传播的 JSON 协议往返；`RemoteLiteOrmMcpGateway` 经 SDK 服务端/客户端驱动工具与资源；远程与进程内结果一致性 |
+| `McpToolTests.cs` | 实体列表与过滤、实体结构（列/主键/自增/可写列）、实体正向/反向关联关系（来源/目标实体与键属性映射）、服务列表与结构（含 `[ServiceMethod]` 别名/隐藏方法/泛型服务名）、`EntityFilter` / `ServiceFilter` / `MethodFilter` 筛选、Expr 校验、insert → query/count/get → update → update-where → delete 全流程、动态查询基础标量 `resultType` 白名单/别名/标量单列校验与不支持类型回退字典、`MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` 限制（覆盖动态/普通查询/计数/单条读取）、写禁用与参数错误处理、`LiteOrm.Mcp` 最小依赖程序集边界断言 |
+| `McpExtensibilityTests.cs` | 自定义工具/资源注册与宿主 DI 服务解析及每调用独立 DI 作用域（scoped 服务实例隔离与释放）、同名工具/资源覆盖内置、`ToolFilter` 同时控制工具暴露与全部读/写/服务调用网关守卫、默认只读读方法可用、`UseGlobalType` 目录白名单与全局回退开关（含筛选约束）、结构化错误（`errorCode`/`message`/`hint`/`field`、`ambiguous`、`output_too_large`、`tool_disabled`）、非法 `Max*` 配置启动报错、资源输出超限、默认 instructions 与 `Instructions = null` 关闭、`liteorm://expr-format`、`orderBy` 非法字段错误、写操作/服务调用审计日志 |
+| `McpServiceInvokeTests.cs` | `liteorm_service_invoke`：命名/位置参数、可选默认参数、同步与异步返回值、泛型方法、void 方法、`[ArgumentOut]` 输出、参数/方法/未注册服务错误、写门控、`[ServicePermission]` 认证与角色校验、scoped `IUserContext` 与目标服务同作用域解析、缺少 `IUserContext` 时对受保护服务 fail-closed 拒绝 |
+| `McpRemoteGatewayTests.cs` | 进程内 `HttpMessageHandler` 经 `RemoteServiceDispatcher` 验证元数据/Expr 校验/数据 CRUD/自定义服务调用/错误传播的 JSON 协议往返；`RemoteLiteOrmMcpGateway` 经 SDK 服务端/客户端驱动工具与资源；远程网关读方法受 `ToolFilter` 约束；远程与进程内结果一致性 |
 | `McpJsonContextTests.cs` | `LiteOrmMcpJsonContext` 中已注册的 `Expr` 类型与集合元数据、`ExprJsonConverterFactory` 预创建转换器，以及带强类型 `Filter`/`SelectExpr` 的查询请求往返序列化 |
 | `McpHttpTestServer.cs` + `McpHttpEndpointTests.cs` | Kestrel 临时端口挂载 `MapLiteOrmMcp`（SDK `MapMcp`）与 `MapRemoteInvokeEndpoint`；通过 SDK `HttpClientTransport` + `McpClient` 验证 Streamable HTTP 端到端 initialize、工具列表/调用、资源读取 |
 | `McpCliTests.cs` + `McpApiKeyAuthTests.cs` | `--help` / `--version`、缺少 `--remote`、写命令缺少 `--allow-write`；经真实 HTTP 调用远程网关验证 CLI `entity list/relations`、`data insert/query/get/delete`；经 `StdioClientTransport` 启动 `liteorm-cli mcp serve` 验证 stdio MCP 端到端；API Key 直接携带/登录换取票据、用户名密码登录与 CLI 依赖边界断言 |

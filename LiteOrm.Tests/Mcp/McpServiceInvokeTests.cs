@@ -217,14 +217,15 @@ namespace LiteOrm.Tests.Mcp
             Assert.True(unregistered.IsError);
             Assert.Contains("registered", unregistered.Text, StringComparison.OrdinalIgnoreCase);
 
-            var disabledHost = await McpTestHost.CreateAsync(enableWrite: false, cancellationToken: TestContext.Current.CancellationToken);
-            var disabled = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await using var disabledHost = await McpTestHost.CreateAsync(enableWrite: false, cancellationToken: TestContext.Current.CancellationToken);
+            var disabled = await Assert.ThrowsAsync<McpToolException>(() =>
                 disabledHost.Gateway.InvokeServiceAsync(new ServiceInvokeRequest
                 {
                     Service = "McpCustomService",
                     Method = "greet",
                     Arguments = System.Text.Json.JsonDocument.Parse("{\"name\":\"Alice\"}").RootElement.Clone(),
                 }, TestContext.Current.CancellationToken));
+            Assert.Equal("tool_disabled", disabled.ErrorCode);
             Assert.Contains("disabled", disabled.Message, StringComparison.OrdinalIgnoreCase);
         }
 
@@ -272,6 +273,23 @@ namespace LiteOrm.Tests.Mcp
 
             var publicCall = await host.CallToolSuccessAsync("liteorm_service_invoke", InvokeArgs("McpSecureService", "publicPing"));
             Assert.Equal("public-pong", publicCall["result"]!.GetValue<string>());
+        }
+
+        [Fact]
+        public async Task ServiceInvoke_ShouldResolveScopedUserContextInSameScopeAsService()
+        {
+            var userContext = new TestUserContext { UserPrincipal = new TestPrincipal(true, "Admin") };
+            await using var host = await McpTestHost.CreateAsync(
+                enableWrite: true,
+                configureServices: services =>
+                {
+                    services.AddScoped<IUserContext>(_ => userContext);
+                    services.AddScoped<IMcpSecureService, McpSecureService>();
+                },
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            var allowed = await host.CallToolSuccessAsync("liteorm_service_invoke", InvokeArgs("McpSecureService", "ping"));
+            Assert.Equal("pong", allowed["result"]!.GetValue<string>());
         }
     }
 }

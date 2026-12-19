@@ -67,7 +67,7 @@ namespace LiteOrm.Mcp
         /// <summary>工具参数访问器。</summary>
         public LiteOrmMcpArguments Arguments { get; }
 
-        /// <summary>宿主服务提供者；非 DI 宿主为 <c>null</c>。</summary>
+        /// <summary>当前调用独立 DI 作用域的服务提供者（仅处理器执行期间有效）；非 DI 宿主为 <c>null</c>。</summary>
         public IServiceProvider? Services { get; }
 
         /// <summary>请求取消令牌。</summary>
@@ -92,7 +92,7 @@ namespace LiteOrm.Mcp
         /// <summary>URI 模板匹配出的变量。</summary>
         public IReadOnlyDictionary<string, string> Variables { get; }
 
-        /// <summary>宿主服务提供者；非 DI 宿主为 <c>null</c>。</summary>
+        /// <summary>当前读取独立 DI 作用域的服务提供者（仅处理器执行期间有效）；非 DI 宿主为 <c>null</c>。</summary>
         public IServiceProvider? Services { get; }
     }
 }

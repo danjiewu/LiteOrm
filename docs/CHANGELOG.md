@@ -5,11 +5,16 @@
 ### 破坏性变更
 
 - **MCP 写门控改为 `ToolFilter`**：移除 `LiteOrmMcpOptions.EnableWriteOperations`，改用 `ToolFilter`（默认只读）；CLI 保留 `--allow-write`。
+- **MCP `ToolFilter` 覆盖全部网关方法**：`ToolFilter` 现在同时守卫所有读、写与服务调用网关方法（默认 `null` 仍放行读工具、拒绝写工具与 `liteorm_service_invoke`）；未通过时抛出 `McpToolException`（`errorCode = tool_disabled`）。仅做静态工具名筛选，不提供按请求授权。
+- **MCP 目录名称解析默认白名单**：实体、服务与泛型方法类型参数默认仅在目录内解析，不再回退全局 `TypeResolverHelper`；新增 `LiteOrmMcpOptions.UseGlobalType`（默认 `false`），开启后沿用全局回退并保留 `EntityFilter` / `ServiceFilter` 约束。
+- **`IUserContext` 迁移**（`LiteOrm.Common` / `LiteOrm.DependencyInjection` / `LiteOrm.Remote.Server`）：`IUserContext` 从 `LiteOrm.DependencyInjection` 移至 `LiteOrm.Common`（命名空间仍为 `LiteOrm.Service`）；MCP 网关直接解析用户上下文，移除反射查找。
 
 ### 新特性与改进
 
 - **MCP 扩展与元数据**：支持自定义/覆盖工具与资源（`AddTool` / `AddResource`、宿主 DI、`liteorm://expr-format`）；实体元数据新增表级 `indexes[]` 与 `liteorm_describe_entity_relations` 关联查询；新增 `SearchAsDict` / `SearchOneAsDict` 字典投影查询。
 - **MCP 数据访问与安全**：数据访问改用异步服务接口；契约 JSON 字段统一为 `JsonElement`；`liteorm_validate_expr` 仅校验语法；`[ServicePermission]` 改为 fail-closed；补充结构化错误、写操作/服务调用审计日志、`orderBy` 字段校验、`skipped[]` 与输出保护。
+- **MCP 架构加固**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：自定义工具与资源每次调用创建独立异步 DI 作用域，可安全解析并自动释放 scoped 服务；`IUserContext` 与目标服务同作用域解析；预构建实体/服务名称字典与泛型服务缓存，缓存 `TableDefinition`、资源模板正则与工具列表。
+- **MCP 错误码与输出限制**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：错误码约定补充 `tool_disabled` / `output_too_large` / `ambiguous` 并正确填充 `McpToolError.Field`；`MaxOutputCharacters` 覆盖所有数据工具（`liteorm_query` / `liteorm_query_dynamic` / `liteorm_count` / `liteorm_get`）与所有资源读取，超限返回 `output_too_large` 不截断；`MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` 注册时校验为正数。
 - **内置服务描述**：补全实体查询/更改服务接口及方法的描述与可空标注。
 
 ***

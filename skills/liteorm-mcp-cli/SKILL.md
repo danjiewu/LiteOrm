@@ -78,7 +78,7 @@ stdio 代理常用启动参数：
 约定：
 - 每个示例给出工具名与 `arguments` 参数对象；通过 MCP 客户端调用对应工具并传入该参数对象即可，返回结果为 JSON。
 - 工具返回 JSON 结果；若客户端仅以文本展示，则解析文本中的 JSON。对象结果同时通过 `structuredContent` 返回（客户端支持时可直接读取）。
-- 工具业务/参数错误通过结果中的 `isError=true` 返回：`content[0].text` 为错误消息 `message`，`structuredContent` 为 `McpToolError { errorCode, message, hint?, field? }`（`errorCode` 例如 `invalid_argument`/`not_found`/`forbidden`/`operation_not_allowed`/`internal_error`），按 `errorCode` 与 `hint` 修正后重试；未知工具名、无效资源 URI 等协议级错误返回 MCP error（`Invalid params`）。
+- 工具业务/参数错误通过结果中的 `isError=true` 返回：`content[0].text` 为错误消息 `message`，`structuredContent` 为 `McpToolError { errorCode, message, hint?, field? }`（`errorCode` 约定为 `invalid_argument`（`field` 指出出错参数）/`not_found`/`forbidden`/`tool_disabled`/`output_too_large`/`ambiguous`/`operation_not_allowed`/`internal_error`），按 `errorCode`、`field` 与 `hint` 修正后重试；未知工具名、无效资源 URI 等协议级错误返回 MCP error（`Invalid params`）。
 - 若服务端下发业务约束说明（`instructions`），其中可能包含写前确认、禁止改价等要求，必须遵守。
 - JSON 参数（`filter`、`expr`、`selectExpr`、`updateExpr`、`arguments`）既可直接传 JSON 对象（`arguments` 也可传数组），也可传 JSON 字符串；服务端统一归一化为 `JsonElement`，推荐直接传对象，避免二次转义。
 - `entity` 参数推荐使用 `liteorm_list_entities` 返回的基础实体短名 `entityType`（尤其是写操作，写操作仍使用基础实体类型）；查询类工具也可传对应的视图短名 `viewType` 或类型全名，并会自动优先使用视图类型。Expr 的 `$table` / `$update.$table` 可省略，默认使用 `entity` 对应的类型（查询类优先 `viewType`，写操作使用基础实体）；显式指定时使用 `liteorm_list_entities` 返回的基础实体 `fullName`。
@@ -282,7 +282,7 @@ stdio 代理常用启动参数：
 - `selectExpr` 顶层结构中 `$select` 的值是源片段，`Selects` 与 `$select` 同级；不要将 `Selects` 放进 `$select` 的值对象内部。
 - `Section` 提供分页；返回的 `skip` 默认 0，`take` 始终为实际生效值（无 `Section` 或未提供有效 `Take` 时取 `MaxRows` 上限，有 `Section` 时截断到上限）。`count` 为当页行数，`total` 仅在 `includeTotal=true` 时返回。
 - 字典结果键保持投影别名/列名大小写；`resultType` 为基础类型（如 `string`、`int`）时 `items` 为标量数组（如 `["alice","bob"]`），仅读取结果集第 0 列，因此必须只投影一列（`Selects` 多于一项会明确报错）；`resultType` 传入自定义类型、实体名或其他不支持的值不会报错，而是按字典行返回。
-- 动态查询同样受 `MaxRows` 限制：`selectExpr` 未带 `Section` 时自动附加 `Section(0, MaxRows)`，已有 `Section` 的 `take` 会截断到上限；投影项总数（含 `NextSelects`）不能超过 `MaxSelectItems`（默认 64）；结果 `items` 序列化后的字符数不能超过 `MaxOutputCharacters`（默认 1,000,000，超限返回错误不截断）。
+- 动态查询同样受 `MaxRows` 限制：`selectExpr` 未带 `Section` 时自动附加 `Section(0, MaxRows)`，已有 `Section` 的 `take` 会截断到上限；投影项总数（含 `NextSelects`）不能超过 `MaxSelectItems`（默认 64）；所有数据工具（`liteorm_query`/`liteorm_query_dynamic`/`liteorm_count`/`liteorm_get`）与资源读取输出序列化后的字符数不能超过 `MaxOutputCharacters`（默认 1,000,000），超限返回 `output_too_large` 错误不截断（资源读取以 MCP 协议错误返回，消息包含 `output_too_large` 与 `MaxOutputCharacters`）。
 
 默认按字典读取（省略 `resultType`）：
 
@@ -991,11 +991,12 @@ LiteOrm 为各数据库注册了常用函数处理器；未注册函数走默认
 - **`LIKE` 与 `CONTAINS` 混淆**：`contains`/`startswith`/`endswith` 自动加通配符并转义；`like` 需自行提供 `%`/`_` 模式。
 - **`Substring`/`IndexOf` 索引偏移错误**：按 0 基书写，引擎/方言处理器负责转换，不要手动 +1/-1。
 - **`liteorm_query_dynamic` 报 SelectExpr 错误**：`selectExpr` 必须是完整 SelectExpr（含至少一个 `Selects`），不能传 LogicExpr/filter；`resultType` 仅支持基础标量类型（别名如 `string`/`int`、`System.*` 简单名如 `Int32`/`DateTime`；标量只取第 0 列且 `Selects` 必须恰好一项）；省略 `resultType` 或传入自定义 DTO、实体名、未知类型等其他值时按字典方式返回（`SearchAsDict`），需要字典结果时直接省略 `resultType`；$table 可省略并默认使用 `entity` 对应类型，显式指定时用 `liteorm_list_entities` 返回的基础实体 `fullName`。
-- **`liteorm_query_dynamic` 报投影项或输出超限**：`SelectExpr` 投影项总数超过 `MaxSelectItems`，或结果 `items` JSON 超过 `MaxOutputCharacters`；减少投影列、收窄列类型或降低 `MaxRows`；动态查询未带 `Section` 时默认只返回 `MaxRows` 行。
+- **`liteorm_query_dynamic` 报投影项超限**：`SelectExpr` 投影项总数超过 `MaxSelectItems`；减少投影列或收窄投影范围。
+- **数据工具或资源读取报 `output_too_large`**：结果序列化后超过 `MaxOutputCharacters`（覆盖所有数据工具与资源读取，不截断）；减少投影列、收窄列类型、降低 `MaxRows` 或缩减资源读取范围；动态查询未带 `Section` 时默认只返回 `MaxRows` 行。
 - **`id` 找不到记录**：单主键传标量；复合主键按 `primaryKeyColumns` 顺序传数组；数字主键不要传成带空格的字符串。
-- **写工具不存在**：服务端 `ToolFilter` 未允许该写工具（默认 `ToolFilter=null` 只读）或 stdio 代理未加 `--allow-write`；只读场景不要尝试写。`liteorm_service_invoke` 同样只在服务端 `ToolFilter` 允许且代理带 `--allow-write` 时暴露。
+- **工具不存在或直接调用网关方法报 `tool_disabled`**：服务端 `ToolFilter` 未允许该工具（默认 `ToolFilter=null` 只读：读工具放行，写工具与 `liteorm_service_invoke` 拒绝）；`ToolFilter` 同时约束所有读/写/服务调用网关方法且仅按工具名静态筛选，不提供按请求授权；写工具还需 stdio 代理带 `--allow-write`。只读场景不要尝试写，按 `tool_disabled` 停止调用对应工具。
 - **`liteorm_service_invoke` 报未注册服务**：服务实现未在服务端 DI 容器注册（需通过 `AddLiteOrm()` 的 `[AutoRegister]` 自动注册或手动注册实现类）。
-- **`liteorm_service_invoke` 报参数/方法错误**：先用 `liteorm_describe_service` 核对 `methods[].name`、参数名与类型；`CancellationToken` 不要传；泛型方法写成 `Method<Type>`，自定义类型需可被服务端类型解析器解析或使用全名。
+- **`liteorm_service_invoke` 报参数/方法错误**：先用 `liteorm_describe_service` 核对 `methods[].name`、参数名与类型；`CancellationToken` 不要传；泛型方法写成 `Method<Type>`，类型参数默认仅从目录白名单解析（服务端未开启 `UseGlobalType` 时，自定义类型需列入目录或使用目录内全名）；方法别名冲突时返回 `ambiguous`（`field=method`）。
 - **`liteorm_service_invoke` 报权限不足**：`[ServicePermission]` 要求已认证用户及指定角色；检查宿主是否注册 `IUserContext` 且当前作用域可用、用户主体已认证、角色匹配（声明 `[ServicePermission]` 且非 `AllowAnonymous` 时，未注册或不可用 `IUserContext` 会直接拒绝，fail-closed）。
 - **`liteorm_query` 报未知 `orderBy` 字段**：错误 `message` 会列出可用字段；按错误提示或 `liteorm_describe_entity` 的 `columns[].propertyName` 修正，不要猜测字段名。
 - **校验通过但查询仍报字段错误**：`liteorm_validate_expr` 只校验语法/结构，不校验列名；先对照 `liteorm_describe_entity` 的 `columns[].propertyName` 核对属性名。

@@ -1,8 +1,10 @@
 using LiteOrm.Common;
 using LiteOrm.Service;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -16,8 +18,10 @@ namespace LiteOrm.Mcp
         private readonly JsonSerializerOptions _jsonOptions;
         private readonly JsonSerializerOptions _indentedJsonOptions;
         private readonly IServiceProvider? _services;
+        private readonly IServiceScopeFactory? _scopeFactory;
         private readonly IReadOnlyList<LiteOrmMcpToolDefinition> _tools;
-        private readonly IReadOnlyList<Tool> _sdkTools;
+        private readonly Dictionary<string, LiteOrmMcpToolDefinition> _toolsByName;
+        private readonly List<Tool> _sdkTools;
 
         public LiteOrmMcpTools(
             ILiteOrmMcpGateway gateway,
@@ -27,6 +31,7 @@ namespace LiteOrm.Mcp
             _ = gateway ?? throw new ArgumentNullException(nameof(gateway));
             if (options is null) throw new ArgumentNullException(nameof(options));
             _services = services;
+            _scopeFactory = services?.GetService(typeof(IServiceScopeFactory)) as IServiceScopeFactory;
             _jsonOptions = options.JsonSerializerOptions;
             _indentedJsonOptions = new JsonSerializerOptions(options.JsonSerializerOptions)
             {
@@ -34,6 +39,7 @@ namespace LiteOrm.Mcp
                 TypeInfoResolver = options.JsonSerializerOptions.TypeInfoResolver,
             };
             _tools = BuildDefinitions(gateway, options);
+            _toolsByName = _tools.ToDictionary(t => t.Name, StringComparer.Ordinal);
             _sdkTools = _tools.Select(t => new Tool
             {
                 Name = t.Name,
@@ -44,7 +50,7 @@ namespace LiteOrm.Mcp
 
         public ValueTask<ListToolsResult> ListToolsAsync(RequestContext<ListToolsRequestParams> context, CancellationToken cancellationToken)
         {
-            return ValueTask.FromResult(new ListToolsResult { Tools = _sdkTools.ToList() });
+            return ValueTask.FromResult(new ListToolsResult { Tools = _sdkTools });
         }
 
         public async ValueTask<CallToolResult> CallToolAsync(RequestContext<CallToolRequestParams> context, CancellationToken cancellationToken)
@@ -54,14 +60,21 @@ namespace LiteOrm.Mcp
             if (string.IsNullOrWhiteSpace(toolName))
                 throw new McpProtocolException("Invalid params: 'name' is required.", McpErrorCode.InvalidParams);
 
-            var tool = _tools.FirstOrDefault(t => string.Equals(t.Name, toolName, StringComparison.Ordinal));
-            if (tool is null)
+            if (!_toolsByName.TryGetValue(toolName, out var tool))
                 throw new McpProtocolException($"Unknown tool: {toolName}", McpErrorCode.InvalidParams);
 
-            var args = new LiteOrmMcpArguments(parameters?.Arguments);
-            var toolContext = new LiteOrmMcpToolContext(args, _services, cancellationToken);
+            AsyncServiceScope? scope = null;
             try
             {
+                IServiceProvider? callServices = _services;
+                if (_scopeFactory is not null)
+                {
+                    scope = _scopeFactory.CreateAsyncScope();
+                    callServices = scope.Value.ServiceProvider;
+                }
+
+                var args = new LiteOrmMcpArguments(parameters?.Arguments);
+                var toolContext = new LiteOrmMcpToolContext(args, callServices, cancellationToken);
                 var payload = await tool.Handler(toolContext, cancellationToken).ConfigureAwait(false);
                 return BuildResult(payload);
             }
@@ -72,6 +85,11 @@ namespace LiteOrm.Mcp
             catch (Exception ex)
             {
                 return BuildErrorResult(ex);
+            }
+            finally
+            {
+                if (scope.HasValue)
+                    await scope.Value.DisposeAsync().ConfigureAwait(false);
             }
         }
 
@@ -128,13 +146,16 @@ namespace LiteOrm.Mcp
 
         private CallToolResult BuildErrorResult(Exception ex)
         {
-            var (errorCode, hint) = ex switch
+            var (errorCode, hint, field) = ex switch
             {
-                ArgumentException or JsonException => ("invalid_argument", "Check the tool arguments and their JSON shape."),
-                KeyNotFoundException => ("not_found", "Use the metadata tools to discover valid entity, service, and method names."),
-                ServicePermissionException or UnauthorizedAccessException => ("forbidden", "Provide credentials with the required role."),
-                InvalidOperationException => ("operation_not_allowed", "Check the server ToolFilter and LiteOrm configuration."),
-                _ => ("internal_error", null),
+                McpToolException toolError => (toolError.ErrorCode, toolError.Hint, toolError.Field),
+                LiteOrmMcpValidationException validationError => ("invalid_argument", "Check the tool arguments and their JSON shape.", validationError.Field),
+                ArgumentException or JsonException => ("invalid_argument", "Check the tool arguments and their JSON shape.", (ex as ArgumentException)?.ParamName),
+                KeyNotFoundException => ("not_found", "Use the metadata tools to discover valid entity, service, and method names.", null),
+                AmbiguousMatchException => ("ambiguous", "Use a more specific method name or [ServiceMethod(MethodName=...)] alias.", "method"),
+                ServicePermissionException or UnauthorizedAccessException => ("forbidden", "Provide credentials with the required role.", null),
+                InvalidOperationException => ("operation_not_allowed", "Check the server ToolFilter and LiteOrm configuration.", null),
+                _ => ("internal_error", null, null),
             };
 
             var error = new McpToolError
@@ -142,6 +163,7 @@ namespace LiteOrm.Mcp
                 ErrorCode = errorCode,
                 Message = ex.Message,
                 Hint = hint,
+                Field = field,
             };
             var structured = JsonSerializer.SerializeToElement(error, _jsonOptions.GetTypeInfo(typeof(McpToolError)));
             return new CallToolResult
@@ -334,7 +356,7 @@ namespace LiteOrm.Mcp
                 Handler = async (ctx, ct) => await gateway.QueryDynamicEntitiesAsync(new DynamicQueryRequest
                 {
                     Entity = ctx.Arguments.RequireString("entity"),
-                    SelectExpr = ctx.Arguments.GetSelectExpr("selectExpr") ?? throw new ArgumentException("Argument 'selectExpr' is required."),
+                    SelectExpr = ctx.Arguments.GetSelectExpr("selectExpr") ?? throw new LiteOrmMcpValidationException("selectExpr", "Argument 'selectExpr' is required."),
                     ResultType = ctx.Arguments.GetString("resultType"),
                     TableArgs = ctx.Arguments.GetStringArray("tableArgs"),
                     IncludeTotal = ctx.Arguments.GetBool("includeTotal"),
@@ -443,12 +465,12 @@ namespace LiteOrm.Mcp
         private static JsonElement GetExprArgument(LiteOrmMcpArguments args)
         {
             if (!args.TryGet("expr", out var value))
-                throw new ArgumentException("Argument 'expr' is required.");
+                throw new LiteOrmMcpValidationException("expr", "Argument 'expr' is required.");
             if (value.ValueKind != JsonValueKind.String) return value.Clone();
 
             var text = value.GetString();
             if (string.IsNullOrWhiteSpace(text))
-                throw new ArgumentException("Argument 'expr' is required.");
+                throw new LiteOrmMcpValidationException("expr", "Argument 'expr' is required.");
             try
             {
                 using var document = JsonDocument.Parse(text);

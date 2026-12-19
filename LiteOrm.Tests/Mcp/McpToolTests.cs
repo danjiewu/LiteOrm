@@ -516,13 +516,46 @@ namespace LiteOrm.Tests.Mcp
                     new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), null),
                     Expr.Prop("Name").As("Name"),
                     Expr.Prop("Age").As("Age"));
-                var (outputError, _, outputText) = await smallOutputHost.CallToolAsync("liteorm_query_dynamic", new JsonObject
+                var (outputError, outputStructured, outputText) = await smallOutputHost.CallToolAsync("liteorm_query_dynamic", new JsonObject
                 {
                     ["entity"] = SqliteTestUser,
                     ["selectExpr"] = JsonSerializer.Serialize<Expr>(outputSelect),
                 });
                 Assert.True(outputError);
                 Assert.Contains("MaxOutputCharacters", outputText);
+                Assert.Equal("output_too_large", outputStructured!["errorCode"]!.GetValue<string>());
+
+                // 普通查询同样受 MaxOutputCharacters 限制
+                var (queryError, queryStructured, queryText) = await smallOutputHost.CallToolAsync("liteorm_query", new JsonObject
+                {
+                    ["entity"] = SqliteTestUser,
+                });
+                Assert.True(queryError);
+                Assert.Contains("MaxOutputCharacters", queryText);
+                Assert.Equal("output_too_large", queryStructured!["errorCode"]!.GetValue<string>());
+
+                // 单条读取同样受 MaxOutputCharacters 限制
+                var (getError, getStructured, getText) = await smallOutputHost.CallToolAsync("liteorm_get", Args(("entity", SqliteTestUser), ("id", 1)));
+                Assert.True(getError);
+                Assert.Contains("MaxOutputCharacters", getText);
+                Assert.Equal("output_too_large", getStructured!["errorCode"]!.GetValue<string>());
+            }
+
+            // 计数结果同样受 MaxOutputCharacters 限制
+            await using (var tinyOutputHost = await McpTestHost.CreateAsync(
+                enableWrite: true,
+                configure: options => options.MaxOutputCharacters = 8,
+                cancellationToken: ct))
+            {
+                await tinyOutputHost.CallToolSuccessAsync("liteorm_insert", new JsonObject
+                {
+                    ["entity"] = SqliteTestUser,
+                    ["data"] = new JsonObject { ["name"] = "bob", ["age"] = 30, ["createTime"] = "2024-01-02T03:04:05" },
+                });
+                var (countError, countStructured, countText) = await tinyOutputHost.CallToolAsync("liteorm_count", Args(("entity", SqliteTestUser)));
+                Assert.True(countError);
+                Assert.Contains("MaxOutputCharacters", countText);
+                Assert.Equal("output_too_large", countStructured!["errorCode"]!.GetValue<string>());
             }
         }
 
@@ -542,12 +575,13 @@ namespace LiteOrm.Tests.Mcp
         {
             await using var host = await McpTestHost.CreateAsync(enableWrite: false, cancellationToken: TestContext.Current.CancellationToken);
 
-            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            var disabled = await Assert.ThrowsAsync<McpToolException>(async () =>
                 await host.Gateway.InsertEntityAsync(new InsertRequest
                 {
                     Entity = SqliteTestUser,
                     Data = JsonDocument.Parse("{\"name\":\"x\",\"age\":1,\"createTime\":\"2024-01-01T00:00:00\"}").RootElement.Clone(),
                 }, TestContext.Current.CancellationToken));
+            Assert.Equal("tool_disabled", disabled.ErrorCode);
 
             var ex = await Assert.ThrowsAsync<McpProtocolException>(async () =>
                 await host.CallToolRawAsync("liteorm_insert", Args(("entity", SqliteTestUser), ("data", new JsonObject { ["name"] = "x" }))));
