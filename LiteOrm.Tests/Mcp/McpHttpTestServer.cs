@@ -41,7 +41,7 @@ namespace LiteOrm.Tests.Mcp
             {
                 options.Assemblies = new[] { typeof(McpTestHost).Assembly };
                 options.EntityTypes = new[] { typeof(Models.SqliteTestUser) };
-                options.EnableWriteOperations = enableWrite;
+                options.ToolFilter = enableWrite ? static _ => true : null;
                 options.MaxRows = 50;
             });
             builder.Services.AddRemoteServer(options =>

@@ -44,7 +44,7 @@ namespace LiteOrm.Tests.Mcp
             CancellationToken cancellationToken = default)
         {
             var serverOptions = new McpServerOptions();
-            LiteOrmMcpServerBuilder.Apply(serverOptions, gateway, options);
+            LiteOrmMcpServerBuilder.Apply(serverOptions, gateway, options, services);
 
             var clientToServer = new Pipe();
             var serverToClient = new Pipe();
@@ -128,7 +128,7 @@ namespace LiteOrm.Tests.Mcp
             {
                 options.Assemblies = new[] { typeof(McpTestHost).Assembly };
                 options.EntityTypes = new[] { typeof(SqliteTestUser) };
-                options.EnableWriteOperations = enableWrite;
+                options.ToolFilter = enableWrite ? static _ => true : null;
                 options.MaxRows = 50;
                 configure?.Invoke(options);
             });

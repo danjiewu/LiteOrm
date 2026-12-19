@@ -17,6 +17,26 @@ namespace LiteOrm.Mcp
         public const string DefaultServerName = "liteorm-mcp";
 
         /// <summary>
+        /// 默认返回给客户端的引导说明。
+        /// </summary>
+        public const string DefaultInstructions =
+            "LiteOrm MCP server. Use liteorm_list_entities and liteorm_describe_entity to discover schemas, "
+            + "read liteorm://expr-format for Expr JSON syntax, and use liteorm_validate_expr before querying. "
+            + "Write operations and custom service invocation are disabled unless allowed by the host ToolFilter.";
+
+        /// <summary>
+        /// 默认不允许通过筛选的内置写/服务调用工具名。
+        /// </summary>
+        private static readonly HashSet<string> DeniedByDefaultTools = new(StringComparer.Ordinal)
+        {
+            "liteorm_insert",
+            "liteorm_update",
+            "liteorm_delete",
+            "liteorm_update_where",
+            "liteorm_service_invoke",
+        };
+
+        /// <summary>
         /// MCP 服务端名称（<c>serverInfo.name</c>）。
         /// </summary>
         public string ServerName { get; set; } = DefaultServerName;
@@ -36,9 +56,9 @@ namespace LiteOrm.Mcp
         }
 
         /// <summary>
-        /// 返回给客户端的引导说明（<c>initialize.instructions</c>）。
+        /// 返回给客户端的引导说明（<c>initialize.instructions</c>）。默认提供精简引导，显式设为 <c>null</c> 可关闭。
         /// </summary>
-        public string? Instructions { get; set; }
+        public string? Instructions { get; set; } = DefaultInstructions;
 
         /// <summary>
         /// 用于扫描实体（<see cref="TableAttribute"/>）与服务（<see cref="ServiceAttribute"/>）接口的程序集列表。
@@ -70,10 +90,45 @@ namespace LiteOrm.Mcp
         public Func<MethodInfo, bool>? MethodFilter { get; set; }
 
         /// <summary>
-        /// 是否启用写操作（insert / update / delete / update-where）以及自定义服务方法调用（liteorm_service_invoke）。
-        /// 默认为 <c>false</c>：只暴露元数据、Expr 校验与只读数据访问工具。
+        /// 工具筛选委托：按工具名决定是否暴露与允许调用，筛选逻辑由调用方控制。
+        /// 为 <c>null</c> 时采用默认只读策略：放行内置只读工具与自定义工具，拒绝内置写工具和 <c>liteorm_service_invoke</c>。
+        /// 工具列表暴露与网关写操作/服务调用守卫共用该判断。
         /// </summary>
-        public bool EnableWriteOperations { get; set; }
+        public Func<string, bool>? ToolFilter { get; set; }
+
+        /// <summary>
+        /// 自定义 MCP 工具集合。同名定义覆盖内置工具。
+        /// </summary>
+        public IList<LiteOrmMcpToolDefinition> Tools { get; } = new List<LiteOrmMcpToolDefinition>();
+
+        /// <summary>
+        /// 自定义 MCP 资源集合。同名 URI/模板覆盖内置资源。
+        /// </summary>
+        public IList<LiteOrmMcpResourceDefinition> Resources { get; } = new List<LiteOrmMcpResourceDefinition>();
+
+        /// <summary>
+        /// 添加自定义 MCP 工具。
+        /// </summary>
+        public LiteOrmMcpOptions AddTool(LiteOrmMcpToolDefinition tool)
+        {
+            Tools.Add(tool ?? throw new ArgumentNullException(nameof(tool)));
+            return this;
+        }
+
+        /// <summary>
+        /// 添加自定义 MCP 资源。
+        /// </summary>
+        public LiteOrmMcpOptions AddResource(LiteOrmMcpResourceDefinition resource)
+        {
+            Resources.Add(resource ?? throw new ArgumentNullException(nameof(resource)));
+            return this;
+        }
+
+        /// <summary>
+        /// 判断指定工具是否被允许暴露和调用。
+        /// </summary>
+        public bool IsToolEnabled(string toolName)
+            => ToolFilter is null ? !DeniedByDefaultTools.Contains(toolName) : ToolFilter(toolName);
 
         /// <summary>
         /// 单次查询允许返回的最大行数（<c>take</c> 上限与默认值）。默认为 200。
@@ -87,6 +142,7 @@ namespace LiteOrm.Mcp
 
         /// <summary>
         /// 动态投影查询结果 <c>items</c> 序列化为 JSON 后允许的最大字符数；超过时返回错误而不截断。默认为 1,000,000。
+        /// 该限制用于防止输出过大。
         /// </summary>
         public int MaxOutputCharacters { get; set; } = 1_000_000;
 
@@ -113,7 +169,7 @@ namespace LiteOrm.Mcp
 
         internal LiteOrmMcpOptions Clone()
         {
-            return new LiteOrmMcpOptions
+            var clone = new LiteOrmMcpOptions
             {
                 ServerName = ServerName,
                 ServerVersion = ServerVersion,
@@ -123,12 +179,15 @@ namespace LiteOrm.Mcp
                 EntityFilter = EntityFilter,
                 ServiceFilter = ServiceFilter,
                 MethodFilter = MethodFilter,
-                EnableWriteOperations = EnableWriteOperations,
+                ToolFilter = ToolFilter,
                 MaxRows = MaxRows,
                 MaxSelectItems = MaxSelectItems,
                 MaxOutputCharacters = MaxOutputCharacters,
                 JsonSerializerOptions = JsonSerializerOptions,
             };
+            foreach (var tool in Tools) clone.Tools.Add(tool);
+            foreach (var resource in Resources) clone.Resources.Add(resource);
+            return clone;
         }
     }
 }

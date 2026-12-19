@@ -15,7 +15,8 @@ namespace LiteOrm.Mcp
         /// <param name="serverOptions">SDK MCP 服务端选项。</param>
         /// <param name="gateway">LiteOrm MCP 网关。</param>
         /// <param name="options">LiteOrm MCP 选项。</param>
-        public static void Apply(McpServerOptions serverOptions, ILiteOrmMcpGateway gateway, LiteOrmMcpOptions options)
+        /// <param name="services">可选宿主服务提供者，用于自定义工具/资源访问 DI 服务。</param>
+        public static void Apply(McpServerOptions serverOptions, ILiteOrmMcpGateway gateway, LiteOrmMcpOptions options, IServiceProvider? services = null)
         {
             if (serverOptions is null) throw new ArgumentNullException(nameof(serverOptions));
             if (gateway is null) throw new ArgumentNullException(nameof(gateway));
@@ -27,11 +28,11 @@ namespace LiteOrm.Mcp
                 Version = options.ServerVersion,
             };
 
-            if (!string.IsNullOrWhiteSpace(options.Instructions))
+            if (options.Instructions is not null)
                 serverOptions.ServerInstructions = options.Instructions;
 
-            var tools = new LiteOrmMcpTools(gateway, options);
-            var resources = new LiteOrmMcpResources(gateway, options);
+            var tools = new LiteOrmMcpTools(gateway, options, services: services);
+            var resources = new LiteOrmMcpResources(gateway, options, services: services);
             serverOptions.Handlers = new McpServerHandlers
             {
                 ListToolsHandler = tools.ListToolsAsync,

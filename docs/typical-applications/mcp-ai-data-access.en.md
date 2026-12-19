@@ -130,8 +130,10 @@ builder.Services.AddLiteOrmMcpGateway(options =>
     options.Assemblies = new[] { typeof(Order).Assembly };
     options.EntityTypes = new[] { typeof(Order), typeof(OrderNote) };
     options.MaxRows = 50;
-    // This phase enables OrderNote writes; for strict read-only mode set false to hide write tools
-    options.EnableWriteOperations = true;
+    // This phase enables writes (insert) only: keep read-only tools and liteorm_insert, deny update/delete/update-where and service invocation;
+    // keep ToolFilter = null (the default) for strict read-only mode
+    options.ToolFilter = name => name != "liteorm_update" && name != "liteorm_delete"
+        && name != "liteorm_update_where" && name != "liteorm_service_invoke";
     options.Instructions =
         "You are an after-sales data assistant. Before querying, call liteorm_list_entities / liteorm_describe_entity to confirm entities and fields; "
         + "always validate filters with liteorm_validate_expr; "
@@ -178,9 +180,9 @@ public sealed class HttpUserContext : IUserContext
 
 Notes:
 
-- In the example, agent/supervisor identities carry `SupportAgent` / `SupportSupervisor` roles, while the `report-bot-key` identity (`ReportBot`) receives 403 on business endpoints. If the report bot needs queries, deploy a separate read-only instance with `EnableWriteOperations = false` that accepts only `ReportBot`.
-- If production requires "AI may add notes only, never modify order amount/status or delete orders", do not rely only on prompts: split read-only and controlled-write instances, or expose controlled business service methods; grant database accounts only the necessary permissions. `EnableWriteOperations` is a feature switch, not field-level authorization.
-- `LiteOrmMcpOptions.Instructions` carries the business rules delivered during `initialize`, helping the AI follow "inspect schema first, validate filters first, confirm before writes, never modify amounts or delete orders".
+- In the example, agent/supervisor identities carry `SupportAgent` / `SupportSupervisor` roles, while the `report-bot-key` identity (`ReportBot`) receives 403 on business endpoints. If the report bot needs queries, deploy a separate read-only instance with the default `ToolFilter = null` that accepts only `ReportBot`.
+- If production requires "AI may add notes only, never modify order amount/status or delete orders", do not rely only on prompts: use `ToolFilter` to allow only the required tools (the example only allows `liteorm_insert`), or split read-only and controlled-write instances, or expose controlled business service methods; grant database accounts only the necessary permissions. `ToolFilter` only controls tool exposure and invocation by tool name, not field-level authorization.
+- `LiteOrmMcpOptions.Instructions` carries the business rules delivered during `initialize`, helping the AI follow "inspect schema first, validate filters first, confirm before writes, never modify amounts or delete orders"; the server provides concise guidance by default, which can be overridden or disabled by setting it to `null`.
 
 ## 4. AI Client Configuration
 
@@ -218,7 +220,7 @@ If the desktop client can only use local stdio MCP and cannot reach the internal
 }
 ```
 
-> Write tools require `--allow-write` on the CLI side and `EnableWriteOperations = true` on the server. For lookup-only assistants, remove `--allow-write` and configure the server as read-only.
+> Write tools require `--allow-write` on the CLI side and the server `ToolFilter` to allow the corresponding tools. For lookup-only assistants, remove `--allow-write` and keep the server `ToolFilter = null` (the default read-only mode).
 
 ## 5. Example Conversation and Tool Calls
 
@@ -235,7 +237,7 @@ The summary returns `Order` and `OrderNote` (with `tableName`, `primaryKeyColumn
 
 ### 5.2 Step 2: Validate the Query Filter
 
-The agent says: "Find Zhang San's orders that have not shipped yet." The AI turns the intent into Expr JSON and calls `liteorm_validate_expr`:
+The agent says: "Find Zhang San's orders that have not shipped yet." The AI turns the intent into Expr JSON (accepted as a JSON object or a JSON string) and calls `liteorm_validate_expr`:
 
 ```json
 // tools/call: liteorm_validate_expr
@@ -245,7 +247,7 @@ The agent says: "Find Zhang San's orders that have not shipped yet." The AI turn
 }
 ```
 
-After `{ "valid": true, "exprType": "..." }` is returned, the AI executes the query. If a field name is wrong, `valid=false` and `error` are returned, and the AI must correct it rather than guessing a query.
+A `{ "valid": true, "exprType": "..." }` result only means the syntax/structure is valid (this tool does not validate column/property names); the AI must still verify `columns[].propertyName` via `liteorm_describe_entity` before executing the query. If the syntax/structure is invalid, `valid=false` and `error` are returned, and the AI must correct it rather than guessing a query.
 
 ### 5.3 Step 3: Execute the Read-only Query
 
@@ -299,7 +301,7 @@ The agent confirms: "Add a note to A2026001: customer confirmed by phone that it
 }
 ```
 
-It returns `{ "success": true, "entity": { "id": 101, "orderNo": "A2026001", ... } }`. The server records the authenticated identity from `HttpContext.User` in access logs (production projects can use `IRemoteInvocationInterceptor` or business services for full auditing).
+It returns `{ "success": true, "entity": { "id": 101, "orderNo": "A2026001", ... } }`. The server emits write audit logs through the optional `ILoggerFactory` (tool name, target entity, result, elapsed time) and can correlate the operator identity via `HttpContext.User` (production projects can use `IRemoteInvocationInterceptor` or business services for full auditing).
 
 ### 5.5 Equivalent Operations/Troubleshooting Commands (CLI)
 
@@ -317,7 +319,7 @@ liteorm-cli data query --entity Order \
   --filter '{"&":[{"==":[{"#":"CustomerName"},{"@":"Zhang San"}]},{"==":[{"#":"Status"},{"@":"Pending"}]}]}' \
   --order-by "CreatedAt:desc" --take 5 --include-total
 
-# When writes are enabled on the server and a note is needed:
+# When the server ToolFilter allows writes and a note is needed:
 liteorm-cli data insert --entity OrderNote \
   --data '{"orderNo":"A2026001","content":"Customer confirmed by phone that it ships this afternoon","createdAt":"2026-12-17T10:30:00"}' \
   --allow-write
@@ -327,13 +329,13 @@ The CLI reads `LITEORM_API_KEY` by default (sent in the `X-Api-Key` header). Wit
 
 ## 6. Notes and Production Guidance
 
-1. **Schema first, then query**: the AI must call `liteorm_list_entities` / `liteorm_describe_entity`, then `liteorm_validate_expr`, before querying. Do not let the AI guess table or column names from natural language; `liteorm_validate_expr` reports invalid fields/operators via `isError`/`valid=false`.
-2. **Confirm writes**: `EnableWriteOperations` / `--allow-write` are deployment capability switches, not user confirmation. The assistant should restate the target and content and obtain explicit agent confirmation before `insert/update/delete/update-where`; `delete` requires a primary key or filter.
-3. **User identity and permissions**: each agent has an independent API key, and the server binds a `ClaimsPrincipal` via `ValidateApiKey`; `UseRemoteAuthentication()` writes it to `HttpContext.User`, and `HttpUserContext` forwards it to `[ServicePermission]` and other service-layer checks. For high-risk scenarios, use separate deployments, role policies, and least-privilege database accounts rather than relying on prompts.
-4. **Auditing and field ownership**: in the example, `createdAt` is supplied by the request; if a note must be stamped server-side with the current agent identity (such as `CreatedBy = alice`), fill it in a business service or gateway policy based on `HttpContext.User` instead of trusting AI-supplied usernames. Record `User.Identity.Name`, method, and parameter summaries in `IRemoteInvocationInterceptor` or business services.
+1. **Schema first, then query**: the AI must call `liteorm_list_entities` / `liteorm_describe_entity`, then `liteorm_validate_expr`, before querying. Do not let the AI guess table or column names from natural language; `liteorm_validate_expr` only validates syntax/structure and entity existence (not column names), reporting invalid JSON/operators via `valid=false`; verify column names against `columns[].propertyName` from `liteorm_describe_entity`. Invalid `orderBy` fields return a tool error listing available fields.
+2. **Confirm writes**: `ToolFilter` / `--allow-write` are tool-level capability switches, not user confirmation. The assistant should restate the target and content and obtain explicit agent confirmation before `insert/update/delete/update-where`; `delete` requires a primary key or filter.
+3. **User identity and permissions**: each agent has an independent API key, and the server binds a `ClaimsPrincipal` via `ValidateApiKey`; `UseRemoteAuthentication()` writes it to `HttpContext.User`, and `HttpUserContext` forwards it to `[ServicePermission]` and other service-layer checks. Custom service permissions are fail-closed: when `[ServicePermission]` is declared and not `AllowAnonymous`, a missing or scope-unavailable `IUserContext` rejects the call, so ensure `HttpUserContext` is registered and the user is authenticated with matching roles. For high-risk scenarios, use separate deployments, role policies, and least-privilege database accounts rather than relying on prompts.
+4. **Auditing and field ownership**: in the example, `createdAt` is supplied by the request; if a note must be stamped server-side with the current agent identity (such as `CreatedBy = alice`), fill it in a business service or gateway policy based on `HttpContext.User` instead of trusting AI-supplied usernames. The MCP server emits basic write/service-invocation audit logs through the optional `ILoggerFactory` (tool name, target, result/elapsed time); record `User.Identity.Name`, method, and parameter summaries in `IRemoteInvocationInterceptor` or business services for full auditing.
 5. **Data minimization**: keep `MaxRows` reasonable (50 in the example); route report exports through dedicated report APIs or read-only instances instead of letting the AI pull entire tables. Queries should include constraints such as customer, order number, or status.
 6. **Credential management**: store only API key hashes, support expiry/revocation/rotation, and never write keys to logs or prompts. Use HTTPS for HTTP endpoints; apply gateway authentication and source restrictions even on internal networks.
-7. **Scenario evolution**: when order status updates are needed later, follow the same pattern to enable `EnableWriteOperations` or add controlled business service methods, and split read-only/write instances by role. For general tools and authentication configuration, see [MCP Service](../advanced-topics/mcp.en.md) and [CLI Guide](../advanced-topics/cli.en.md).
+7. **Scenario evolution**: when order status updates are needed later, follow the same pattern to allow the required write tools through `ToolFilter` or add controlled business service methods, and split read-only/write instances by role. For general tools and authentication configuration, see [MCP Service](../advanced-topics/mcp.en.md) and [CLI Guide](../advanced-topics/cli.en.md).
 
 ## Related Links
 

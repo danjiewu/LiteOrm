@@ -2,14 +2,20 @@
 
 ## v8.2.8 (2026-12-18)
 
+### Breaking Changes
+
+- **MCP write gating switched to `ToolFilter`** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`): removed `LiteOrmMcpOptions.EnableWriteOperations` in favor of `ToolFilter` (`Func<string, bool>?`); `null` (the default) is read-only (allows built-in read-only tools and custom tools, denies built-in write tools and `liteorm_service_invoke`), and tool exposure and gateway write/service-invocation guards share the filter; the CLI retains `--allow-write`.
+
 ### New Features
 
 - **MCP table relationship metadata** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`): added `DescribeEntityRelationsAsync` gateway method, `liteorm_describe_entity_relations` tool, `liteorm://relations/{entity}` resource, and CLI `entity relations` command, returning forward and reverse relationships (source/target entities and key property mappings).
+- **MCP extensible tools/resources** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server`): added `LiteOrmMcpToolDefinition` / `LiteOrmMcpResourceDefinition` / `LiteOrmMcpToolContext` / `LiteOrmMcpResourceContext` plus `LiteOrmMcpOptions.Tools` / `Resources` and `AddTool` / `AddResource`, supporting custom tools/resources, same-name overrides of built-ins, and host DI service resolution; added the `liteorm://expr-format` resource (6 built-in resources in total) and default concise `Instructions`; tool failures return structured `McpToolError { errorCode, message, hint?, field? }`.
 - **Dictionary projection queries** (`LiteOrm` / `LiteOrm.Common` / `LiteOrm.Remote`): added `SearchAsDict` / `SearchAsDictAsync`, `SearchOneAsDict` / `SearchOneAsDictAsync`, and DAO `SearchAsDict(SelectExpr / ref ExprString)`, projecting each row to `Dictionary<string, object?>` (keys are column names/aliases, case-insensitive; values are raw column values with `DBNull` mapped to `null`).
 
 ### Improvements
 
 - **Async MCP data access** (`LiteOrm.Remote.Server`): data tools now call the `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>` async interfaces, using an async DI scope per data access and passing `CancellationToken`.
+- **MCP robustness and security hardening** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server`): `McpContracts` JSON fields are all `JsonElement`/`JsonElement?` without the `Json` suffix (tool entries remain compatible with objects/arrays/JSON strings); `liteorm_validate_expr` validates syntax/structure only; `liteorm_query` validates `orderBy` fields and lists available fields; `liteorm_list_entities` returns `skipped[]`; custom service `[ServicePermission]` is fail-closed (rejects when `IUserContext` is missing/unavailable); write operations and service invocation emit audit logs through the optional `ILoggerFactory`; dynamic query `take` returns the actual effective value, relation graphs are cached per catalog, and the `MaxOutputCharacters` error emphasizes output protection.
 - **Built-in service interface descriptions and nullable annotations** (`LiteOrm.Common` / `LiteOrm` / `LiteOrm.Remote` / `LiteOrm.Demo`): completed English `Description` metadata for entity view/mutation service interfaces, methods, and parameters, and corrected nullable type annotations for `GetObject`, `SearchOne`, `SearchOneAs`, their async counterparts, and extension methods.
 
 ***

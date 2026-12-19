@@ -130,8 +130,10 @@ builder.Services.AddLiteOrmMcpGateway(options =>
     options.Assemblies = new[] { typeof(Order).Assembly };
     options.EntityTypes = new[] { typeof(Order), typeof(OrderNote) };
     options.MaxRows = 50;
-    // 本阶段开放 OrderNote 写入；若严格只读，可设为 false 并移除写工具
-    options.EnableWriteOperations = true;
+    // 本阶段仅开放写入（insert）：保留只读工具与 liteorm_insert，拒绝更新/删除/批量更新与服务调用；
+    // 严格只读时保持 ToolFilter = null（默认）即可
+    options.ToolFilter = name => name != "liteorm_update" && name != "liteorm_delete"
+        && name != "liteorm_update_where" && name != "liteorm_service_invoke";
     options.Instructions =
         "你是售后客服数据助手。查询前先调用 liteorm_list_entities / liteorm_describe_entity 确认实体和字段；"
         + "构造条件后先用 liteorm_validate_expr 校验；"
@@ -178,9 +180,9 @@ public sealed class HttpUserContext : IUserContext
 
 说明：
 
-- 示例中客服/主管身份携带 `SupportAgent` / `SupportSupervisor` 角色，`report-bot-key` 绑定的 `ReportBot` 访问业务端点会被 403 拒绝。若报表机器人需要查询，建议单独部署一个 `EnableWriteOperations = false` 的只读实例，只接受 `ReportBot` 角色。
-- 若生产环境要求“AI 只能写备注、不能改订单金额/状态或删除订单”，不要仅依赖 AI 提示词：建议拆分为只读实例 + 受控写入实例，或只开放受控业务服务接口；数据库账号只授予必要权限。`EnableWriteOperations` 是功能开关，不是细粒度字段权限。
-- `LiteOrmMcpOptions.Instructions` 是该场景的业务约束提示，会随 `initialize` 下发给 MCP 客户端，帮助 AI 遵守“先查结构、先校验、写前确认、不改金额/不删单”的流程。
+- 示例中客服/主管身份携带 `SupportAgent` / `SupportSupervisor` 角色，`report-bot-key` 绑定的 `ReportBot` 访问业务端点会被 403 拒绝。若报表机器人需要查询，建议单独部署一个保持默认 `ToolFilter = null` 的只读实例，只接受 `ReportBot` 角色。
+- 若生产环境要求“AI 只能写备注、不能改订单金额/状态或删除订单”，不要仅依赖 AI 提示词：可通过 `ToolFilter` 只放行所需工具（如示例仅放行 `liteorm_insert`），或拆分为只读实例 + 受控写入实例，或只开放受控业务服务接口；数据库账号只授予必要权限。`ToolFilter` 只按工具名控制暴露与调用，不是细粒度字段权限。
+- `LiteOrmMcpOptions.Instructions` 是该场景的业务约束提示，会随 `initialize` 下发给 MCP 客户端，帮助 AI 遵守“先查结构、先校验、写前确认、不改金额/不删单”的流程；服务端默认已提供精简引导说明，可覆盖或设为 `null` 关闭。
 
 ## 四、AI 客户端配置
 
@@ -218,7 +220,7 @@ public sealed class HttpUserContext : IUserContext
 }
 ```
 
-> 写工具需要 CLI 侧 `--allow-write` 且服务端 `EnableWriteOperations = true`；若只想让客服查单，去掉 `--allow-write` 并将服务端设为只读即可。
+> 写工具需要 CLI 侧 `--allow-write` 且服务端 `ToolFilter` 放行对应工具；若只想让客服查单，去掉 `--allow-write` 并保持服务端 `ToolFilter = null`（默认只读）即可。
 
 ## 五、示例对话与工具调用
 
@@ -235,7 +237,7 @@ public sealed class HttpUserContext : IUserContext
 
 ### 5.2 第二步：校验查询条件
 
-客服说：“查一下张三还没发货的订单。” AI 先把意图转为 Expr JSON，并调用 `liteorm_validate_expr`：
+客服说：“查一下张三还没发货的订单。” AI 先把意图转为 Expr JSON（可直接传 JSON 对象或 JSON 字符串），并调用 `liteorm_validate_expr`：
 
 ```json
 // tools/call: liteorm_validate_expr
@@ -245,7 +247,7 @@ public sealed class HttpUserContext : IUserContext
 }
 ```
 
-返回 `{ "valid": true, "exprType": "..." }` 后，AI 才执行查询；若字段名写错，返回 `valid=false` 和 `error`，AI 应先纠正而不能直接猜测查询。
+返回 `{ "valid": true, "exprType": "..." }` 仅表示语法/结构合法（该工具不校验列名/属性名），AI 仍需先通过 `liteorm_describe_entity` 核对 `columns[].propertyName` 再执行查询；语法/结构非法时返回 `valid=false` 和 `error`，AI 应先纠正而不能直接猜测查询。
 
 ### 5.3 第三步：执行只读查询
 
@@ -299,7 +301,7 @@ AI 将结果整理给客服，并说明只查到 1 笔待发货订单。
 }
 ```
 
-返回 `{ "success": true, "entity": { "id": 101, "orderNo": "A2026001", ... } }`。服务端已通过 `HttpContext.User` 将其身份记录到访问日志（实际项目可结合 `IRemoteInvocationInterceptor` 或业务服务做完整审计）。
+返回 `{ "success": true, "entity": { "id": 101, "orderNo": "A2026001", ... } }`。服务端会通过可选 `ILoggerFactory` 输出写操作审计日志（工具名、目标实体、结果与耗时），并可通过 `HttpContext.User` 关联操作者身份（实际项目可结合 `IRemoteInvocationInterceptor` 或业务服务做完整审计）。
 
 ### 5.5 运维/排障等价命令（CLI）
 
@@ -317,7 +319,7 @@ liteorm-cli data query --entity Order \
   --filter '{"&":[{"==":[{"#":"CustomerName"},{"@":"张三"}]},{"==":[{"#":"Status"},{"@":"Pending"}]}]}' \
   --order-by "CreatedAt:desc" --take 5 --include-total
 
-# 如服务端已开启写能力，需要追加备注时：
+# 如服务端 ToolFilter 已放行写工具，需要追加备注时：
 liteorm-cli data insert --entity OrderNote \
   --data '{"orderNo":"A2026001","content":"客户电话确认今天下午发货","createdAt":"2026-12-17T10:30:00"}' \
   --allow-write
@@ -327,13 +329,13 @@ CLI 默认读取 `LITEORM_API_KEY`（发送到 `X-Api-Key` 请求头）。若改
 
 ## 六、补充说明与落地建议
 
-1. **先结构、后查询**：AI 必须先 `liteorm_list_entities` / `liteorm_describe_entity`，再 `liteorm_validate_expr`，最后查询。不要允许 AI 根据自然语言猜表名/列名；`liteorm_validate_expr` 会把非法字段或操作符以 `isError`/`valid=false` 返回。
-2. **写操作必须确认**：`EnableWriteOperations` / `--allow-write` 只是部署能力开关，不代表用户确认。助手应在调用 `insert/update/delete/update-where` 前向客服复述对象与内容并取得明确确认；`delete` 必须带主键或过滤条件。
-3. **用户身份与权限**：每个客服独立 API Key，服务端通过 `ValidateApiKey` 绑定 `ClaimsPrincipal`；`UseRemoteAuthentication()` 写入 `HttpContext.User`，`HttpUserContext` 再交给 `[ServicePermission]` 等服务层鉴权。高风险场景使用独立部署实例、角色策略、数据库最小权限，不要仅依赖提示词限制。
-4. **审计与字段归属**：示例中备注的 `createdAt` 由请求提供；若需要“由服务端写入当前客服身份”（如 `CreatedBy = alice`），应在业务服务接口或网关策略中基于 `HttpContext.User` 填充，而不是信任 AI 传入的用户名。写操作审计可在 `IRemoteInvocationInterceptor` 或业务服务中记录 `User.Identity.Name`、调用方法和参数摘要。
+1. **先结构、后查询**：AI 必须先 `liteorm_list_entities` / `liteorm_describe_entity`，再 `liteorm_validate_expr`，最后查询。不要允许 AI 根据自然语言猜表名/列名；`liteorm_validate_expr` 只校验语法/结构与实体存在性（不校验列名），非法 JSON/操作符以 `valid=false` 返回，列名需对照 `liteorm_describe_entity` 的 `columns[].propertyName`；`orderBy` 非法字段会以工具错误返回并列出可用字段。
+2. **写操作必须确认**：`ToolFilter` / `--allow-write` 只是工具级能力开关，不代表用户确认。助手应在调用 `insert/update/delete/update-where` 前向客服复述对象与内容并取得明确确认；`delete` 必须带主键或过滤条件。
+3. **用户身份与权限**：每个客服独立 API Key，服务端通过 `ValidateApiKey` 绑定 `ClaimsPrincipal`；`UseRemoteAuthentication()` 写入 `HttpContext.User`，`HttpUserContext` 再交给 `[ServicePermission]` 等服务层鉴权。自定义服务权限为 fail-closed：声明 `[ServicePermission]` 且非 `AllowAnonymous` 时，若 `IUserContext` 未注册或当前作用域不可用会直接拒绝，需确保 `HttpUserContext` 已注册且用户已认证、角色匹配。高风险场景使用独立部署实例、角色策略、数据库最小权限，不要仅依赖提示词限制。
+4. **审计与字段归属**：示例中备注的 `createdAt` 由请求提供；若需要“由服务端写入当前客服身份”（如 `CreatedBy = alice`），应在业务服务接口或网关策略中基于 `HttpContext.User` 填充，而不是信任 AI 传入的用户名。MCP 服务端已通过可选 `ILoggerFactory` 输出写操作/服务调用的基础审计日志（工具名、目标、结果/耗时），完整审计可在 `IRemoteInvocationInterceptor` 或业务服务中记录 `User.Identity.Name`、调用方法和参数摘要。
 5. **数据最小化**：设置合理的 `MaxRows`（示例 50）；导出报表走专用报表接口/只读实例，不要让 AI 一次拉取全表。查询条件应包含客户、订单号或状态等限定条件。
 6. **凭据管理**：API Key 只保存哈希，支持到期、吊销与轮换；不要把 Key 写入日志或提示词。HTTP 端点使用 HTTPS；内网访问同样建议网关鉴权与来源限制。
-7. **场景扩展**：后续需要“更新订单状态”时，可参考相同模式开启 `EnableWriteOperations` 或新增受控业务服务接口，并为不同角色拆分只读/写入实例；通用工具清单与鉴权配置见 [MCP 服务](../advanced-topics/mcp.md) 和 [CLI 使用指南](../advanced-topics/cli.md)。
+7. **场景扩展**：后续需要“更新订单状态”时，可参考相同模式通过 `ToolFilter` 放行所需写工具或新增受控业务服务接口，并为不同角色拆分只读/写入实例；通用工具清单与鉴权配置见 [MCP 服务](../advanced-topics/mcp.md) 和 [CLI 使用指南](../advanced-topics/cli.md)。
 
 ## 相关链接
 

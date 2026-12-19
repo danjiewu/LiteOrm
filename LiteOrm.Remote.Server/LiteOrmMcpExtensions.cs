@@ -25,7 +25,7 @@ namespace LiteOrm.Remote.Server
         /// builder.Services.AddLiteOrmMcp(options =>
         /// {
         ///     options.Assemblies = new[] { typeof(MyEntity).Assembly };
-        ///     options.EnableWriteOperations = false;
+        ///     options.ToolFilter = name => name != "liteorm_delete";
         /// });
         /// var app = builder.Build();
         /// app.MapLiteOrmMcp("/mcp"); // Streamable HTTP
@@ -52,8 +52,8 @@ namespace LiteOrm.Remote.Server
 
             services.AddMcpServer().WithHttpTransport(httpOptions => httpOptions.Stateless = true);
             services.AddOptions<McpServerOptions>()
-                .Configure<ILiteOrmMcpGateway, LiteOrmMcpOptions>((serverOptions, gateway, mcpOptions) =>
-                    LiteOrmMcpServerBuilder.Apply(serverOptions, gateway, mcpOptions));
+                .Configure<ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider>((serverOptions, gateway, mcpOptions, serviceProvider) =>
+                    LiteOrmMcpServerBuilder.Apply(serverOptions, gateway, mcpOptions, serviceProvider));
 
             return services;
         }
@@ -69,7 +69,7 @@ namespace LiteOrm.Remote.Server
         /// <code>
         /// builder.Services.AddLiteOrm();
         /// builder.Services.AddRemoteServer();
-        /// builder.Services.AddLiteOrmMcpGateway(opts => opts.EnableWriteOperations = true);
+        /// builder.Services.AddLiteOrmMcpGateway(opts => opts.ToolFilter = _ => true);
         /// </code>
         /// </para>
         /// </summary>
@@ -113,7 +113,7 @@ namespace LiteOrm.Remote.Server
             var gateway = serviceProvider.GetRequiredService<ILiteOrmMcpGateway>();
             var options = serviceProvider.GetRequiredService<LiteOrmMcpOptions>();
             var serverOptions = new McpServerOptions();
-            LiteOrmMcpServerBuilder.Apply(serverOptions, gateway, options);
+            LiteOrmMcpServerBuilder.Apply(serverOptions, gateway, options, serviceProvider);
 
             var loggerFactory = serviceProvider.GetService<ILoggerFactory>();
             var transport = new StdioServerTransport(serverOptions, loggerFactory);

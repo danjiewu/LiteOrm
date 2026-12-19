@@ -7,20 +7,25 @@ namespace LiteOrm.Mcp
     /// <summary>
     /// MCP <c>tools/call</c> 入参访问器。
     /// </summary>
-    internal readonly struct LiteOrmMcpArguments
+    public readonly struct LiteOrmMcpArguments
     {
         private readonly IDictionary<string, JsonElement>? _args;
 
+        /// <summary>
+        /// 使用参数名到 JSON 值的字典创建访问器。
+        /// </summary>
         public LiteOrmMcpArguments(IDictionary<string, JsonElement>? args)
         {
             _args = args;
         }
 
+        /// <summary>参数是否存在且非 null。</summary>
         public bool Has(string name)
         {
             return TryGet(name, out _);
         }
 
+        /// <summary>尝试读取参数原始 JSON 值。</summary>
         public bool TryGet(string name, out JsonElement value)
         {
             if (_args is not null &&
@@ -33,6 +38,7 @@ namespace LiteOrm.Mcp
             return false;
         }
 
+        /// <summary>读取字符串参数；非字符串 JSON 值返回其原始 JSON 文本。</summary>
         public string? GetString(string name)
         {
             if (!TryGet(name, out var value)) return null;
@@ -40,6 +46,7 @@ namespace LiteOrm.Mcp
             return value.GetRawText();
         }
 
+        /// <summary>读取必填字符串参数。</summary>
         public string RequireString(string name)
         {
             var value = GetString(name);
@@ -49,48 +56,34 @@ namespace LiteOrm.Mcp
         }
 
         /// <summary>
-        /// 读取 JSON 结构入参：允许直接传 JSON 对象/数组，也允许传包含 JSON 的字符串。
+        /// 读取 JSON 值参数；<paramref name="parseJsonString"/> 为 true 时，字符串值会按 JSON 文本解析（兼容对象/数组传 JSON 字符串的旧调用方式）。
         /// </summary>
-        public string? GetJsonString(string name)
+        public JsonElement? GetJsonElement(string name, bool parseJsonString = false)
         {
             if (!TryGet(name, out var value)) return null;
-            return value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText();
+            if (parseJsonString && value.ValueKind == JsonValueKind.String)
+                return ParseStructuredString(name, value.GetString());
+            return value.Clone();
         }
 
-        public string RequireJsonString(string name)
+        /// <summary>读取必填 JSON 值参数。</summary>
+        public JsonElement RequireJsonElement(string name, bool parseJsonString = false)
         {
-            var value = GetJsonString(name);
-            if (string.IsNullOrWhiteSpace(value))
+            var value = GetJsonElement(name, parseJsonString);
+            if (value is null || value.Value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
                 throw new ArgumentException($"Argument '{name}' is required.");
-            return value;
+            return value.Value;
         }
 
-        /// <summary>
-        /// 读取 JSON 对象/JSON 字符串形式的过滤条件并解析为强类型 <see cref="LogicExpr"/>。
-        /// </summary>
+        /// <summary>将 JSON 对象/JSON 字符串形式的参数解析为强类型 <see cref="LogicExpr"/>。</summary>
         public LogicExpr? GetLogicExpr(string name)
-        {
-            return McpExprParser.ParseLogicExpr(GetJsonString(name));
-        }
+            => McpExprParser.ParseLogicExpr(GetJsonElement(name));
 
-        /// <summary>
-        /// 读取 JSON 对象/JSON 字符串形式的动态查询表达式并解析为强类型 <see cref="SelectExpr"/>。
-        /// </summary>
+        /// <summary>将 JSON 对象/JSON 字符串形式的参数解析为强类型 <see cref="SelectExpr"/>。</summary>
         public SelectExpr? GetSelectExpr(string name)
-        {
-            return McpExprParser.ParseSelectExpr(GetJsonString(name));
-        }
+            => McpExprParser.ParseSelectExpr(GetJsonElement(name));
 
-        /// <summary>
-        /// 读取任意 JSON 值并返回其原始 JSON 文本（用于主键值、实体数据等）。
-        /// </summary>
-        public string RequireRawJson(string name)
-        {
-            if (!TryGet(name, out var value))
-                throw new ArgumentException($"Argument '{name}' is required.");
-            return value.GetRawText();
-        }
-
+        /// <summary>读取整数参数。</summary>
         public int? GetInt(string name)
         {
             if (!TryGet(name, out var value)) return null;
@@ -99,6 +92,7 @@ namespace LiteOrm.Mcp
             throw new ArgumentException($"Argument '{name}' must be an integer.");
         }
 
+        /// <summary>读取布尔参数。</summary>
         public bool GetBool(string name, bool defaultValue = false)
         {
             if (!TryGet(name, out var value)) return defaultValue;
@@ -111,6 +105,7 @@ namespace LiteOrm.Mcp
             };
         }
 
+        /// <summary>读取字符串数组参数；也支持逗号分隔字符串。</summary>
         public string[]? GetStringArray(string name)
         {
             if (!TryGet(name, out var value)) return null;
@@ -129,6 +124,7 @@ namespace LiteOrm.Mcp
             throw new ArgumentException($"Argument '{name}' must be an array of strings.");
         }
 
+        /// <summary>读取排序参数。</summary>
         public List<OrderBySpecDto>? GetOrderBy(string name)
         {
             if (!TryGet(name, out var value)) return null;
@@ -182,6 +178,20 @@ namespace LiteOrm.Mcp
             }
 
             return result.Count == 0 ? null : result;
+        }
+
+        private static JsonElement? ParseStructuredString(string name, string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            try
+            {
+                using var document = JsonDocument.Parse(text);
+                return document.RootElement.Clone();
+            }
+            catch (JsonException ex)
+            {
+                throw new ArgumentException($"Invalid '{name}' JSON: {ex.Message}", ex);
+            }
         }
 
         private static bool IsDesc(string? direction)

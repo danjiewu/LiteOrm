@@ -26,7 +26,8 @@ builder.Services.AddLiteOrmMcp(options =>
 {
     options.Assemblies = new[] { typeof(MyEntity).Assembly };
     options.EntityTypes = new[] { typeof(MyEntity) };
-    options.EnableWriteOperations = false; // read-only by default
+    // Read-only by default (ToolFilter = null allows built-in read-only tools and custom tools);
+    // configure explicitly when writes are needed, e.g. options.ToolFilter = name => name != "liteorm_delete";
     options.MaxRows = 200;
 });
 
@@ -51,7 +52,7 @@ builder.Services.AddLiteOrmMcpGateway(options =>
 {
     options.Assemblies = new[] { typeof(MyEntity).Assembly };
     options.EntityTypes = new[] { typeof(MyEntity) };
-    options.EnableWriteOperations = false; // enable explicitly when writes are needed
+    // Read-only by default; configure explicitly when writes are needed, e.g. options.ToolFilter = _ => true;
 });
 
 var app = builder.Build();
@@ -100,7 +101,7 @@ await provider.RunStdioAsync();
 }
 ```
 
-To expose write tools, append `--allow-write` to `args`; the server must also configure `EnableWriteOperations = true`.
+To expose write tools, append `--allow-write` to `args`; the server must also allow the corresponding tools through `ToolFilter` (for example `ToolFilter = _ => true` or by tool name). The CLI has no separate `--allow-service-invoke` switch: `liteorm_service_invoke`, like write tools, is controlled by `--allow-write` and the server `ToolFilter`.
 
 ### 2.2 Streamable HTTP
 
@@ -178,13 +179,13 @@ app.MapLiteOrmMcp("/mcp");
 
 ## 3. Tool Set
 
-All tools are invoked through `ILiteOrmMcpGateway`; tool results return `content[0].text` (formatted JSON), `structuredContent` (object), and `isError`.
+All tools are invoked through `ILiteOrmMcpGateway`; tool results return `content[0].text` (formatted JSON), `structuredContent` (object), and `isError`. On tool failure, `isError = true`, `content[0].text` is the error `message`, and `structuredContent` is a `McpToolError` object `{ errorCode, message, hint?, field? }`; `errorCode` values include `invalid_argument`, `not_found`, `forbidden`, `operation_not_allowed`, and `internal_error`. Tool entry JSON arguments (`filter`, `expr`, `selectExpr`, `updateExpr`, `data`, `arguments`, etc.) accept JSON objects, arrays, or JSON strings, and are normalized to `JsonElement`.
 
 ### 3.1 Metadata (Read-only)
 
 | Tool | Required Parameters | Optional Parameters | Returns |
 |-|-|-|-|
-| `liteorm_list_entities` | none | `keyword`, `dataSource` | `[Table]` entity summaries aggregated per base entity: `entityType`, corresponding `viewType`, `fullName`, table name, data source, column count, primary key property names |
+| `liteorm_list_entities` | none | `keyword`, `dataSource` | `[Table]` entity summaries aggregated per base entity: `entityType`, corresponding `viewType`, `fullName`, table name, data source, column count, primary key property names; entities whose metadata could not be read are skipped and recorded in `skipped[]` (`entityType`/`reason`) |
 | `liteorm_describe_entity` | `entity` | none | Entity table schema (preferring the corresponding `viewType`): `entityType`/`viewType`, description, column definitions (with descriptions), primary key, identity column, timestamp column, insertable/updatable columns, joined tables (with descriptions) |
 | `liteorm_describe_entity_relations` | `entity` | none | Forward and reverse table relationships: `entityType`/`viewType`, source/target entities and key property mappings |
 | `liteorm_list_services` | none | `keyword` | `[Service]` service interface summaries: name, description, method count, permission summary |
@@ -192,7 +193,7 @@ All tools are invoked through `ILiteOrmMcpGateway`; tool results return `content
 
 Key response fields:
 
-- `liteorm_list_entities`: `entities[]` containing `entityType`, `viewType`, `fullName`, `description`, `tableName`, `dataSource`, `columnCount`, `primaryKeyColumns` (the redundant `name` and `typeName` fields are removed). A base entity and a view whose name ends with `View` (case-insensitive; prefix matches the base entity name) are aggregated into one row: `entityType` is the base entity short name (canonical name for writes and the `entity` argument); `viewType` is the corresponding view type short name (`null` when none exists, preferred by queries). `keyword` matches entity name, view name, full name, and table name.
+- `liteorm_list_entities`: `entities[]` containing `entityType`, `viewType`, `fullName`, `description`, `tableName`, `dataSource`, `columnCount`, `primaryKeyColumns` (the redundant `name` and `typeName` fields are removed). A base entity and a view whose name ends with `View` (case-insensitive; prefix matches the base entity name) are aggregated into one row: `entityType` is the base entity short name (canonical name for writes and the `entity` argument); `viewType` is the corresponding view type short name (`null` when none exists, preferred by queries). `keyword` matches entity name, view name, full name, and table name; entities whose metadata could not be read are skipped, recorded in `skipped[]` (`entityType`/`reason`), and logged as a warning.
 - `liteorm_describe_entity`: `entityType`, `viewType`, `fullName`, `description`, `tableName`, `dataSource`, `syncTable`, `columns[]` (`propertyName`/`columnName`/`propertyType`/`description`/`dbType`/`mode`, primary key/identity/computed/timestamp/index/unique/nullable/length/default, `hasExpression`, `hasConstantFilter`), `primaryKeyColumns`, `identityColumn`, `timestampColumn`, `insertableColumns`, `updatableColumns`, `joins[]` (with `description`). When a corresponding `viewType` exists, column and join metadata are resolved from the `viewType` and `fullName` is the full name of the resolved schema type; the `entity` argument accepts both `entityType` and `viewType`.
 - `liteorm_describe_entity_relations`: `entityType`, `viewType`, `forward[]`, `reverse[]`; each relation edge contains `sourceEntity`, `targetEntity`, and `keyPairs[]` (`sourcePropertyName`/`targetPropertyName`). `forward` returns relations declared on the entity; `reverse` returns relations referencing it.
 - Query tools (`liteorm_query`, `liteorm_query_dynamic`, `liteorm_count`, `liteorm_get`) resolve an entity or view name and prefer the corresponding `viewType` (e.g. `TestUser` → `TestUserView`), falling back to `entityType` when no view exists.
@@ -214,7 +215,7 @@ Service method enumeration follows the same rules as `RemoteServiceDispatcher`: 
 {"==": [{"#": "Name"}, {"@": "alice"}]}
 ```
 
-The tool only deserializes and validates the expression according to the mode; it does not generate or execute SQL.
+The tool only deserializes and validates expression syntax/structure (plus optional entity existence) according to the mode; it does not generate or execute SQL and does not validate column names/property names—verify column names against `columns[].propertyName` from `liteorm_describe_entity`. Minimal Expr format examples are also available from the `liteorm://expr-format` resource.
 
 ### 3.3 Data Access
 
@@ -234,13 +235,13 @@ Semantics:
 
 - **Paging**: `skip` defaults to 0; `take` defaults to `MaxRows` (200) when omitted, and values above the cap are truncated; `liteorm_query_dynamic` is also bounded by `MaxRows` (when `selectExpr` has no `Section`, `Section(0, MaxRows)` is appended; when it has one, `skip` is not negative and `take` is capped).
 - **Sharding**: `tableArgs` is passed through to the Common async interfaces `IEntityViewServiceAsync<T>.SearchAsync/CountAsync/SearchOneAsync/GetObjectAsync` and `IEntityServiceAsync.DeleteIDAsync/DeleteAllAsync/UpdateAllAsync`; `insert`/`update` only apply to entities implementing `IArged` (using their `TableArgs`).
-- **Filter/sort**: the tool argument `filter` is parsed and validated into a strongly typed `LogicExpr` at the MCP boundary (only logic expressions are accepted; invalid JSON or non-logic expressions such as properties/constants return a clear error); `orderBy` is converted into `OrderByItemExpr`; query expressions are composed as `Expr.From(type) → Where(filter) → OrderBy(...) → Section(skip, take)` and executed through `IEntityViewServiceAsync<T>.SearchAsync`.
-- **Dynamic projection queries**: regular queries and dynamic queries are separated. `liteorm_query_dynamic` accepts a complete strongly typed `SelectExpr` (source, filter, ordering, paging, and selected columns) that must contain at least one `SelectItemExpr`; `$table`/source may be omitted, in which case the query type resolved from `entity` is used by default (preferring `viewType` when present). When `resultType` is omitted, blank, or not an internal basic scalar type, `SearchAsDictAsync` is called and rows are returned as dictionaries keyed by column name/alias; only when `resultType` matches the basic scalar whitelist (C# aliases such as `string`/`int`/`decimal`/`bool`/`long`, `System.*` simple names such as `Int32`/`DateTime`/`Guid`/`Decimal`, or CLR full names; case-insensitive, excluding `Stream`/`object`/`void`, etc.) is `SearchAsAsync<TResult>` called for scalar projection, which requires exactly one item in `SelectExpr.Selects` (otherwise a clear error is returned) and reads only column 0; custom DTOs, entity type names, and unknown types are not resolved as CLR types and fall back to dictionary mode instead. The total select item count (including `NextSelects` set operations) must not exceed `MaxSelectItems` (default 64), and the serialized `items` JSON must not exceed `MaxOutputCharacters` (default 1,000,000; exceeding returns an error instead of truncating). `includeTotal` counts rows matching the `Where` expression inside `selectExpr`, and `skip`/`take` are taken from its `Section` (0 and `items.Count` when absent).
-- **Write gate (double)**: `EnableWriteOperations` defaults to `false`. When disabled, the four data write tools and the custom service invocation tool `liteorm_service_invoke` do not appear in `tools/list`, and the corresponding gateway methods also throw `InvalidOperationException` to reject calls. The CLI's `--allow-write` is an additional local confirmation.
-- **Custom service method invocation**: `liteorm_service_invoke` locates a `[Service]` interface via `service` (supporting non-generic short/full names, `[Service].Name`, and generic service names such as `IEntityViewService<User>`), resolves the method via `method` (`methods[].name` from `liteorm_describe_service`; generic methods use `Name<Type,...>`) using the same rules as `RemoteServiceDispatcher`, and resolves the service implementation in an isolated DI scope (the implementation must be registered). `arguments` accepts an object keyed by parameter name (case-insensitive) or an array in declaration order; `CancellationToken` parameters are injected by the server and must be omitted; omitted optional parameters use their defaults. Unknown arguments, missing required arguments, overload ambiguity, and deserialization failures return clear errors. Synchronous methods and `Task`/`Task<T>`/`ValueTask`/`ValueTask<T>` returns are supported; the return value is serialized as `result` (`null` for `void`/`Task`), and `[ArgumentOut]` parameter outputs are returned as `outArguments[]` (`name`, `value`). `[ServicePermission]` is enforced before invocation with the same rules as `ServiceInvokeInterceptor`: `AllowAnonymous=true` allows access; an unregistered `IUserContext` bypasses checks; otherwise `UserPrincipal.Identity.IsAuthenticated` must be true and, when `AllowRoles` is declared, one of the roles must match. The MCP gateway performs this check directly without requiring AOP proxies.
+- **Filter/sort**: the tool argument `filter` is parsed and validated into a strongly typed `LogicExpr` at the MCP boundary (only logic expressions are accepted; invalid JSON or non-logic expressions such as properties/constants return a clear error); `orderBy` field names are validated against entity/view properties—unknown fields return an error listing available fields—and valid `orderBy` items are converted into `OrderByItemExpr`; query expressions are composed as `Expr.From(type) → Where(filter) → OrderBy(...) → Section(skip, take)` and executed through `IEntityViewServiceAsync<T>.SearchAsync`.
+- **Dynamic projection queries**: regular queries and dynamic queries are separated. `liteorm_query_dynamic` accepts a complete strongly typed `SelectExpr` (source, filter, ordering, paging, and selected columns) that must contain at least one `SelectItemExpr`; `$table`/source may be omitted, in which case the query type resolved from `entity` is used by default (preferring `viewType` when present). When `resultType` is omitted, blank, or not an internal basic scalar type, `SearchAsDictAsync` is called and rows are returned as dictionaries keyed by column name/alias; only when `resultType` matches the basic scalar whitelist (C# aliases such as `string`/`int`/`decimal`/`bool`/`long`, `System.*` simple names such as `Int32`/`DateTime`/`Guid`/`Decimal`, or CLR full names; case-insensitive, excluding `Stream`/`object`/`void`, etc.) is `SearchAsAsync<TResult>` called for scalar projection, which requires exactly one item in `SelectExpr.Selects` (otherwise a clear error is returned) and reads only column 0; custom DTOs, entity type names, and unknown types are not resolved as CLR types and fall back to dictionary mode instead. The total select item count (including `NextSelects` set operations) must not exceed `MaxSelectItems` (default 64), and the serialized `items` JSON must not exceed `MaxOutputCharacters` (default 1,000,000; exceeding returns an error emphasizing output protection instead of truncating). `includeTotal` counts rows matching the `Where` expression inside `selectExpr`; the returned `skip` defaults to 0, and `take` is always the actual effective value (when `Section` is absent or no valid `Take` is provided it takes the `MaxRows` cap; when `Section` is present it is capped to `MaxRows`).
+- **Write gate (ToolFilter)**: `LiteOrmMcpOptions.ToolFilter` (`Func<string, bool>?`) defaults to `null`, which is read-only: it allows built-in read-only tools and user-registered custom tools, and denies the built-in write tools (`liteorm_insert`/`liteorm_update`/`liteorm_delete`/`liteorm_update_where`) and `liteorm_service_invoke`; those tools do not appear in `tools/list` and the corresponding gateway methods throw `InvalidOperationException`. When `ToolFilter` is configured, each tool name is checked by the delegate; tool exposure and gateway write/service-invocation guards share the same filter. The CLI retains `--allow-write` as local explicit confirmation (equivalent to setting `ToolFilter = _ => true` in the local stdio host); there is no separate `--allow-service-invoke` switch.
+- **Custom service method invocation**: `liteorm_service_invoke` locates a `[Service]` interface via `service` (supporting non-generic short/full names, `[Service].Name`, and generic service names such as `IEntityViewService<User>`), resolves the method via `method` (`methods[].name` from `liteorm_describe_service`; generic methods use `Name<Type,...>`) using the same rules as `RemoteServiceDispatcher`, and resolves the service implementation in an isolated DI scope (the implementation must be registered). `arguments` accepts an object keyed by parameter name (case-insensitive) or an array in declaration order; `CancellationToken` parameters are injected by the server and must be omitted; omitted optional parameters use their defaults. Unknown arguments, missing required arguments, overload ambiguity, and deserialization failures return clear errors. Synchronous methods and `Task`/`Task<T>`/`ValueTask`/`ValueTask<T>` returns are supported; the return value is serialized as `result` (`null` for `void`/`Task`), and `[ArgumentOut]` parameter outputs are returned as `outArguments[]` (`name`, `value`). `[ServicePermission]` is enforced before invocation (fail-closed): `AllowAnonymous=true` allows access; when `[ServicePermission]` is declared and not `AllowAnonymous`, a missing or scope-unavailable `IUserContext` rejects the call; otherwise `UserPrincipal.Identity.IsAuthenticated` must be true and, when `AllowRoles` is declared, one of the roles must match. The MCP gateway performs this check directly without requiring AOP proxies.
 - **Delete protection**: `delete` is rejected when neither `id` nor `filter` is provided, preventing full-table deletion; `update_where` requires a complete `UpdateExpr`, whose `$table` may be omitted; updates always force the base entity resolved from `entity` as the target table.
 - **Entity JSON**: uses `JsonSerializerDefaults.Web` by default (camelCase output, case-insensitive input) matching entity property names; `liteorm_get` deserializes key values using the primary key properties' CLR types, and composite keys are passed as an array in primary key column order.
-- **Error results**: argument/business errors are returned as tool results with `isError = true`; protocol-level errors such as unknown tools follow SDK JSON-RPC error semantics.
+- **Error results**: argument/business errors are returned as tool results with `isError = true`, where `content[0].text` is `message` and `structuredContent` is a `McpToolError` object (`{ errorCode, message, hint?, field? }`; `errorCode` values include `invalid_argument`, `not_found`, `forbidden`, `operation_not_allowed`, `internal_error`); protocol-level errors such as unknown tools follow SDK JSON-RPC error semantics.
 
 ### 3.4 Tool Call Example (Read-only Query Flow)
 
@@ -299,9 +300,9 @@ var query = await client.CallToolAsync(new CallToolRequestParams
 });
 ```
 
-Business errors return tool results with `isError = true` and `content[0].text`; adjust arguments based on the error and retry.
+Business errors return tool results with `isError = true`, the text `message`, and `structuredContent.errorCode`/`hint`; adjust arguments based on the error code and hint and retry.
 
-Custom service invocation example (requires write operations and discovery through `liteorm_describe_service`):
+Custom service invocation example (requires the server `ToolFilter` to allow `liteorm_service_invoke` and discovery through `liteorm_describe_service`):
 
 ```csharp
 // Named arguments (an array in declaration order is also accepted)
@@ -317,7 +318,7 @@ var invocation = await client.CallToolAsync(new CallToolRequestParams
 });
 ```
 
-The response shape is `{"result": <method return value>, "outArguments": [{"name": "...", "value": ...}]}`; `result` is `null` for `void`/`Task` methods, and `outArguments` is present only when `[ArgumentOut]` parameters produce non-null outputs.
+The response shape is `{"result": <method return value>, "outArguments": [{"name": "...", "value": ...}]}`; `result` is `null` for `void`/`Task` methods, and `outArguments` is present only when `[ArgumentOut]` parameters produce non-null outputs. `arguments` may be passed directly as an object/array or a JSON string; the tool entry normalizes it to `JsonElement`.
 
 ## 4. Resources
 
@@ -328,8 +329,9 @@ The response shape is `{"result": <method return value>, "outArguments": [{"name
 | `liteorm://relations/{entity}` | Entity forward/reverse relationships (same as `liteorm_describe_entity_relations`) |
 | `liteorm://services` | Service catalog summary (same as `liteorm_list_services`) |
 | `liteorm://services/{service}` | Service schema (same as `liteorm_describe_service`) |
+| `liteorm://expr-format` | Minimal Expr JSON format description and examples (`text/plain`, with minimal examples for properties/variables/logic/functions/`$select`/`$update`, etc.) |
 
-`resources/list` returns the two index resources, `resources/templates/list` returns the three templates, and `resources/read` returns `application/json` text (`contents[0].text`). Resource read failures (such as a missing entity) return a `-32602` parameter error.
+Built-in resources total 6: `resources/list` returns 3 exact resources (`entities`, `services`, `expr-format`) and `resources/templates/list` returns 3 templates (`entities/{entity}`, `relations/{entity}`, `services/{service}`). `resources/read` returns text (`contents[0].text`); `expr-format` is `text/plain` and the others are `application/json`. Resource read failures (such as a missing entity) return a `-32602` parameter error. Custom resources can be registered via `LiteOrmMcpOptions.Resources` / `AddResource`; a same-named URI/template overrides the built-in resource.
 
 ## 5. Options
 
@@ -339,13 +341,15 @@ Main `LiteOrmMcpOptions` settings:
 |-|-|-|
 | `ServerName` | `liteorm-mcp` | MCP `serverInfo.name` |
 | `ServerVersion` | Assembly version (e.g. `8.2.8`) | MCP `serverInfo.version` |
-| `Instructions` | Built-in guidance | `initialize.instructions` returned to clients |
+| `Instructions` | Built-in concise guidance | `initialize.instructions` returned to clients; can be overridden or set to `null` to disable |
 | `Assemblies` | Caller assemblies | Assemblies scanned for `[Table]` / `[Service]` |
 | `EntityTypes` | none | Explicit entity types to avoid full assembly scanning |
 | `EntityFilter` | none | `Func<Type, bool>` entity filter; only types returning `true` are exposed; applies to assembly scanning, `EntityTypes`, and name resolution |
 | `ServiceFilter` | none | `Func<Type, bool>` service interface filter (generic interfaces are passed as their generic type definition); only types returning `true` are exposed and resolvable |
 | `MethodFilter` | none | `Func<MethodInfo, bool>` service method filter, applied after the `[ServiceMethod(IsService = false)]` exclusion rule |
-| `EnableWriteOperations` | `false` | Whether to expose and allow the four data write tools and `liteorm_service_invoke` |
+| `ToolFilter` | `null` | `Func<string, bool>?` tool filter: decides by tool name whether a tool is exposed and callable; `null` is read-only (allows built-in read-only tools and custom tools, denies built-in write tools and `liteorm_service_invoke`); tool exposure and gateway write/service-invocation guards share this filter |
+| `Tools` | empty | Custom MCP tool definitions (`LiteOrmMcpToolDefinition`); add via `AddTool`; same-named tools override built-in tools |
+| `Resources` | empty | Custom MCP resource definitions (`LiteOrmMcpResourceDefinition`); add via `AddResource`; same-named resources override built-in resources |
 | `MaxRows` | `200` | Maximum rows returned per query; also caps `liteorm_query_dynamic` |
 | `MaxSelectItems` | `64` | Maximum number of select items allowed in a dynamic query `SelectExpr` (including `NextSelects`) |
 | `MaxOutputCharacters` | `1000000` | Maximum JSON character count of serialized dynamic query `items`; exceeding returns an error |
@@ -367,6 +371,69 @@ builder.Services.AddLiteOrmMcp(options =>
 
 Entities, services, or methods rejected by the filters are absent from `liteorm_list_*` / `liteorm_describe_*` and cannot be accessed through data tools. When a filter is `null`, no filtering is applied, preserving the default behavior.
 
+`ToolFilter` controls tool exposure and invocation scope:
+
+```csharp
+builder.Services.AddLiteOrmMcp(options =>
+{
+    options.Assemblies = new[] { typeof(Order).Assembly };
+    // Keep read-only tools plus insert; deny other built-in write tools and liteorm_service_invoke
+    options.ToolFilter = name => name is not ("liteorm_update" or "liteorm_delete" or "liteorm_update_where" or "liteorm_service_invoke");
+});
+```
+
+- `ToolFilter = null` (default) is read-only: built-in read-only tools and custom tools are allowed, while built-in write tools and `liteorm_service_invoke` are denied.
+- Tool exposure and gateway write/service-invocation guards share the same filter; rejected tools do not appear in `tools/list`, and calling the corresponding gateway method directly throws `InvalidOperationException`.
+- The CLI's `--allow-write` is equivalent to setting `ToolFilter = _ => true` in the local stdio host; there is no separate `--allow-service-invoke`.
+
+### 5.1 Custom Tools and Resources
+
+Custom tools and resources can be registered via `LiteOrmMcpOptions.Tools` / `Resources` (or `AddTool` / `AddResource`); same-named definitions override built-in definitions. Custom tools are allowed by default when `ToolFilter = null` (and are still subject to `ToolFilter` once configured). Handlers can resolve host DI services through `LiteOrmMcpToolContext.Services` / `LiteOrmMcpResourceContext.Services` (host services are passed by `AddLiteOrmMcp` or `RunStdioAsync`):
+
+```csharp
+using System.Text.Json.Nodes;
+
+builder.Services.AddLiteOrmMcp(options =>
+{
+    options.Assemblies = new[] { typeof(Order).Assembly };
+    options.AddTool(new LiteOrmMcpToolDefinition
+    {
+        Name = "order_summary",
+        Description = "Return an order summary from a business service",
+        InputSchema = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["orderNo"] = new JsonObject { ["type"] = "string" },
+            },
+            ["required"] = new JsonArray("orderNo"),
+        },
+        Handler = async (ctx, ct) =>
+        {
+            var orders = ctx.Services!.GetRequiredService<IOrderService>();
+            return await orders.GetSummaryAsync(ctx.Arguments.RequireString("orderNo"), ct);
+        },
+    });
+    options.AddResource(new LiteOrmMcpResourceDefinition
+    {
+        Uri = "order://summary/{orderNo}",
+        Name = "order-summary",
+        MimeType = "application/json",
+        Handler = async (ctx, ct) =>
+        {
+            var orders = ctx.Services!.GetRequiredService<IOrderService>();
+            return await orders.GetSummaryAsync(ctx.Variables["orderNo"], ct);
+        },
+    });
+});
+```
+
+- `LiteOrmMcpToolDefinition`: `Name`, `Description`, `InputSchema` (`JsonObject`), `Handler`.
+- `LiteOrmMcpResourceDefinition`: `Uri` (supports `{var}` template variables), `Name`, `Title`, `Description`, `MimeType`, `Handler`.
+- `LiteOrmMcpToolContext`: `Arguments`, `Services` (`IServiceProvider?`), `CancellationToken`; `LiteOrmMcpResourceContext`: `Uri`, `Variables`, `Services`.
+- Handlers may return a JSON-serializable object, `JsonNode`, `JsonElement`, or text; `ILiteOrmMcpGateway` can still be replaced or wrapped in DI (e.g. for telemetry/policy).
+
 ## 6. Security Recommendations and Troubleshooting
 
 ### 6.1 Troubleshooting
@@ -375,10 +442,12 @@ Entities, services, or methods rejected by the filters are absent from `liteorm_
 |-|-|-|
 | HTTP 401 | Missing/invalid API key or Bearer ticket; wrong username/password; authentication enabled but client is anonymous | Check `X-Api-Key`, `Authorization: Bearer <ticket>`, or sign-in credentials; verify server `ApiKeyHeader` / `SignInPath` / `Validate*` delegates |
 | HTTP 403 | Authenticated but missing role or denied by policy | Configure roles in the `ClaimsPrincipal` returned by `ValidateApiKey` / `ValidateCredentials`, or authorize in host middleware |
-| Tool call returns `isError = true` with insufficient permission | `IUserContext` is registered but the principal is unauthenticated, or a service declares `[ServicePermission]` role restrictions | Confirm `ClaimsPrincipal.Identity.IsAuthenticated` is true, `HttpUserContext` is registered, and roles match; `liteorm_service_invoke` is checked directly by the MCP gateway (no AOP proxy required), while other remote service calls require AOP (`RegisterLiteOrm()`) |
-| Write tools missing from `tools/list` | Write capability is not enabled | Set server `EnableWriteOperations = true`; append `--allow-write` to CLI (controls tool exposure only, not authentication); `liteorm_service_invoke` is gated by the same write capability |
+| Tool call returns `isError = true` with `errorCode = forbidden` or insufficient permission | `[ServicePermission]` is declared and not `AllowAnonymous`; `IUserContext` is not registered or unavailable in scope (fail-closed rejection); principal is unauthenticated; or roles do not match | Confirm the host registers `IUserContext` (e.g. `HttpUserContext`) and it is available in the current scope, `ClaimsPrincipal.Identity.IsAuthenticated` is true, and roles match; `liteorm_service_invoke` is checked directly by the MCP gateway (no AOP proxy required), while other remote service calls require AOP (`RegisterLiteOrm()`) |
+| Write tools missing from `tools/list` | `ToolFilter` does not allow the tool (default `null` is read-only) | Configure server `ToolFilter` (e.g. `ToolFilter = name => true` or allow by tool name); append `--allow-write` to CLI (controls local stdio tool exposure only, not authentication); `liteorm_service_invoke` is gated by the same `ToolFilter` |
 | `liteorm_service_invoke` reports unregistered service / missing method / argument errors | Service implementation is not registered in DI, method or argument names do not match `liteorm_describe_service`, `CancellationToken` was passed, or generic type arguments are missing | Register the `[Service]` implementation (`AddLiteOrm()` auto-registration or manual `AddScoped`/`AddSingleton`); verify `methods[].name` and parameter names from metadata; use `Name<Type,...>` for generic methods |
-| Entity / service / method missing from catalog | Excluded by a filter delegate or declaration rule | Check `LiteOrmMcpOptions.EntityFilter` / `ServiceFilter` / `MethodFilter`; confirm the service method is not excluded by `[ServiceMethod(IsService = false)]` |
+| Entity / service / method missing from catalog | Excluded by a filter delegate or declaration rule, or entity metadata could not be read and was skipped | Check `LiteOrmMcpOptions.EntityFilter` / `ServiceFilter` / `MethodFilter`; confirm the service method is not excluded by `[ServiceMethod(IsService = false)]`; for entities check `skipped[]` in `liteorm_list_entities` and server warning logs |
+| `liteorm_query` reports an unknown `orderBy` field | The `orderBy` field does not match an entity/view property name | Correct it using the available fields listed in the error (or `columns[].propertyName` from `liteorm_describe_entity`) |
+| `liteorm_validate_expr` returns `valid = true` but the query still reports a field error | The tool validates expression syntax/structure only, not column names | Verify `columns[].propertyName` via `liteorm_describe_entity`, or read `liteorm://expr-format` to confirm the format |
 | `liteorm_query_dynamic` still returns dictionary rows after specifying `resultType` | `resultType` is not in the basic scalar whitelist (e.g. custom DTO, entity type name, unknown type); only internal basic scalar types are supported and all other values fall back to dictionary mode | Use basic type aliases or `System.*` names such as `string`/`int`/`decimal`/`DateTime` for scalar projection (with exactly one `Selects` item); omit `resultType` to read multi-column or custom structures as dictionaries |
 | `liteorm_query_dynamic` reports select item or output limit exceeded | Too many projected columns or serialized result exceeds `MaxSelectItems` / `MaxOutputCharacters` | Reduce projected columns, narrow column types, or lower `MaxRows`; adjust server options if appropriate for the deployment security policy |
 | Sign-in endpoint returns 400 | Authentication is not enabled (both `ValidateApiKey` and `ValidateCredentials` are unset) | Configure `options.Authentication.ValidateApiKey` / `ValidateCredentials` in `AddRemoteServer` |
@@ -389,16 +458,18 @@ Entities, services, or methods rejected by the filters are absent from `liteorm_
 
 | Risk | Control |
 |-|-|
-| Accidental data modification | `EnableWriteOperations` defaults to `false`: write tools are hidden and gateway methods reject calls; CLI additionally requires `--allow-write`; custom service invocation is subject to the same gate and `[ServicePermission]` |
+| Accidental data modification | `ToolFilter` defaults to `null` (read-only): built-in write tools and `liteorm_service_invoke` are hidden and gateway methods reject calls; CLI additionally requires `--allow-write`; custom service invocation is subject to both `ToolFilter` and fail-closed `[ServicePermission]`; writes and service invocations emit audit logs through the optional `ILoggerFactory` |
 | Full-table deletion | `delete` requires `id` or `filter`; `update_where` requires a complete `UpdateExpr` |
 | SQL injection | No raw SQL execution or SQL preview; data access uses parameterized Expr through Common service interfaces |
-| Oversized results | `MaxRows` caps rows returned per query; dynamic queries are additionally bounded by `MaxSelectItems` and `MaxOutputCharacters` |
+| Oversized results | `MaxRows` caps rows returned per query; dynamic queries are additionally bounded by `MaxSelectItems` and `MaxOutputCharacters` (exceeding returns an error emphasizing output protection, without truncating) |
 | Arbitrary type resolution and instantiation | `resultType` only supports the internal basic scalar whitelist and never resolves custom types/entities/DTOs; all other values fall back to `SearchAsDict` dictionary mode without triggering arbitrary type construction or property mapping |
-| Remote invocation authentication | Gateway interface is marked `[ServicePermission(false)]`; servers can combine `IRemoteInvocationInterceptor`, `IUserContext`, HTTPS, and unified authentication |
+| Remote invocation authentication | Gateway interface is marked `[ServicePermission(false)]`; `[ServicePermission]` checks are fail-closed (calls are rejected when `IUserContext` is unregistered or unavailable in scope); servers can combine `IRemoteInvocationInterceptor`, `IUserContext`, HTTPS, and unified authentication |
 | Local stdio | Relies on OS process boundaries/file permissions; do not pass long-lived credentials in plain text in child process arguments |
 | HTTP endpoint | Uses SDK `MapMcp` stateless mode; expose `/mcp` only on trusted networks or behind gateway authentication, with SDK auth filters and HTTPS |
 
-- Keep `EnableWriteOperations = false` by default in production; enable writes only in controlled environments with explicit approval, and restrict database account permissions accordingly.
+- Keep `ToolFilter = null` (read-only) by default in production; when writes are needed, explicitly allow only the required tools through `ToolFilter`, enable writes only in controlled environments with explicit approval, and restrict database account permissions accordingly.
+- Custom service permissions are fail-closed: when `[ServicePermission]` is declared and not `AllowAnonymous`, `IUserContext` must be registered with an authenticated principal satisfying role requirements, otherwise the call is rejected.
+- Write operations (`insert`/`update`/`delete`/`update_where`) and `liteorm_service_invoke` emit audit logs through the optional `ILoggerFactory` (tool name, target, result/elapsed time); enable logging and collect it into an audit system in production.
 - Optional unified authentication: configure `options.Authentication.ValidateApiKey` / `ValidateCredentials` in `AddRemoteServer` and call `app.UseRemoteAuthentication()`; it supports API keys (`X-Api-Key` by default, either sent directly or exchanged for a ticket) and username/password (`api/remote/signin` returns a Bearer ticket). `LiteOrm.Remote`, `LiteOrm.Cli`, and MCP clients share the same protocol and headers. See [Data Access for AI Assistants (MCP and CLI)](../typical-applications/mcp-ai-data-access.en.md).
 
 ## 7. NativeAOT and Trimming
@@ -452,10 +523,10 @@ The protocol layer is provided by the official Model Context Protocol SDK (`Mode
 | Capability | Implementation | Notes |
 |-|-|-|
 | Protocol version negotiation | SDK `initialize` | Implements `2026-07-28` and remains compatible with legacy `initialize` handshakes (e.g. `2025-06-18`) |
-| Server info | `serverInfo` / `instructions` | Mapped from `LiteOrmMcpOptions.ServerName` / `ServerVersion` / `Instructions` to SDK `McpServerOptions` |
+| Server info | `serverInfo` / `instructions` | Mapped from `LiteOrmMcpOptions.ServerName` / `ServerVersion` / `Instructions` to SDK `McpServerOptions`; `Instructions` provides concise guidance by default and can be overridden or set to `null` to disable |
 | Capabilities | SDK `capabilities.tools`, `capabilities.resources` | Generated by the SDK based on registered tool/resource handlers |
-| Tools | `tools/list`, `tools/call` | Hand-authored JSON Schemas preserved; results return `content[0].text` (formatted JSON), `structuredContent` (object), and `isError` |
-| Resources | `resources/list`, `resources/templates/list`, `resources/read` | `liteorm://entities[/{entity}]`, `liteorm://relations/{entity}`, `liteorm://services[/{service}]` |
+| Tools | `tools/list`, `tools/call` | 15 built-in tools merged with custom tools (same-name override), filtered by `ToolFilter`; hand-authored JSON Schemas preserved; results return `content[0].text` (formatted JSON), `structuredContent` (object), and `isError`; error payload is `McpToolError { errorCode, message, hint?, field? }` |
+| Resources | `resources/list`, `resources/templates/list`, `resources/read` | 6 built-in resources (3 exact + 3 templates) merged with custom resources (same-name override): `liteorm://entities`, `liteorm://services`, `liteorm://expr-format` plus `liteorm://entities/{entity}`, `liteorm://relations/{entity}`, `liteorm://services/{service}` |
 | Protocol errors | SDK `McpProtocolException` | Unknown tools and similar argument errors follow SDK JSON-RPC errors; tool business errors still return `result.isError=true` |
 
 Dual transport semantics:
@@ -469,24 +540,25 @@ Dual transport semantics:
 
 | File | Responsibility |
 |-|-|
-| `LiteOrmMcpOptions.cs` | Options: `ServerName`, `ServerVersion`, `Instructions`, `Assemblies`, `EntityTypes`, `EntityFilter`, `ServiceFilter`, `MethodFilter`, `EnableWriteOperations`, `MaxRows`, `MaxSelectItems`, `MaxOutputCharacters`, `JsonSerializerOptions` |
-| `LiteOrmMcpServerBuilder.cs` | DI-free assembly helper: `Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions)` sets server info and registers tool/resource handlers, shared by Server host and CLI |
-| `Gateway/McpContracts.cs` | `ILiteOrmMcpGateway` contract and all request/response DTOs (`[Service(Name = nameof(ILiteOrmMcpGateway))]`, `[ServicePermission(false)]`) |
+| `LiteOrmMcpOptions.cs` | Options: `ServerName`, `ServerVersion`, `Instructions`, `Assemblies`, `EntityTypes`, `EntityFilter`, `ServiceFilter`, `MethodFilter`, `ToolFilter`, `Tools`, `Resources`, `MaxRows`, `MaxSelectItems`, `MaxOutputCharacters`, `JsonSerializerOptions`; `Clone` copies `ToolFilter`, `Tools`, `Resources`, etc. |
+| `LiteOrmMcpServerBuilder.cs` | DI-free assembly helper: `Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider? services = null)` sets server info/instructions and registers tool/resource handlers (passing host services for custom tools/resources to resolve DI), shared by Server host and CLI |
+| `Extensibility/LiteOrmMcpDefinitions.cs` | Extensibility contracts (namespace `LiteOrm.Mcp`): `LiteOrmMcpToolDefinition`, `LiteOrmMcpResourceDefinition`, `LiteOrmMcpToolContext`, `LiteOrmMcpResourceContext` |
+| `Gateway/McpContracts.cs` | `ILiteOrmMcpGateway` contract and all request/response DTOs (`[Service(Name = nameof(ILiteOrmMcpGateway))]`, `[ServicePermission(false)]`); JSON fields are all `JsonElement`/`JsonElement?` (no `Json` suffix); includes the `McpToolError` error DTO |
 | `Serialization/LiteOrmMcpJsonContext.cs` | Source-generated `JsonSerializerContext` for contract DTOs (all request/response/nested DTOs), used by tools, resources, CLI remote calls, and output serialization under NativeAOT |
-| `Tools/LiteOrmMcpTools.cs` | Definitions, hand-written JSON Schemas, `ListToolsHandler` / `CallToolHandler` adapters, and write-tool filtering for the 15 MCP tools (serialized via `JsonTypeInfo`) |
-| `Tools/LiteOrmMcpResources.cs` | `ListResourcesHandler` / `ListResourceTemplatesHandler` / `ReadResourceHandler` adapters for entity/relation/service resources and templates (serialized via `JsonTypeInfo`) |
-| `Tools/LiteOrmMcpArguments.cs` | Tool argument accessors (string/int/bool/array/OrderBy/JSON values) |
+| `Tools/LiteOrmMcpTools.cs` | Merged registry of the 15 built-in MCP tools and custom tools (same-name override), hand-written JSON Schemas, exposure filtering via `ToolFilter`, `ListToolsHandler` / `CallToolHandler` adapters, and structured `McpToolError` construction (serialized via `JsonTypeInfo`) |
+| `Tools/LiteOrmMcpResources.cs` | Merged registry of the 6 built-in resources (`entities`, `services`, `expr-format` plus entity/relation/service templates) and custom resources (same-name override) with `ListResourcesHandler` / `ListResourceTemplatesHandler` / `ReadResourceHandler` adapters (serialized via `JsonTypeInfo`) |
+| `Tools/LiteOrmMcpArguments.cs` | Tool argument accessors (string/int/bool/array/OrderBy/JSON values, shared by built-in and custom tools) |
 
 `LiteOrm.Remote.Server` (library, `net8.0;net10.0;net11.0`, keeps `LiteOrm.Common` and `Microsoft.AspNetCore.App`, adds `LiteOrm.Mcp` and `ModelContextProtocol.AspNetCore` `2.4.1`):
 
 | File | Responsibility |
 |-|-|
 | `Gateway/LiteOrmMcpCatalog.cs` | Scans assemblies for entities (`[Table]`) and service interfaces (`[Service]`); name resolution (short/full/property/generic service names); base entity / `View` suffix view matching; service method enumeration matching dispatcher rules; applies `EntityFilter` / `ServiceFilter` / `MethodFilter`; dynamic query basic scalar `resultType` whitelist resolution |
-| `Gateway/LiteOrmMcpService.cs` | In-process gateway implementation: metadata, Expr validation, async data access via Common `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>`, write gating, custom service method invocation (argument binding, permission checks, `[ArgumentOut]` outputs) |
-| `LiteOrmMcpExtensions.cs` | `AddLiteOrmMcp` (`AddMcpServer().WithHttpTransport(Stateless=true)`), `AddLiteOrmMcpGateway`, `MapLiteOrmMcp` (delegates to `MapMcp`), `RunStdioAsync` (SDK `StdioServerTransport`) |
+| `Gateway/LiteOrmMcpService.cs` | In-process gateway implementation: metadata (failed metadata reads are skipped and recorded in `skipped[]`/warning), Expr validation, async data access via Common `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>`, `orderBy` field validation, dynamic query `take` returning the actual effective value, relation graphs cached per catalog, `ToolFilter` write/service-invocation gating, custom service method invocation (argument binding, fail-closed permission checks, `[ArgumentOut]` outputs), optional `ILoggerFactory` audit logging |
+| `LiteOrmMcpExtensions.cs` | `AddLiteOrmMcp` (`AddMcpServer().WithHttpTransport(Stateless=true)`, passes host services to `Apply`), `AddLiteOrmMcpGateway`, `MapLiteOrmMcp` (delegates to `MapMcp`), `RunStdioAsync` (SDK `StdioServerTransport`, passes host services) |
 | `RemoteAuthentication.cs` | Optional unified authentication; `RemoteAuthenticationOptions` and `UseRemoteAuthentication` (see [Remote Service](./remote-service.en.md)) |
 
-**Dependency boundaries**: `LiteOrm.Mcp` only handles contracts, source-generated JSON, and tool/resource adapters. It does not reference the core `LiteOrm` library, `LiteOrm.Remote*`, ASP.NET Core, DI, or Hosting, and does not provide SQL preview or dialect capabilities. `LiteOrm.Remote.Server` provides the full MCP host and in-process gateway implementation; in-process hosts must call `AddLiteOrm()` to register Common interface implementations (`IEntityViewServiceAsync<>` / `IEntityServiceAsync<>`). `RemoteLiteOrmMcpGateway` lives in `LiteOrm.Cli` and implements the remote invocation JSON protocol directly, avoiding the Castle DynamicProxy dependency of `LiteOrm.Remote` so the CLI can be published with NativeAOT. If third-party reuse of the remote MCP client is needed later, extract it from the CLI into an optional `LiteOrm.Mcp.Remote` package.
+**Dependency boundaries**: `LiteOrm.Mcp` only handles contracts, source-generated JSON, extensibility definitions, and tool/resource adapters. It does not reference the core `LiteOrm` library, `LiteOrm.Remote*`, ASP.NET Core, DI, or Hosting, and does not provide SQL preview or dialect capabilities; extensibility definitions have no DI dependency, and host services are passed in as an optional `IServiceProvider`. `LiteOrm.Remote.Server` provides the full MCP host and in-process gateway implementation; in-process hosts must call `AddLiteOrm()` to register Common interface implementations (`IEntityViewServiceAsync<>` / `IEntityServiceAsync<>`). `RemoteLiteOrmMcpGateway` lives in `LiteOrm.Cli` and implements the remote invocation JSON protocol directly, avoiding the Castle DynamicProxy dependency of `LiteOrm.Remote` so the CLI can be published with NativeAOT. If third-party reuse of the remote MCP client is needed later, extract it from the CLI into an optional `LiteOrm.Mcp.Remote` package.
 
 ### 9.1 DI and Host Extension APIs
 
@@ -499,7 +571,8 @@ builder.Services.AddLiteOrmMcp(options =>
 {
     options.Assemblies = new[] { typeof(MyEntity).Assembly };
     options.EntityTypes = new[] { typeof(MyEntity) };
-    options.EnableWriteOperations = false;
+    // Read-only by default (ToolFilter = null); allow by tool name when writes are needed
+    // options.ToolFilter = name => name != "liteorm_delete";
     options.MaxRows = 200;
 });
 var app = builder.Build();
@@ -511,7 +584,7 @@ builder.Services.AddRemoteServer();
 builder.Services.AddLiteOrmMcpGateway(options =>
 {
     options.Assemblies = new[] { typeof(MyEntity).Assembly };
-    options.EnableWriteOperations = true;
+    options.ToolFilter = _ => true; // allow write tools and liteorm_service_invoke as needed
 });
 app.MapRemoteInvokeEndpoint();
 
@@ -522,25 +595,30 @@ await provider.RunStdioAsync();
 
 `AddLiteOrmMcpGateway` additionally calls `TypeResolverHelper.Register(nameof(ILiteOrmMcpGateway), typeof(ILiteOrmMcpGateway))` so `RemoteServiceDispatcher`'s `ITypeNameResolver` can resolve the gateway interface by service name. It also registers `LiteOrmMcpService` as a singleton; each gateway call creates a scope via `IServiceScopeFactory.CreateAsyncScope()` to resolve `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>`, avoiding shared sessions across calls.
 
+- Extension API: `LiteOrmMcpServerBuilder.Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider? services = null)` accepts a host service provider so custom tools/resources can resolve business services via `ctx.Services`; `AddLiteOrmMcp` and `RunStdioAsync` pass host services automatically (non-DI custom stdio hosts may pass them explicitly or leave `Services` as `null`).
+- Custom tools/resources: register via `LiteOrmMcpOptions.Tools` / `Resources` or `AddTool` / `AddResource`; same-name definitions override built-ins; see [5.1 Custom Tools and Resources](#51-custom-tools-and-resources).
+- Gateway replacement: `ILiteOrmMcpGateway` can still be replaced or wrapped in DI, e.g. `services.AddSingleton<ILiteOrmMcpGateway>(sp => new WrappingGateway(sp.GetRequiredService<LiteOrmMcpService>()));`.
+
 ### 9.2 Gateway Contract and Remote Transport
 
 Each method on `ILiteOrmMcpGateway` maps to a tool capability with a unique name (no overloads), takes a single request DTO plus an optional `CancellationToken`, and returns `Task<T>` of a response DTO:
 
 - The remote dispatcher locates the method uniquely by name; `RemoteInvocationRequestConverter` filters out `CancellationToken` parameters so the arguments array only contains DTOs, and `RemoteServiceDispatcher` injects the server `CancellationToken` when invoking.
-- Request/response DTOs use primitive types, `List<T>`, `string[]`, `JsonElement`, and strongly typed `LogicExpr`/`SelectExpr`; `ServiceInvokeRequest.ArgumentsJson` travels as a JSON string, and `ServiceInvokeResponse.Result`/`OutArguments` are returned as `JsonElement`. `LiteOrmMcpJsonContext` registers `Expr` and its commonly used subclasses (`LogicExpr`, `SelectExpr`, `SelectItemExpr`, `WhereExpr`, `OrderByExpr`, `SectionExpr`, `UpdateExpr`, etc.), collection types, and `ExprJsonConverterFactory`'s precreated converters so nested expressions serialize under NativeAOT. `ExprValidateRequest.ExprJson` and `UpdateWhereRequest.UpdateExprJson` still travel as JSON strings.
+- Request/response DTOs use primitive types, `List<T>`, `string[]`, `JsonElement`, and strongly typed `LogicExpr`/`SelectExpr`; all JSON payload fields are `JsonElement`/`JsonElement?` without the `Json` suffix: `ServiceInvokeRequest.Arguments`, `ExprValidateRequest.Expr`, `GetRequest.Key`, `InsertRequest.Data`, `UpdateRequest.Data`, `DeleteRequest.Key`, `UpdateWhereRequest.UpdateExpr`; `ServiceInvokeResponse.Result`/`OutArguments` are also returned as `JsonElement`; tool entries remain compatible with objects/arrays/JSON strings and normalize them to `JsonElement`. `LiteOrmMcpJsonContext` registers `Expr` and its commonly used subclasses (`LogicExpr`, `SelectExpr`, `SelectItemExpr`, `WhereExpr`, `OrderByExpr`, `SectionExpr`, `UpdateExpr`, etc.), collection types, and `ExprJsonConverterFactory`'s precreated converters so nested expressions serialize under NativeAOT.
 - Client adapter `RemoteLiteOrmMcpGateway` POSTs `RemoteInvocationRequest` JSON directly with `HttpClient`; request arguments and response DTOs are serialized/deserialized via source-generated `LiteOrmMcpJsonContext` `JsonTypeInfo` (compatible with PascalCase/camelCase); failures read `RemoteInvocationResponse.Error.Message` and throw `ServiceException`.
 - Entity and query result JSON is generated server-side using `LiteOrmMcpOptions.JsonSerializerOptions` (default Web/camelCase + `LiteOrmMcpJsonContext`; JIT hosts also keep the reflection resolver for arbitrary entity types), so in-process and remote paths return consistent content.
 
 ## 10. Testing and Verification
 
-Tests live in `LiteOrm.Tests/Mcp`:
+Tests live in `LiteOrm.Tests/Mcp` (58 MCP tests in total):
 
 | Test file | Coverage |
 |-|-|
 | `McpTestHost.cs` | Isolated temporary SQLite file database, `AddLiteOrm` + `AddLiteOrmMcp` host; in-process sessions and tool call helpers using SDK `StreamServerTransport` / `StreamClientTransport` + `McpClient` |
-| `McpProtocolTests.cs` | serverInfo/instructions/capabilities after SDK client initialize, current `2026-07-28` and legacy `2025-06-18` compatibility, tools/list write filtering and schemas, unknown tool argument errors, missing-argument `isError`, resources list/templates/read |
+| `McpProtocolTests.cs` | serverInfo/instructions/capabilities after SDK client initialize, current `2026-07-28` and legacy `2025-06-18` compatibility, tools/list `ToolFilter` tool filtering and schemas, unknown tool argument errors, missing-argument `isError`, resources list/templates/read |
 | `McpToolTests.cs` | Entity listing/filtering, entity schema (columns/keys/identity/writable columns), entity forward/reverse relationships (source/target entities and key property mappings), service listing/schema (`[ServiceMethod]` aliases/hidden methods/generic service names), `EntityFilter` / `ServiceFilter` / `MethodFilter` filtering, Expr validation, insert → query/count/get → update → update-where → delete flow, dynamic query basic scalar `resultType` whitelist/alias/scalar single-column validation and dictionary fallback, `MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` limits, write-disabled and argument errors, `LiteOrm.Mcp` minimal-dependency assembly boundary assertions |
-| `McpServiceInvokeTests.cs` | `liteorm_service_invoke`: named/positional arguments, optional defaults, sync/async/void/generic methods, `[ArgumentOut]` outputs, argument/method/unregistered-service errors, write gating, `[ServicePermission]` authentication and role checks |
+| `McpExtensibilityTests.cs` | Custom tool/resource registration and host DI service resolution, same-name tool/resource overrides of built-ins, `ToolFilter` controlling both tool exposure and gateway write/service-invocation guards, structured errors (`errorCode`/`message`/`hint`), default instructions and disabling with `Instructions = null`, `liteorm://expr-format`, invalid `orderBy` field error, write/service-invocation audit logs |
+| `McpServiceInvokeTests.cs` | `liteorm_service_invoke`: named/positional arguments, optional defaults, sync/async/void/generic methods, `[ArgumentOut]` outputs, argument/method/unregistered-service errors, write gating, `[ServicePermission]` authentication and role checks, fail-closed rejection of protected services when `IUserContext` is missing |
 | `McpRemoteGatewayTests.cs` | In-process `HttpMessageHandler` through `RemoteServiceDispatcher` validating metadata/Expr validation/CRUD/custom service invocation/error propagation JSON round-trips; `RemoteLiteOrmMcpGateway` driving tools/resources through SDK server/client; remote vs in-process result consistency |
 | `McpJsonContextTests.cs` | Registered `Expr` types/collections in `LiteOrmMcpJsonContext`, precreated `ExprJsonConverterFactory` converters, and round-trip serialization of requests with strongly typed `Filter`/`SelectExpr` |
 | `McpHttpTestServer.cs` + `McpHttpEndpointTests.cs` | Kestrel ephemeral port hosting `MapLiteOrmMcp` (SDK `MapMcp`) and `MapRemoteInvokeEndpoint`; end-to-end Streamable HTTP initialize/tools/resources via SDK `HttpClientTransport` + `McpClient` |
@@ -554,7 +632,7 @@ dotnet test LiteOrm.Tests/LiteOrm.Tests.csproj -f net11.0 -m:1 --filter "FullyQu
 
 ## 11. Extension and Evolution
 
-- **Prompts**: the SDK supports prompts; add `prompts/list` / `prompts/get` via `McpServerOptions.PromptCollection` / `WithPrompts` with templates such as generating Expr queries from entity schemas or diagnosing slow SQL (LiteOrm currently exposes the 15 tools and 3 resource templates without fabricated business prompts).
+- **Prompts**: the SDK supports prompts; add `prompts/list` / `prompts/get` via `McpServerOptions.PromptCollection` / `WithPrompts` with templates such as generating Expr queries from entity schemas or diagnosing slow SQL (LiteOrm currently exposes the 15 built-in tools and 6 built-in resources (3 exact resources + 3 templates) without fabricated business prompts; hosts can extend them with custom tools/resources, see 5.1).
 - **Aggregation queries**: add convenient parameters or a dedicated tool for aggregate expressions (`GROUP BY`/`HAVING`/aggregate functions).
 - **More remote capabilities**: `RemoteLiteOrmMcpGateway` implements the remote invocation JSON protocol directly over `HttpClient`; custom transports (e.g. gRPC/named pipes) or streaming can be added, and an optional `LiteOrm.Mcp.Remote` package can be extracted from the CLI for reuse.
 - **HTTP enhancements**: `WithHttpTransport` in `LiteOrm.Remote.Server` can be configured for stateful sessions, SSE, and SDK authentication/authorization filters.

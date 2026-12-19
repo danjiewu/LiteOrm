@@ -166,10 +166,10 @@ namespace LiteOrm.Cli
         private static async Task<object?> RunExprCommandAsync(IReadOnlyList<string> positional, ParsedArgs parsed, ILiteOrmMcpGateway gateway, CancellationToken cancellationToken)
         {
             RequireSubCommand(positional, "expr", "validate");
-            var expr = ReadJsonArgument(parsed.RequireOption("expr"), "expr");
+            var expr = ReadJsonElementArgument(parsed.RequireOption("expr"), "expr");
             return await gateway.ValidateExprAsync(new ExprValidateRequest
             {
-                ExprJson = expr,
+                Expr = expr,
                 Entity = parsed.GetOption("entity"),
                 Mode = parsed.GetOption("mode"),
             }, cancellationToken).ConfigureAwait(false);
@@ -212,7 +212,7 @@ namespace LiteOrm.Cli
                     return await gateway.GetEntityAsync(new GetRequest
                     {
                         Entity = RequireEntityValue(positional, parsed),
-                        KeyJson = ParseKeyValue(parsed.RequireOption("id")),
+                        Key = ParseKeyValue(parsed.RequireOption("id")),
                         TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
                     }, cancellationToken).ConfigureAwait(false);
                 case "insert":
@@ -220,7 +220,7 @@ namespace LiteOrm.Cli
                     return await gateway.InsertEntityAsync(new InsertRequest
                     {
                         Entity = RequireEntityValue(positional, parsed),
-                        DataJson = ReadJsonArgument(parsed.RequireOption("data"), "data"),
+                        Data = ReadJsonElementArgument(parsed.RequireOption("data"), "data"),
                         TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
                     }, cancellationToken).ConfigureAwait(false);
                 case "update":
@@ -228,7 +228,7 @@ namespace LiteOrm.Cli
                     return await gateway.UpdateEntityAsync(new UpdateRequest
                     {
                         Entity = RequireEntityValue(positional, parsed),
-                        DataJson = ReadJsonArgument(parsed.RequireOption("data"), "data"),
+                        Data = ReadJsonElementArgument(parsed.RequireOption("data"), "data"),
                         TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
                     }, cancellationToken).ConfigureAwait(false);
                 case "delete":
@@ -240,7 +240,7 @@ namespace LiteOrm.Cli
                     return await gateway.DeleteEntityAsync(new DeleteRequest
                     {
                         Entity = RequireEntityValue(positional, parsed),
-                        KeyJson = string.IsNullOrWhiteSpace(id) ? null : ParseKeyValue(id),
+                        Key = string.IsNullOrWhiteSpace(id) ? null : ParseKeyValue(id),
                         Filter = string.IsNullOrWhiteSpace(filter) ? null : ReadOptionalLogicExpr(filter),
                         TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
                     }, cancellationToken).ConfigureAwait(false);
@@ -249,7 +249,7 @@ namespace LiteOrm.Cli
                     return await gateway.UpdateWhereAsync(new UpdateWhereRequest
                     {
                         Entity = RequireEntityValue(positional, parsed),
-                        UpdateExprJson = ReadJsonArgument(parsed.RequireOption("update-expr"), "update-expr"),
+                        UpdateExpr = ReadJsonElementArgument(parsed.RequireOption("update-expr"), "update-expr"),
                         TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
                     }, cancellationToken).ConfigureAwait(false);
                 default:
@@ -267,9 +267,9 @@ namespace LiteOrm.Cli
             var options = new LiteOrmMcpOptions
             {
                 ServerName = "liteorm-cli-mcp",
-                EnableWriteOperations = allowWrite,
+                ToolFilter = allowWrite ? static _ => true : null,
                 Instructions = "LiteOrm MCP service (remote gateway mode). Call liteorm_list_entities / liteorm_describe_entity first to discover entity schemas, "
-                    + "and use liteorm_validate_expr to validate query expressions; write operations are available only when explicitly enabled.",
+                    + "and use liteorm_validate_expr to validate query expressions; write operations and service invocation are allowed only when explicitly enabled.",
             };
 
             await using var gateway = await CreateGatewayAsync(parsed, cancellationToken).ConfigureAwait(false);
@@ -421,7 +421,7 @@ namespace LiteOrm.Cli
         private static void RequireWrite(ParsedArgs parsed)
         {
             if (!parsed.HasFlag("allow-write"))
-                throw new CliUsageException("This command modifies data and requires --allow-write (and server-side EnableWriteOperations = true).");
+                throw new CliUsageException("This command modifies data and requires --allow-write (and server-side ToolFilter allowing write tools).");
         }
 
         private static void RequireSubCommand(IReadOnlyList<string> positional, string command, string expected)
@@ -480,17 +480,32 @@ namespace LiteOrm.Cli
             }
         }
 
-        private static string ParseKeyValue(string raw)
+        private static JsonElement ParseKeyValue(string raw)
         {
             raw = raw.Trim();
             try
             {
-                using var _ = JsonDocument.Parse(raw);
-                return raw;
+                using var document = JsonDocument.Parse(raw);
+                return document.RootElement.Clone();
             }
             catch (JsonException)
             {
-                return JsonSerializer.Serialize(raw, LiteOrmMcpJsonContext.Default.GetTypeInfo(typeof(string))!);
+                var stringTypeInfo = (System.Text.Json.Serialization.Metadata.JsonTypeInfo<string>)LiteOrmMcpJsonContext.Default.GetTypeInfo(typeof(string))!;
+                return JsonSerializer.SerializeToElement(raw, stringTypeInfo);
+            }
+        }
+
+        private static JsonElement ReadJsonElementArgument(string value, string name)
+        {
+            var raw = ReadJsonArgument(value, name);
+            try
+            {
+                using var document = JsonDocument.Parse(raw);
+                return document.RootElement.Clone();
+            }
+            catch (JsonException ex)
+            {
+                throw new CliUsageException($"Invalid JSON for --{name}: {ex.Message}");
             }
         }
 

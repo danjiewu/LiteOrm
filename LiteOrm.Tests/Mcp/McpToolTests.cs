@@ -510,7 +510,7 @@ namespace LiteOrm.Tests.Mcp
                 await host.Gateway.InsertEntityAsync(new InsertRequest
                 {
                     Entity = SqliteTestUser,
-                    DataJson = "{\"name\":\"x\",\"age\":1,\"createTime\":\"2024-01-01T00:00:00\"}",
+                    Data = JsonDocument.Parse("{\"name\":\"x\",\"age\":1,\"createTime\":\"2024-01-01T00:00:00\"}").RootElement.Clone(),
                 }, TestContext.Current.CancellationToken));
 
             var ex = await Assert.ThrowsAsync<McpProtocolException>(async () =>

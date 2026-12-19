@@ -35,7 +35,7 @@ namespace LiteOrm.Mcp
         /// <summary>描述单个服务接口的方法与参数元数据。</summary>
         Task<ServiceSchemaResponse> DescribeServiceAsync(ServiceSchemaRequest request, CancellationToken cancellationToken = default);
 
-        /// <summary>调用自定义服务接口的方法（需要启用写操作）。</summary>
+        /// <summary>调用自定义服务接口的方法（需要 ToolFilter 允许 liteorm_service_invoke）。</summary>
         Task<ServiceInvokeResponse> InvokeServiceAsync(ServiceInvokeRequest request, CancellationToken cancellationToken = default);
 
         /// <summary>反序列化并校验 Expr JSON。</summary>
@@ -83,6 +83,19 @@ namespace LiteOrm.Mcp
     {
         /// <summary>实体摘要列表。</summary>
         public List<EntitySummaryDto> Entities { get; set; } = new();
+
+        /// <summary>元数据读取失败而被跳过的实体。</summary>
+        public List<EntitySkipDto> Skipped { get; set; } = new();
+    }
+
+    /// <summary>元数据读取失败而被跳过的实体。</summary>
+    public sealed class EntitySkipDto
+    {
+        /// <summary>实体类型名称。</summary>
+        public string EntityType { get; set; } = string.Empty;
+
+        /// <summary>跳过原因。</summary>
+        public string Reason { get; set; } = string.Empty;
     }
 
     /// <summary>实体摘要（按基础实体聚合，每个基础实体返回一行）。</summary>
@@ -408,7 +421,7 @@ namespace LiteOrm.Mcp
         public string Method { get; set; } = string.Empty;
 
         /// <summary>参数 JSON：按参数名传参的对象，或按参数声明顺序传参的数组；为空表示无参数。</summary>
-        public string? ArgumentsJson { get; set; }
+        public JsonElement? Arguments { get; set; }
     }
 
     /// <summary>服务方法调用响应。</summary>
@@ -438,8 +451,8 @@ namespace LiteOrm.Mcp
     /// <summary>Expr 校验请求。</summary>
     public sealed class ExprValidateRequest
     {
-        /// <summary>Expr JSON 字符串（简洁模式或正常模式）。</summary>
-        public string ExprJson { get; set; } = string.Empty;
+        /// <summary>Expr JSON（简洁模式或正常模式）。</summary>
+        public JsonElement Expr { get; set; }
 
         /// <summary>可选实体验证上下文（保留字段，当前用于校验实体是否存在）。</summary>
         public string? Entity { get; set; }
@@ -565,7 +578,7 @@ namespace LiteOrm.Mcp
         public string Entity { get; set; } = string.Empty;
 
         /// <summary>主键值 JSON（单主键可传标量，复合主键传数组）。</summary>
-        public string KeyJson { get; set; } = string.Empty;
+        public JsonElement Key { get; set; }
 
         /// <summary>分表表名参数。</summary>
         public string[]? TableArgs { get; set; }
@@ -588,7 +601,7 @@ namespace LiteOrm.Mcp
         public string Entity { get; set; } = string.Empty;
 
         /// <summary>实体 JSON。</summary>
-        public string DataJson { get; set; } = string.Empty;
+        public JsonElement Data { get; set; }
 
         /// <summary>分表表名参数（Common <c>IEntityServiceAsync.InsertAsync</c> 不接受显式 tableArgs，仅当实体实现 <c>IArged</c> 时按其 <c>TableArgs</c> 分表）。</summary>
         public string[]? TableArgs { get; set; }
@@ -611,7 +624,7 @@ namespace LiteOrm.Mcp
         public string Entity { get; set; } = string.Empty;
 
         /// <summary>实体 JSON。</summary>
-        public string DataJson { get; set; } = string.Empty;
+        public JsonElement Data { get; set; }
 
         /// <summary>分表表名参数（Common <c>IEntityServiceAsync.UpdateAsync</c> 不接受显式 tableArgs，仅当实体实现 <c>IArged</c> 时按其 <c>TableArgs</c> 分表）。</summary>
         public string[]? TableArgs { get; set; }
@@ -631,7 +644,7 @@ namespace LiteOrm.Mcp
         public string Entity { get; set; } = string.Empty;
 
         /// <summary>主键值 JSON（与 <see cref="Filter"/> 二选一）。</summary>
-        public string? KeyJson { get; set; }
+        public JsonElement? Key { get; set; }
 
         /// <summary>过滤条件（强类型逻辑表达式；为空时拒绝执行以免误删全表）。</summary>
         public LogicExpr? Filter { get; set; }
@@ -657,7 +670,7 @@ namespace LiteOrm.Mcp
         public string Entity { get; set; } = string.Empty;
 
         /// <summary>UpdateExpr JSON。</summary>
-        public string UpdateExprJson { get; set; } = string.Empty;
+        public JsonElement UpdateExpr { get; set; }
 
         /// <summary>分表表名参数。</summary>
         public string[]? TableArgs { get; set; }
@@ -668,6 +681,22 @@ namespace LiteOrm.Mcp
     {
         /// <summary>更新的记录数。</summary>
         public int Affected { get; set; }
+    }
+
+    /// <summary>MCP 工具错误载荷。</summary>
+    public sealed class McpToolError
+    {
+        /// <summary>错误码。</summary>
+        public string ErrorCode { get; set; } = string.Empty;
+
+        /// <summary>错误消息。</summary>
+        public string Message { get; set; } = string.Empty;
+
+        /// <summary>修正建议。</summary>
+        public string? Hint { get; set; }
+
+        /// <summary>相关字段名。</summary>
+        public string? Field { get; set; }
     }
 
     #endregion

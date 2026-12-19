@@ -134,7 +134,7 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal("cli", projection["items"]![0]!["UserName"]!.GetValue<string>());
             Assert.Equal(20, projection["items"]![0]!["UserAge"]!.GetValue<int>());
 
-            // data query-dynamic --result-type（SearchAs<TResult>）
+            // data query-dynamic --result-type（非基础类型回退字典读取）
             var typedSelect = new SelectExpr(
                 new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Name") == "cli"),
                 Expr.Prop("Name").As("Name"),
@@ -149,8 +149,8 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal(string.Empty, typedErr);
             var typed = JsonNode.Parse(typedOut)!;
             Assert.Equal(1, typed["count"]!.GetValue<int>());
-            Assert.Equal("cli", typed["items"]![0]!["name"]!.GetValue<string>());
-            Assert.Equal(20, typed["items"]![0]!["age"]!.GetValue<int>());
+            Assert.Equal("cli", typed["items"]![0]!["Name"]!.GetValue<string>());
+            Assert.Equal(20, typed["items"]![0]!["Age"]!.GetValue<int>());
 
             // data get（--id 标量）
             var insertedId = insert["entity"]!["id"]!.GetValue<int>();

@@ -33,7 +33,7 @@ namespace LiteOrm.Tests.Mcp
                 {
                     options.Assemblies = new[] { typeof(McpTestHost).Assembly };
                     options.EntityTypes = new[] { typeof(Models.SqliteTestUser) };
-                    options.EnableWriteOperations = true;
+                    options.ToolFilter = static _ => true;
                     options.MaxRows = 50;
                 });
                 services.AddRemoteServer(options =>
@@ -60,7 +60,7 @@ namespace LiteOrm.Tests.Mcp
                 {
                     Service = "McpCustomService",
                     Method = "greet",
-                    ArgumentsJson = "{\"name\":\"Remote\"}",
+                    Arguments = JsonDocument.Parse("{\"name\":\"Remote\"}").RootElement.Clone(),
                 }, ct);
                 Assert.NotNull(invoked.Result);
                 Assert.Equal("Hello Remote", invoked.Result!.Value.GetString());
@@ -69,7 +69,7 @@ namespace LiteOrm.Tests.Mcp
                 var validation = await remote.ValidateExprAsync(new ExprValidateRequest
                 {
                     Entity = SqliteTestUser,
-                    ExprJson = "{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"alice\"}}",
+                    Expr = JsonDocument.Parse("{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"alice\"}}").RootElement.Clone(),
                 }, ct);
                 Assert.True(validation.Valid);
                 Assert.Equal("LogicBinary", validation.ExprType);
@@ -78,7 +78,7 @@ namespace LiteOrm.Tests.Mcp
                 var insert = await remote.InsertEntityAsync(new InsertRequest
                 {
                     Entity = SqliteTestUser,
-                    DataJson = "{\"name\":\"alice\",\"age\":18,\"createTime\":\"2024-01-02T03:04:05\"}",
+                    Data = JsonDocument.Parse("{\"name\":\"alice\",\"age\":18,\"createTime\":\"2024-01-02T03:04:05\"}").RootElement.Clone(),
                 }, ct);
                 Assert.True(insert.Success);
                 Assert.NotNull(insert.Entity);
@@ -110,14 +110,14 @@ namespace LiteOrm.Tests.Mcp
                 Assert.Equal("alice", projected.Items[0].GetProperty("UserName").GetString());
                 Assert.Equal(18, projected.Items[0].GetProperty("UserAge").GetInt32());
 
-                var get = await remote.GetEntityAsync(new GetRequest { Entity = SqliteTestUser, KeyJson = id.ToString() }, ct);
+                var get = await remote.GetEntityAsync(new GetRequest { Entity = SqliteTestUser, Key = JsonSerializer.SerializeToElement(id) }, ct);
                 Assert.True(get.Found);
                 Assert.Equal("alice", get.Entity!.Value.GetProperty("name").GetString());
 
                 var count = await remote.CountEntitiesAsync(new CountRequest { Entity = SqliteTestUser }, ct);
                 Assert.Equal(1, count.Count);
 
-                var delete = await remote.DeleteEntityAsync(new DeleteRequest { Entity = SqliteTestUser, KeyJson = id.ToString() }, ct);
+                var delete = await remote.DeleteEntityAsync(new DeleteRequest { Entity = SqliteTestUser, Key = JsonSerializer.SerializeToElement(id) }, ct);
                 Assert.True(delete.Success);
                 Assert.Equal(1, delete.Affected);
 
@@ -168,7 +168,6 @@ namespace LiteOrm.Tests.Mcp
                 var options = new LiteOrmMcpOptions
                 {
                     ServerName = "liteorm-remote-test",
-                    EnableWriteOperations = false,
                 };
                 await using var session = await McpInProcessSession.StartAsync(remote, options, provider, clientOptions: null, cancellationToken: ct);
                 var client = session.Client;
@@ -241,7 +240,7 @@ namespace LiteOrm.Tests.Mcp
                     localList.Entities.Select(e => e.EntityType),
                     remoteList.Entities.Select(e => e.EntityType));
 
-                var exprRequest = new ExprValidateRequest { ExprJson = "{\"#\":\"Name\"}", Mode = "any" };
+                var exprRequest = new ExprValidateRequest { Expr = JsonDocument.Parse("{\"#\":\"Name\"}").RootElement.Clone(), Mode = "any" };
                 var remoteExpr = await remote.ValidateExprAsync(exprRequest, ct);
                 var localExpr = await local.ValidateExprAsync(exprRequest, ct);
                 Assert.Equal(localExpr.Valid, remoteExpr.Valid);

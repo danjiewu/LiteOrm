@@ -125,10 +125,12 @@ namespace LiteOrm.Tests.Mcp
         {
             await using var host = await McpTestHost.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-            var (isError, _, text) = await host.CallToolAsync("liteorm_describe_entity", new JsonObject());
+            var (isError, structured, text) = await host.CallToolAsync("liteorm_describe_entity", new JsonObject());
 
             Assert.True(isError);
             Assert.Contains("entity", text, StringComparison.OrdinalIgnoreCase);
+            Assert.NotNull(structured);
+            Assert.Equal("invalid_argument", structured!["errorCode"]!.GetValue<string>());
         }
 
         [Fact]

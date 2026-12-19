@@ -223,7 +223,7 @@ namespace LiteOrm.Tests.Mcp
                 {
                     Service = "McpCustomService",
                     Method = "greet",
-                    ArgumentsJson = "{\"name\":\"Alice\"}",
+                    Arguments = System.Text.Json.JsonDocument.Parse("{\"name\":\"Alice\"}").RootElement.Clone(),
                 }, TestContext.Current.CancellationToken));
             Assert.Contains("disabled", disabled.Message, StringComparison.OrdinalIgnoreCase);
         }
@@ -256,6 +256,22 @@ namespace LiteOrm.Tests.Mcp
             userContext.UserPrincipal = new TestPrincipal(true, "Admin");
             var allowed = await host.CallToolSuccessAsync("liteorm_service_invoke", InvokeArgs("McpSecureService", "ping"));
             Assert.Equal("pong", allowed["result"]!.GetValue<string>());
+        }
+
+        [Fact]
+        public async Task ServiceInvoke_WithoutUserContext_ShouldFailClosedForProtectedMethods()
+        {
+            await using var host = await McpTestHost.CreateAsync(
+                enableWrite: true,
+                configureServices: services => services.AddSingleton<IMcpSecureService>(new McpSecureService()),
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            var protectedCall = await host.CallToolAsync("liteorm_service_invoke", InvokeArgs("McpSecureService", "ping"));
+            Assert.True(protectedCall.IsError);
+            Assert.Contains("IUserContext", protectedCall.Text);
+
+            var publicCall = await host.CallToolSuccessAsync("liteorm_service_invoke", InvokeArgs("McpSecureService", "publicPing"));
+            Assert.Equal("public-pong", publicCall["result"]!.GetValue<string>());
         }
     }
 }

@@ -2,82 +2,74 @@ using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace LiteOrm.Mcp
 {
     /// <summary>
-    /// LiteOrm MCP 资源处理器：暴露实体/服务目录与结构资源。
+    /// LiteOrm MCP 资源处理器：内置资源与自定义资源使用同一注册表。
     /// </summary>
     internal sealed class LiteOrmMcpResources
     {
-        private readonly ILiteOrmMcpGateway _gateway;
-        private readonly JsonSerializerOptions _jsonOptions;
+        private const string ExprFormatResource = """
+            LiteOrm Expr JSON 极简格式示例：
+            - 属性: {"#":"Name"}
+            - 参数值: {"@":"value"}
+            - 逻辑比较: {"==":[{"#":"Name"},{"@":"alice"}]}
+            - 组合条件: {"$and":[{"==":[{"#":"Age"},{"@":18}]},{"!=":[{"#":"Status"},{"@":"Deleted"}]}]}
+            - 函数: {"$fn":["ToUpper",{"#":"Name"}]}
+            - 查询: {"$select":{"$where":{"$from":{"$table":"Namespace.Entity"}},"Selects":[{"Alias":"Name","Value":{"#":"Name"}}]}}
+            - 批量更新: {"$update":{"Sets":{"Name":{"@":"new"}},"Where":{"==":[{"#":"Id"},{"@":1}]}}}
+            用 liteorm_validate_expr 校验语法，用 liteorm_describe_entity 查看实体属性名与类型。
+            """;
 
-        public LiteOrmMcpResources(ILiteOrmMcpGateway gateway, LiteOrmMcpOptions options)
+        private readonly JsonSerializerOptions _jsonOptions;
+        private readonly IServiceProvider? _services;
+        private readonly IReadOnlyList<LiteOrmMcpResourceDefinition> _resources;
+
+        public LiteOrmMcpResources(
+            ILiteOrmMcpGateway gateway,
+            LiteOrmMcpOptions options,
+            IServiceProvider? services = null)
         {
-            _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
+            _ = gateway ?? throw new ArgumentNullException(nameof(gateway));
             if (options is null) throw new ArgumentNullException(nameof(options));
+            _services = services;
             _jsonOptions = options.JsonSerializerOptions;
+            _resources = BuildDefinitions(gateway, options);
         }
 
         public ValueTask<ListResourcesResult> ListResourcesAsync(RequestContext<ListResourcesRequestParams> context, CancellationToken cancellationToken)
         {
-            return ValueTask.FromResult(new ListResourcesResult
-            {
-                Resources = new List<Resource>
+            var resources = _resources
+                .Where(r => !r.IsTemplate)
+                .Select(r => new Resource
                 {
-                    new Resource
-                    {
-                        Uri = "liteorm://entities",
-                        Name = "entities",
-                        Title = "LiteOrm Entity Catalog",
-                        Description = "Summary list of all scanned entities (tables/views)",
-                        MimeType = "application/json",
-                    },
-                    new Resource
-                    {
-                        Uri = "liteorm://services",
-                        Name = "services",
-                        Title = "LiteOrm Service Catalog",
-                        Description = "Summary list of all service interfaces marked with [Service]",
-                        MimeType = "application/json",
-                    },
-                },
-            });
+                    Uri = r.Uri,
+                    Name = r.Name ?? r.Uri,
+                    Title = r.Title,
+                    Description = r.Description,
+                    MimeType = r.MimeType,
+                })
+                .ToList();
+            return ValueTask.FromResult(new ListResourcesResult { Resources = resources });
         }
 
         public ValueTask<ListResourceTemplatesResult> ListResourceTemplatesAsync(RequestContext<ListResourceTemplatesRequestParams> context, CancellationToken cancellationToken)
         {
-            return ValueTask.FromResult(new ListResourceTemplatesResult
-            {
-                ResourceTemplates = new List<ResourceTemplate>
+            var templates = _resources
+                .Where(r => r.IsTemplate)
+                .Select(r => new ResourceTemplate
                 {
-                    new ResourceTemplate
-                    {
-                        UriTemplate = "liteorm://entities/{entity}",
-                        Name = "entity-schema",
-                        Title = "Entity Schema",
-                        Description = "Table schema of the specified entity (description, columns with descriptions, primary keys, identity columns, writable columns, joined tables)",
-                        MimeType = "application/json",
-                    },
-                    new ResourceTemplate
-                    {
-                        UriTemplate = "liteorm://relations/{entity}",
-                        Name = "entity-relations",
-                        Title = "Entity Relations",
-                        Description = "Forward and reverse table relationships of the specified entity (source/target entities and key property mappings)",
-                        MimeType = "application/json",
-                    },
-                    new ResourceTemplate
-                    {
-                        UriTemplate = "liteorm://services/{service}",
-                        Name = "service-schema",
-                        Title = "Service Schema",
-                        Description = "Description, methods, and parameter metadata of the specified service interface (supports generic service names)",
-                        MimeType = "application/json",
-                    },
-                },
-            });
+                    UriTemplate = r.Uri,
+                    Name = r.Name ?? r.Uri,
+                    Title = r.Title,
+                    Description = r.Description,
+                    MimeType = r.MimeType,
+                })
+                .ToList();
+            return ValueTask.FromResult(new ListResourceTemplatesResult { ResourceTemplates = templates });
         }
 
         public async ValueTask<ReadResourceResult> ReadResourceAsync(RequestContext<ReadResourceRequestParams> context, CancellationToken cancellationToken)
@@ -86,35 +78,18 @@ namespace LiteOrm.Mcp
             if (string.IsNullOrWhiteSpace(uri))
                 throw new McpProtocolException("Invalid params: 'uri' is required.", McpErrorCode.InvalidParams);
 
-            if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed) || !string.Equals(parsed.Scheme, "liteorm", StringComparison.OrdinalIgnoreCase))
+            if (!Uri.TryCreate(uri, UriKind.Absolute, out _))
                 throw new McpProtocolException($"Unsupported resource URI: {uri}", McpErrorCode.InvalidParams);
 
-            var kind = parsed.Host.ToLowerInvariant();
-            var name = Uri.UnescapeDataString(parsed.AbsolutePath.Trim('/'));
+            var definition = FindDefinition(uri, out var variables);
+            if (definition is null)
+                throw new McpProtocolException($"Unknown resource URI: {uri}", McpErrorCode.InvalidParams);
 
-            object payload;
+            object? payload;
             try
             {
-                switch (kind)
-                {
-                    case "entities" when name.Length == 0:
-                        payload = await _gateway.ListEntitiesAsync(new EntityListRequest(), cancellationToken).ConfigureAwait(false);
-                        break;
-                    case "entities":
-                        payload = await _gateway.DescribeEntityAsync(new EntitySchemaRequest { Entity = name }, cancellationToken).ConfigureAwait(false);
-                        break;
-                    case "relations":
-                        payload = await _gateway.DescribeEntityRelationsAsync(new EntityRelationsRequest { Entity = name }, cancellationToken).ConfigureAwait(false);
-                        break;
-                    case "services" when name.Length == 0:
-                        payload = await _gateway.ListServicesAsync(new ServiceListRequest(), cancellationToken).ConfigureAwait(false);
-                        break;
-                    case "services":
-                        payload = await _gateway.DescribeServiceAsync(new ServiceSchemaRequest { Service = name }, cancellationToken).ConfigureAwait(false);
-                        break;
-                    default:
-                        throw new McpProtocolException($"Unknown resource URI: {uri}", McpErrorCode.InvalidParams);
-                }
+                var resourceContext = new LiteOrmMcpResourceContext(uri, variables, _services);
+                payload = await definition.Handler(resourceContext, cancellationToken).ConfigureAwait(false);
             }
             catch (McpProtocolException)
             {
@@ -125,7 +100,14 @@ namespace LiteOrm.Mcp
                 throw new McpProtocolException(ex.Message, McpErrorCode.InvalidParams);
             }
 
-            var text = JsonSerializer.Serialize(payload, _jsonOptions.GetTypeInfo(payload.GetType()));
+            var text = payload switch
+            {
+                null => string.Empty,
+                string value => value,
+                JsonNode node => node.ToJsonString(_jsonOptions),
+                JsonElement element => element.GetRawText(),
+                _ => JsonSerializer.Serialize(payload, _jsonOptions.GetTypeInfo(payload.GetType())),
+            };
             return new ReadResourceResult
             {
                 Contents = new List<ResourceContents>
@@ -133,11 +115,160 @@ namespace LiteOrm.Mcp
                     new TextResourceContents
                     {
                         Uri = uri,
-                        MimeType = "application/json",
+                        MimeType = definition.MimeType,
                         Text = text,
                     },
                 },
             };
+        }
+
+        private LiteOrmMcpResourceDefinition? FindDefinition(string uri, out IReadOnlyDictionary<string, string> variables)
+        {
+            foreach (var resource in _resources)
+            {
+                if (!resource.IsTemplate && string.Equals(resource.Uri, uri, StringComparison.OrdinalIgnoreCase))
+                {
+                    variables = EmptyVariables.Instance;
+                    return resource;
+                }
+            }
+
+            foreach (var resource in _resources)
+            {
+                if (!resource.IsTemplate) continue;
+                var match = BuildTemplateRegex(resource.Uri).Match(uri);
+                if (!match.Success) continue;
+
+                var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var groupName in match.Groups.Keys)
+                {
+                    if (groupName == "0") continue;
+                    var group = match.Groups[groupName];
+                    if (group.Success) map[groupName] = Uri.UnescapeDataString(group.Value);
+                }
+                variables = map;
+                return resource;
+            }
+
+            variables = EmptyVariables.Instance;
+            return null;
+        }
+
+        private static Regex BuildTemplateRegex(string template)
+        {
+            var pattern = new System.Text.StringBuilder("^");
+            var index = 0;
+            while (index < template.Length)
+            {
+                var open = template.IndexOf('{', index);
+                if (open < 0)
+                {
+                    pattern.Append(Regex.Escape(template.Substring(index)));
+                    break;
+                }
+                var close = template.IndexOf('}', open + 1);
+                if (close < 0)
+                {
+                    pattern.Append(Regex.Escape(template.Substring(index)));
+                    break;
+                }
+                pattern.Append(Regex.Escape(template.Substring(index, open - index)));
+                var name = template.Substring(open + 1, close - open - 1);
+                pattern.Append("(?<").Append(name).Append(">[^/]+)");
+                index = close + 1;
+            }
+            pattern.Append('$');
+            return new Regex(pattern.ToString(), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        }
+
+        private static IReadOnlyList<LiteOrmMcpResourceDefinition> BuildDefinitions(
+            ILiteOrmMcpGateway gateway,
+            LiteOrmMcpOptions options)
+        {
+            var merged = new Dictionary<string, LiteOrmMcpResourceDefinition>(StringComparer.OrdinalIgnoreCase);
+            foreach (var resource in CreateBuiltInResources(gateway))
+                merged[resource.Uri] = resource;
+            foreach (var resource in options.Resources)
+            {
+                if (string.IsNullOrWhiteSpace(resource.Uri))
+                    throw new ArgumentException("Custom MCP resource URI is required.", nameof(options));
+                merged[resource.Uri] = resource;
+            }
+            return merged.Values.ToList();
+        }
+
+        private static IEnumerable<LiteOrmMcpResourceDefinition> CreateBuiltInResources(ILiteOrmMcpGateway gateway)
+        {
+            yield return new LiteOrmMcpResourceDefinition
+            {
+                Uri = "liteorm://entities",
+                Name = "entities",
+                Title = "LiteOrm Entity Catalog",
+                Description = "Summary list of all scanned entities (tables/views)",
+                Handler = async (_, ct) => await gateway.ListEntitiesAsync(new EntityListRequest(), ct).ConfigureAwait(false),
+            };
+
+            yield return new LiteOrmMcpResourceDefinition
+            {
+                Uri = "liteorm://services",
+                Name = "services",
+                Title = "LiteOrm Service Catalog",
+                Description = "Summary list of all service interfaces marked with [Service]",
+                Handler = async (_, ct) => await gateway.ListServicesAsync(new ServiceListRequest(), ct).ConfigureAwait(false),
+            };
+
+            yield return new LiteOrmMcpResourceDefinition
+            {
+                Uri = "liteorm://expr-format",
+                Name = "expr-format",
+                Title = "LiteOrm Expr JSON Format",
+                Description = "Minimal Expr JSON syntax and examples",
+                MimeType = "text/plain",
+                Handler = (_, _) => ValueTask.FromResult<object?>(ExprFormatResource),
+            };
+
+            yield return new LiteOrmMcpResourceDefinition
+            {
+                Uri = "liteorm://entities/{entity}",
+                Name = "entity-schema",
+                Title = "Entity Schema",
+                Description = "Table schema of the specified entity (description, columns with descriptions, primary keys, identity columns, writable columns, joined tables)",
+                Handler = async (ctx, ct) => await gateway.DescribeEntityAsync(
+                    new EntitySchemaRequest { Entity = ctx.Variables["entity"] }, ct).ConfigureAwait(false),
+            };
+
+            yield return new LiteOrmMcpResourceDefinition
+            {
+                Uri = "liteorm://relations/{entity}",
+                Name = "entity-relations",
+                Title = "Entity Relations",
+                Description = "Forward and reverse table relationships of the specified entity (source/target entities and key property mappings)",
+                Handler = async (ctx, ct) => await gateway.DescribeEntityRelationsAsync(
+                    new EntityRelationsRequest { Entity = ctx.Variables["entity"] }, ct).ConfigureAwait(false),
+            };
+
+            yield return new LiteOrmMcpResourceDefinition
+            {
+                Uri = "liteorm://services/{service}",
+                Name = "service-schema",
+                Title = "Service Schema",
+                Description = "Description, methods, and parameter metadata of the specified service interface (supports generic service names)",
+                Handler = async (ctx, ct) => await gateway.DescribeServiceAsync(
+                    new ServiceSchemaRequest { Service = ctx.Variables["service"] }, ct).ConfigureAwait(false),
+            };
+        }
+
+        private sealed class EmptyVariables : IReadOnlyDictionary<string, string>
+        {
+            public static readonly EmptyVariables Instance = new();
+            public string this[string key] => throw new KeyNotFoundException(key);
+            public IEnumerable<string> Keys => Array.Empty<string>();
+            public IEnumerable<string> Values => Array.Empty<string>();
+            public int Count => 0;
+            public bool ContainsKey(string key) => false;
+            public bool TryGetValue(string key, out string value) { value = string.Empty; return false; }
+            public IEnumerator<KeyValuePair<string, string>> GetEnumerator() => Enumerable.Empty<KeyValuePair<string, string>>().GetEnumerator();
+            System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
         }
     }
 }

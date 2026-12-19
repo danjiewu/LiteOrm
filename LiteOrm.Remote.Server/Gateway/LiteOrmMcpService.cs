@@ -2,12 +2,15 @@ using LiteOrm.Common;
 using LiteOrm.Mcp;
 using LiteOrm.Service;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using System.Collections;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Security.Principal;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 namespace LiteOrm.Remote.Server
 {
@@ -21,6 +24,8 @@ namespace LiteOrm.Remote.Server
         private readonly LiteOrmMcpOptions _options;
         private readonly LiteOrmMcpCatalog _catalog;
         private readonly JsonSerializerOptions _jsonOptions;
+        private readonly ILogger? _logger;
+        private readonly Lazy<IReadOnlyList<RelationEdge>> _relationEdges;
 
         /// <summary>
         /// 使用服务提供者与选项创建实例。
@@ -38,6 +43,8 @@ namespace LiteOrm.Remote.Server
             _scopeFactory = serviceProvider.GetService(typeof(IServiceScopeFactory)) as IServiceScopeFactory
                 ?? throw new InvalidOperationException("IServiceScopeFactory is not available from the service provider.");
             _jsonOptions = options.JsonSerializerOptions;
+            _logger = (serviceProvider.GetService(typeof(ILoggerFactory)) as ILoggerFactory)?.CreateLogger("LiteOrm.Mcp");
+            _relationEdges = new Lazy<IReadOnlyList<RelationEdge>>(BuildRelationEdges, LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
         #region 元数据
@@ -50,9 +57,10 @@ namespace LiteOrm.Remote.Server
             var dataSource = string.IsNullOrWhiteSpace(request.DataSource) ? null : request.DataSource.Trim();
 
             var entities = new List<EntitySummaryDto>();
+            var skipped = new List<EntitySkipDto>();
             foreach (var type in _catalog.GetEntityTypes())
             {
-                // 同一张表的基础实体与派生视图只保留基础实体一行，视图通过 viewType 表达
+                // 基础实体与名称以 View 结尾的视图只保留基础实体一行，视图通过 viewType 表达
                 if (_catalog.GetBaseEntityType(type) != type) continue;
 
                 TableDefinition? def;
@@ -60,10 +68,11 @@ namespace LiteOrm.Remote.Server
                 {
                     def = TableInfoProvider.Instance.GetTableDefinition(type);
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // 单个实体的表结构元数据配置有误时不影响整个目录列举
-                    def = null;
+                    skipped.Add(new EntitySkipDto { EntityType = type.Name, Reason = ex.Message });
+                    _logger?.LogWarning(ex, "Skipping MCP entity {EntityType} because metadata could not be read.", type.Name);
+                    continue;
                 }
 
                 var tableName = def?.Name ?? type.Name;
@@ -86,7 +95,7 @@ namespace LiteOrm.Remote.Server
                 });
             }
 
-            return Task.FromResult(new EntityListResponse { Entities = entities });
+            return Task.FromResult(new EntityListResponse { Entities = entities, Skipped = skipped });
         }
 
         /// <inheritdoc />
@@ -172,47 +181,55 @@ namespace LiteOrm.Remote.Server
                 ViewType = _catalog.GetViewType(type)?.Name,
             };
 
-            var view = TableInfoProvider.Instance.GetTableView(type);
-            if (view is not null)
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var edge in _relationEdges.Value)
             {
-                var seen = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var joined in view.JoinedTables)
-                {
-                    AddRelation(response.Forward, seen, BuildRelation(type, joined));
-                }
+                if (edge.OwnerType == type)
+                    AddRelation(response.Forward, seen, edge.Relation);
             }
 
-            var candidates = new List<Type>(_catalog.GetEntityTypes());
-            if (!candidates.Contains(type)) candidates.Add(type);
-
             var reverseSeen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var candidate in candidates)
+            foreach (var edge in _relationEdges.Value)
             {
-                TableDefinition candidateDef;
-                TableView? candidateView;
-                try
-                {
-                    candidateDef = GetDefinition(candidate);
-                    candidateView = TableInfoProvider.Instance.GetTableView(candidate);
-                }
-                catch
-                {
-                    // 单个实体的关联元数据配置有误时不影响整体关系查询
+                if (edge.TargetType != type &&
+                    (string.IsNullOrEmpty(edge.TargetTableName) || string.IsNullOrEmpty(def.Name) ||
+                     !string.Equals(edge.TargetTableName, def.Name, StringComparison.OrdinalIgnoreCase)))
                     continue;
-                }
-                if (candidateView is null) continue;
-
-                foreach (var joined in candidateView.JoinedTables)
-                {
-                    if (!ReferencesTarget(joined, type, def)) continue;
-                    AddRelation(response.Reverse, reverseSeen, BuildRelation(candidate, joined));
-                }
+                AddRelation(response.Reverse, reverseSeen, edge.Relation);
             }
 
             SortRelations(response.Forward);
             SortRelations(response.Reverse);
             return Task.FromResult(response);
         }
+
+        private IReadOnlyList<RelationEdge> BuildRelationEdges()
+        {
+            var edges = new List<RelationEdge>();
+            foreach (var candidate in _catalog.GetEntityTypes())
+            {
+                try
+                {
+                    _ = GetDefinition(candidate);
+                    var view = TableInfoProvider.Instance.GetTableView(candidate);
+                    if (view is null) continue;
+
+                    foreach (var joined in view.JoinedTables)
+                    {
+                        var targetType = joined.TableDefinition?.ObjectType;
+                        if (targetType is null) continue;
+                        edges.Add(new RelationEdge(candidate, targetType, joined.TableDefinition?.Name, BuildRelation(candidate, joined)));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Skipping MCP relations for {EntityType} because metadata could not be read.", candidate.Name);
+                }
+            }
+            return edges;
+        }
+
+        private sealed record RelationEdge(Type OwnerType, Type TargetType, string? TargetTableName, EntityRelationDto Relation);
 
         /// <inheritdoc />
         public Task<ServiceListResponse> ListServicesAsync(ServiceListRequest request, CancellationToken cancellationToken = default)
@@ -291,13 +308,32 @@ namespace LiteOrm.Remote.Server
         /// <inheritdoc />
         public async Task<ServiceInvokeResponse> InvokeServiceAsync(ServiceInvokeRequest request, CancellationToken cancellationToken = default)
         {
-            EnsureWriteEnabled();
+            EnsureToolEnabled("liteorm_service_invoke");
             if (request is null) throw new ArgumentNullException(nameof(request));
             if (string.IsNullOrWhiteSpace(request.Service))
                 throw new ArgumentException("Service name is required.");
             if (string.IsNullOrWhiteSpace(request.Method))
                 throw new ArgumentException("Method name is required.");
 
+            var target = $"{request.Service.Trim()}.{request.Method.Trim()}";
+            var started = Stopwatch.GetTimestamp();
+            try
+            {
+                return await InvokeServiceCoreAsync(request, target, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "MCP service invocation failed for {Target}.", target);
+                throw;
+            }
+            finally
+            {
+                _logger?.LogInformation("MCP service invocation finished for {Target} in {ElapsedMs} ms.", target, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            }
+        }
+
+        private async Task<ServiceInvokeResponse> InvokeServiceCoreAsync(ServiceInvokeRequest request, string target, CancellationToken cancellationToken)
+        {
             var serviceType = _catalog.ResolveService(request.Service.Trim());
             if (serviceType.ContainsGenericParameters)
                 throw new ArgumentException($"Service '{request.Service}' is an open generic type. Specify type arguments, for example '{serviceType.Name}<Entity>'.");
@@ -307,7 +343,7 @@ namespace LiteOrm.Remote.Server
             await using var scope = _scopeFactory.CreateAsyncScope();
             EnsureServicePermission(serviceType, method, scope.ServiceProvider, request.Service);
 
-            var argumentsElement = ParseServiceArguments(request.ArgumentsJson);
+            var argumentsElement = request.Arguments;
             var parameters = method.GetParameters();
             var invocationArguments = BuildServiceArguments(method, parameters, argumentsElement, cancellationToken);
 
@@ -351,7 +387,7 @@ namespace LiteOrm.Remote.Server
                 if (!string.IsNullOrWhiteSpace(request.Entity))
                     _catalog.ResolveEntity(request.Entity);
 
-                var expr = DeserializeExpr(request.ExprJson);
+                var expr = DeserializeExpr(request.Expr, "Expr");
                 response.ExprType = expr.ExprType.ToString();
 
                 var mode = string.IsNullOrWhiteSpace(request.Mode) ? "query" : request.Mode.Trim().ToLowerInvariant();
@@ -399,6 +435,7 @@ namespace LiteOrm.Remote.Server
             var maxRows = Math.Max(1, _options.MaxRows);
             var take = request.Take is > 0 ? Math.Min(request.Take.Value, maxRows) : maxRows;
             var skip = Math.Max(0, request.Skip ?? 0);
+            ValidateOrderByFields(type, request.OrderBy);
 
             ISourceAnchor source = Expr.From(type);
             WhereExpr whereExpr = source.Where(filter);
@@ -489,7 +526,7 @@ namespace LiteOrm.Remote.Server
             var itemsElement = JsonSerializer.SerializeToElement(items, items.GetType(), _jsonOptions);
             var maxOutputCharacters = Math.Max(1, _options.MaxOutputCharacters);
             if (itemsElement.GetRawText().Length > maxOutputCharacters)
-                throw new InvalidOperationException($"Query result exceeds MaxOutputCharacters ({maxOutputCharacters}). Reduce MaxRows or select fewer/narrower columns.");
+                throw new InvalidOperationException($"Query result exceeds MaxOutputCharacters ({maxOutputCharacters}); this limit protects server output size. Reduce MaxRows or select fewer/narrower columns.");
 
             return new QueryResponse
             {
@@ -497,7 +534,7 @@ namespace LiteOrm.Remote.Server
                 Count = items.Count,
                 Total = total,
                 Skip = skip,
-                Take = originalSection is null ? items.Count : take,
+                Take = take,
             };
         }
 
@@ -576,7 +613,7 @@ namespace LiteOrm.Remote.Server
         {
             if (request is null) throw new ArgumentNullException(nameof(request));
             var type = _catalog.ResolveQueryType(_catalog.ResolveEntity(request.Entity));
-            var keys = ParseKeys(type, request.KeyJson);
+            var keys = ParseKeys(type, request.Key);
 
             await using var scope = _scopeFactory.CreateAsyncScope();
             var service = ResolveViewService(scope.ServiceProvider, type);
@@ -592,101 +629,119 @@ namespace LiteOrm.Remote.Server
         }
 
         /// <inheritdoc />
-        public async Task<InsertResponse> InsertEntityAsync(InsertRequest request, CancellationToken cancellationToken = default)
+        public Task<InsertResponse> InsertEntityAsync(InsertRequest request, CancellationToken cancellationToken = default)
         {
-            EnsureWriteEnabled();
+            EnsureToolEnabled("liteorm_insert");
             if (request is null) throw new ArgumentNullException(nameof(request));
-            var type = _catalog.ResolveEntity(request.Entity);
-            var entity = DeserializeEntity(type, request.DataJson);
-
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var service = ResolveWriteService(scope.ServiceProvider, type);
-            var success = await service.InsertAsync(entity, cancellationToken).ConfigureAwait(false);
-            return new InsertResponse
+            return ExecuteAuditedWriteAsync("liteorm_insert", request.Entity, async () =>
             {
-                Success = success,
-                Entity = JsonSerializer.SerializeToElement(entity, type, _jsonOptions),
-            };
-        }
+                var type = _catalog.ResolveEntity(request.Entity);
+                var entity = DeserializeEntity(type, request.Data, "Entity data");
 
-        /// <inheritdoc />
-        public async Task<UpdateResponse> UpdateEntityAsync(UpdateRequest request, CancellationToken cancellationToken = default)
-        {
-            EnsureWriteEnabled();
-            if (request is null) throw new ArgumentNullException(nameof(request));
-            var type = _catalog.ResolveEntity(request.Entity);
-            var entity = DeserializeEntity(type, request.DataJson);
-
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var service = ResolveWriteService(scope.ServiceProvider, type);
-            var success = await service.UpdateAsync(entity, cancellationToken).ConfigureAwait(false);
-            return new UpdateResponse { Success = success };
-        }
-
-        /// <inheritdoc />
-        public async Task<DeleteResponse> DeleteEntityAsync(DeleteRequest request, CancellationToken cancellationToken = default)
-        {
-            EnsureWriteEnabled();
-            if (request is null) throw new ArgumentNullException(nameof(request));
-            var type = _catalog.ResolveEntity(request.Entity);
-
-            if (!string.IsNullOrWhiteSpace(request.KeyJson))
-            {
-                var keys = ParseKeys(type, request.KeyJson);
                 await using var scope = _scopeFactory.CreateAsyncScope();
                 var service = ResolveWriteService(scope.ServiceProvider, type);
-                var success = keys.Length == 1
-                    ? await service.DeleteIDAsync(keys[0], request.TableArgs, cancellationToken).ConfigureAwait(false)
-                    : await service.DeleteAllAsync(BuildKeyFilter(type, keys), request.TableArgs, cancellationToken).ConfigureAwait(false) > 0;
-                return new DeleteResponse { Success = success, Affected = success ? 1 : 0 };
-            }
-
-            if (request.Filter is not null)
-            {
-                await using var scope = _scopeFactory.CreateAsyncScope();
-                var service = ResolveWriteService(scope.ServiceProvider, type);
-                var affected = await service.DeleteAllAsync(request.Filter, request.TableArgs, cancellationToken).ConfigureAwait(false);
-                return new DeleteResponse { Success = true, Affected = affected };
-            }
-
-            throw new ArgumentException("Either 'id' (key) or 'filter' is required for delete; deleting the whole table is not allowed.");
+                var success = await service.InsertAsync(entity, cancellationToken).ConfigureAwait(false);
+                return new InsertResponse
+                {
+                    Success = success,
+                    Entity = JsonSerializer.SerializeToElement(entity, type, _jsonOptions),
+                };
+            });
         }
 
         /// <inheritdoc />
-        public async Task<UpdateWhereResponse> UpdateWhereAsync(UpdateWhereRequest request, CancellationToken cancellationToken = default)
+        public Task<UpdateResponse> UpdateEntityAsync(UpdateRequest request, CancellationToken cancellationToken = default)
         {
-            EnsureWriteEnabled();
+            EnsureToolEnabled("liteorm_update");
             if (request is null) throw new ArgumentNullException(nameof(request));
-            var type = _catalog.ResolveEntity(request.Entity);
-            if (string.IsNullOrWhiteSpace(request.UpdateExprJson))
-                throw new ArgumentException("UpdateExpr JSON is required.");
-
-            UpdateExpr updateExpr;
-            try
+            return ExecuteAuditedWriteAsync("liteorm_update", request.Entity, async () =>
             {
-                updateExpr = JsonSerializer.Deserialize<UpdateExpr>(request.UpdateExprJson)
-                    ?? throw new ArgumentException("UpdateExpr JSON evaluated to null.");
-            }
-            catch (JsonException ex)
-            {
-                throw new ArgumentException($"Invalid UpdateExpr JSON: {ex.Message}", ex);
-            }
+                var type = _catalog.ResolveEntity(request.Entity);
+                var entity = DeserializeEntity(type, request.Data, "Entity data");
 
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var service = ResolveWriteService(scope.ServiceProvider, type);
-            var affected = await service.UpdateAllAsync(updateExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
-            return new UpdateWhereResponse { Affected = affected };
+                await using var scope = _scopeFactory.CreateAsyncScope();
+                var service = ResolveWriteService(scope.ServiceProvider, type);
+                var success = await service.UpdateAsync(entity, cancellationToken).ConfigureAwait(false);
+                return new UpdateResponse { Success = success };
+            });
+        }
+
+        /// <inheritdoc />
+        public Task<DeleteResponse> DeleteEntityAsync(DeleteRequest request, CancellationToken cancellationToken = default)
+        {
+            EnsureToolEnabled("liteorm_delete");
+            if (request is null) throw new ArgumentNullException(nameof(request));
+            return ExecuteAuditedWriteAsync("liteorm_delete", request.Entity, async () =>
+            {
+                var type = _catalog.ResolveEntity(request.Entity);
+
+                if (request.Key is { } keyElement && keyElement.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null))
+                {
+                    var keys = ParseKeys(type, keyElement);
+                    await using var scope = _scopeFactory.CreateAsyncScope();
+                    var service = ResolveWriteService(scope.ServiceProvider, type);
+                    var success = keys.Length == 1
+                        ? await service.DeleteIDAsync(keys[0], request.TableArgs, cancellationToken).ConfigureAwait(false)
+                        : await service.DeleteAllAsync(BuildKeyFilter(type, keys), request.TableArgs, cancellationToken).ConfigureAwait(false) > 0;
+                    return new DeleteResponse { Success = success, Affected = success ? 1 : 0 };
+                }
+
+                if (request.Filter is not null)
+                {
+                    await using var scope = _scopeFactory.CreateAsyncScope();
+                    var service = ResolveWriteService(scope.ServiceProvider, type);
+                    var affected = await service.DeleteAllAsync(request.Filter, request.TableArgs, cancellationToken).ConfigureAwait(false);
+                    return new DeleteResponse { Success = true, Affected = affected };
+                }
+
+                throw new ArgumentException("Either 'id' (key) or 'filter' is required for delete; deleting the whole table is not allowed.");
+            });
+        }
+
+        /// <inheritdoc />
+        public Task<UpdateWhereResponse> UpdateWhereAsync(UpdateWhereRequest request, CancellationToken cancellationToken = default)
+        {
+            EnsureToolEnabled("liteorm_update_where");
+            if (request is null) throw new ArgumentNullException(nameof(request));
+            return ExecuteAuditedWriteAsync("liteorm_update_where", request.Entity, async () =>
+            {
+                var type = _catalog.ResolveEntity(request.Entity);
+                var updateExpr = DeserializeExpr<UpdateExpr>(request.UpdateExpr, "UpdateExpr");
+
+                await using var scope = _scopeFactory.CreateAsyncScope();
+                var service = ResolveWriteService(scope.ServiceProvider, type);
+                var affected = await service.UpdateAllAsync(updateExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
+                return new UpdateWhereResponse { Affected = affected };
+            });
         }
 
         #endregion
 
         #region 内部辅助
 
-        private void EnsureWriteEnabled()
+        private void EnsureToolEnabled(string toolName)
         {
-            if (!_options.EnableWriteOperations)
-                throw new InvalidOperationException(
-                    "Write operations are disabled. Set LiteOrmMcpOptions.EnableWriteOperations = true (or start the CLI with --allow-write) to enable them.");
+            if (_options.IsToolEnabled(toolName)) return;
+            throw new InvalidOperationException(
+                $"Tool '{toolName}' is disabled. Configure LiteOrmMcpOptions.ToolFilter to allow it.");
+        }
+
+        private async Task<T> ExecuteAuditedWriteAsync<T>(string toolName, string? target, Func<Task<T>> action)
+        {
+            var started = Stopwatch.GetTimestamp();
+            try
+            {
+                var result = await action().ConfigureAwait(false);
+                _logger?.LogInformation(
+                    "MCP tool {Tool} succeeded for {Target} in {ElapsedMs} ms.",
+                    toolName, target, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                return result;
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "MCP tool {Tool} failed for {Target}.", toolName, target);
+                throw;
+            }
         }
 
         private static readonly Lazy<Type?> UserContextType = new(FindUserContextType);
@@ -706,12 +761,16 @@ namespace LiteOrm.Remote.Server
             var permission = GetServicePermissionAttribute(method, serviceType);
             if (permission is null || permission.AllowAnonymous) return;
 
+            var serviceName = !string.IsNullOrEmpty(GetServiceName(serviceType)) ? GetServiceName(serviceType) : requestedService;
             var userContextType = UserContextType.Value;
             var userContext = userContextType is null ? null : serviceProvider.GetService(userContextType);
-            if (userContext is null) return;
+            if (userContext is null || userContextType is null)
+            {
+                throw new ServicePermissionException(
+                    $"Access to '{serviceName}.{method.Name}' requires an authenticated user, but IUserContext is not registered or available in the server scope.");
+            }
 
-            var principal = userContextType!.GetProperty("UserPrincipal")?.GetValue(userContext) as IPrincipal;
-            var serviceName = !string.IsNullOrEmpty(GetServiceName(serviceType)) ? GetServiceName(serviceType) : requestedService;
+            var principal = userContextType.GetProperty("UserPrincipal")?.GetValue(userContext) as IPrincipal;
             if (principal?.Identity?.IsAuthenticated != true)
                 throw new ServicePermissionException($"Access to '{serviceName}.{method.Name}' requires an authenticated user.");
 
@@ -838,21 +897,6 @@ namespace LiteOrm.Remote.Server
         {
             var parameters = string.Join(", ", method.GetParameters().Select(p => $"{TypeResolverHelper.GetName(p.ParameterType)} {p.Name}"));
             return $"{method.Name}({parameters})";
-        }
-
-        private static JsonElement? ParseServiceArguments(string? argumentsJson)
-        {
-            if (string.IsNullOrWhiteSpace(argumentsJson)) return null;
-            try
-            {
-                using var document = JsonDocument.Parse(argumentsJson);
-                var root = document.RootElement.Clone();
-                return root.ValueKind == JsonValueKind.Null ? null : root;
-            }
-            catch (JsonException ex)
-            {
-                throw new ArgumentException($"Invalid service arguments JSON: {ex.Message}", ex);
-            }
         }
 
         private object?[] BuildServiceArguments(MethodInfo method, ParameterInfo[] parameters, JsonElement? argumentsElement, CancellationToken cancellationToken)
@@ -1053,6 +1097,27 @@ namespace LiteOrm.Remote.Server
             return outArguments;
         }
 
+        private static void ValidateOrderByFields(Type entityType, List<OrderBySpecDto>? orderBy)
+        {
+            if (orderBy is null || orderBy.Count == 0) return;
+
+            var definition = GetDefinition(entityType);
+            var available = definition.Columns.Select(c => c.PropertyName).ToList();
+            foreach (var item in orderBy)
+            {
+                var field = item.Field?.Trim();
+                if (string.IsNullOrEmpty(field)) continue;
+                var found = definition.Columns.Any(c =>
+                    string.Equals(c.PropertyName, field, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(c.Name, field, StringComparison.OrdinalIgnoreCase));
+                if (!found)
+                {
+                    throw new ArgumentException(
+                        $"Unknown orderBy field '{field}' for entity '{entityType.Name}'. Available fields: {string.Join(", ", available)}.");
+                }
+            }
+        }
+
         private static bool MatchesKeyword(Type type, Type? viewType, string? tableName, string keyword)
         {
             return Contains(type.Name, keyword)
@@ -1082,29 +1147,49 @@ namespace LiteOrm.Remote.Server
             return member?.GetCustomAttribute<DescriptionAttribute>(true)?.Description;
         }
 
-        private static Expr DeserializeExpr(string? json)
+        private static TExpr DeserializeExpr<TExpr>(JsonElement element, string argumentName) where TExpr : Expr
         {
-            if (string.IsNullOrWhiteSpace(json))
-                throw new ArgumentException("Expr JSON is required.");
+            if (element.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+                throw new ArgumentException($"{argumentName} JSON is required.");
+            if (element.ValueKind == JsonValueKind.String)
+            {
+                var text = element.GetString();
+                if (string.IsNullOrWhiteSpace(text))
+                    throw new ArgumentException($"{argumentName} JSON is required.");
+                try
+                {
+                    using var document = JsonDocument.Parse(text);
+                    element = document.RootElement.Clone();
+                }
+                catch (JsonException ex)
+                {
+                    throw new ArgumentException($"Invalid {argumentName} JSON: {ex.Message}", ex);
+                }
+            }
+
             try
             {
-                return JsonSerializer.Deserialize<Expr>(json)
-                    ?? throw new ArgumentException("Expr JSON evaluated to null.");
+                var typeInfo = (JsonTypeInfo<TExpr>)LiteOrmMcpJsonContext.Default.GetTypeInfo(typeof(TExpr))!;
+                return JsonSerializer.Deserialize(element, typeInfo)
+                    ?? throw new ArgumentException($"{argumentName} JSON evaluated to null.");
             }
             catch (JsonException ex)
             {
-                throw new ArgumentException($"Invalid Expr JSON: {ex.Message}", ex);
+                throw new ArgumentException($"Invalid {argumentName} JSON: {ex.Message}", ex);
             }
         }
 
-        private object DeserializeEntity(Type entityType, string? dataJson)
+        private static Expr DeserializeExpr(JsonElement element, string argumentName)
+            => DeserializeExpr<Expr>(element, argumentName);
+
+        private object DeserializeEntity(Type entityType, JsonElement data, string argumentName)
         {
-            if (string.IsNullOrWhiteSpace(dataJson))
-                throw new ArgumentException("Entity data JSON is required.");
+            if (data.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+                throw new ArgumentException($"{argumentName} is required.");
             try
             {
-                return JsonSerializer.Deserialize(dataJson, entityType, _jsonOptions)
-                    ?? throw new ArgumentException("Entity data JSON evaluated to null.");
+                return JsonSerializer.Deserialize(data, entityType, _jsonOptions)
+                    ?? throw new ArgumentException($"{argumentName} evaluated to null.");
             }
             catch (JsonException ex)
             {
@@ -1112,21 +1197,10 @@ namespace LiteOrm.Remote.Server
             }
         }
 
-        private object[] ParseKeys(Type entityType, string? keyJson)
+        private object[] ParseKeys(Type entityType, JsonElement root)
         {
-            if (string.IsNullOrWhiteSpace(keyJson))
+            if (root.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
                 throw new ArgumentException("Key value is required.");
-
-            JsonElement root;
-            try
-            {
-                using var doc = JsonDocument.Parse(keyJson);
-                root = doc.RootElement.Clone();
-            }
-            catch (JsonException ex)
-            {
-                throw new ArgumentException($"Invalid key JSON: {ex.Message}", ex);
-            }
 
             var keyColumns = GetDefinition(entityType).Keys;
             if (keyColumns.Count == 0)
@@ -1158,16 +1232,6 @@ namespace LiteOrm.Remote.Server
         private static IEntityServiceAsync ResolveWriteService(IServiceProvider serviceProvider, Type entityType)
         {
             return (IEntityServiceAsync)serviceProvider.GetRequiredService(typeof(IEntityServiceAsync<>).MakeGenericType(entityType));
-        }
-
-        private static bool ReferencesTarget(JoinedTable joined, Type targetType, TableDefinition targetDef)
-        {
-            var joinedDef = joined.TableDefinition;
-            if (joinedDef is null) return false;
-            if (joinedDef.ObjectType == targetType) return true;
-            return !string.IsNullOrEmpty(joinedDef.Name)
-                && !string.IsNullOrEmpty(targetDef.Name)
-                && string.Equals(joinedDef.Name, targetDef.Name, StringComparison.OrdinalIgnoreCase);
         }
 
         private static EntityRelationDto BuildRelation(Type ownerType, JoinedTable joined)
