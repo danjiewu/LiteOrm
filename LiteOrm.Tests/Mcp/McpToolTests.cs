@@ -303,22 +303,11 @@ namespace LiteOrm.Tests.Mcp
             var aliceDict = Assert.Single(dictItems, i => i!["UserName"]!.GetValue<string>() == "alice")!;
             Assert.Equal(18, aliceDict["UserAge"]!.GetValue<int>());
 
-            // 指定 resultType：按类型读取（SearchAs<TResult>）
+            // resultType 支持 C# 基础类型别名与 System.* 简单名（标量按单列投影读取）
             var typedSelect = new SelectExpr(
                 new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Name") == "bob"),
                 Expr.Prop("Name").As("Name"),
                 Expr.Prop("Age").As("Age"));
-            var typedResult = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
-            {
-                ["entity"] = SqliteTestUser,
-                ["selectExpr"] = JsonSerializer.Serialize<Expr>(typedSelect),
-                ["resultType"] = typeof(Models.TestUser).FullName!,
-            });
-            Assert.Equal(1, typedResult["count"]!.GetValue<int>());
-            Assert.Equal("bob", typedResult["items"]![0]!["name"]!.GetValue<string>());
-            Assert.Equal(30, typedResult["items"]![0]!["age"]!.GetValue<int>());
-
-            // resultType 支持 C# 基础类型别名与 System.* 简单名（标量按单列投影读取）
             var scalarNameSelect = new SelectExpr(
                 new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Name") == "bob"),
                 Expr.Prop("Name").As("Name"));
@@ -361,16 +350,144 @@ namespace LiteOrm.Tests.Mcp
             });
             Assert.True(isError);
             Assert.Contains("SelectExpr", text);
+        }
 
-            // resultType 指向字典类型时提示省略 resultType
-            var (dictTypeError, _, dictTypeText) = await host.CallToolAsync("liteorm_query_dynamic", new JsonObject
+        [Fact]
+        public async Task QueryDynamic_ResultType_ShouldOnlySupportScalarTypesAndFallbackToDictionary()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var typedSelect = new SelectExpr(
+                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Name") == "bob"),
+                Expr.Prop("Name").As("Name"),
+                Expr.Prop("Age").As("Age"));
+
+            await using var host = await McpTestHost.CreateAsync(enableWrite: true, cancellationToken: ct);
+            await host.CallToolSuccessAsync("liteorm_insert", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["data"] = new JsonObject { ["name"] = "bob", ["age"] = 30, ["createTime"] = "2024-01-02T03:04:05" },
+            });
+
+            // 标量 resultType 要求仅投影一列
+            var (scalarError, _, scalarText) = await host.CallToolAsync("liteorm_query_dynamic", new JsonObject
             {
                 ["entity"] = SqliteTestUser,
                 ["selectExpr"] = JsonSerializer.Serialize<Expr>(typedSelect),
-                ["resultType"] = typeof(Dictionary<string, object>).AssemblyQualifiedName!,
+                ["resultType"] = "string",
             });
-            Assert.True(dictTypeError);
-            Assert.Contains("Dictionary", dictTypeText, StringComparison.OrdinalIgnoreCase);
+            Assert.True(scalarError);
+            Assert.Contains("exactly one select item", scalarText, StringComparison.OrdinalIgnoreCase);
+
+            // 自定义类型/实体/object/Stream/委托/字典/未知类型都不作为 resultType 解析，统一回退字典方式返回
+            foreach (var resultType in new[]
+            {
+                typeof(McpToolTests).FullName!,
+                typeof(Models.TestUser).FullName!,
+                "Custom.UnknownDto",
+                "System.Object",
+                "System.IO.Stream",
+                typeof(Action).FullName!,
+                typeof(Dictionary<string, object>).AssemblyQualifiedName!,
+            })
+            {
+                var fallback = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
+                {
+                    ["entity"] = SqliteTestUser,
+                    ["selectExpr"] = JsonSerializer.Serialize<Expr>(typedSelect),
+                    ["resultType"] = resultType,
+                });
+                Assert.Equal(1, fallback["count"]!.GetValue<int>());
+                Assert.Equal("bob", fallback["items"]![0]!["Name"]!.GetValue<string>());
+                Assert.Equal(30, fallback["items"]![0]!["Age"]!.GetValue<int>());
+            }
+        }
+
+        [Fact]
+        public async Task QueryDynamic_ShouldEnforceRowSelectItemAndOutputLimits()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using (var host = await McpTestHost.CreateAsync(
+                enableWrite: true,
+                configure: options =>
+                {
+                    options.MaxRows = 1;
+                    options.MaxSelectItems = 2;
+                },
+                cancellationToken: ct))
+            {
+                await host.CallToolSuccessAsync("liteorm_insert", new JsonObject
+                {
+                    ["entity"] = SqliteTestUser,
+                    ["data"] = new JsonObject { ["name"] = "alice", ["age"] = 18, ["createTime"] = "2024-01-02T03:04:05" },
+                });
+                await host.CallToolSuccessAsync("liteorm_insert", new JsonObject
+                {
+                    ["entity"] = SqliteTestUser,
+                    ["data"] = new JsonObject { ["name"] = "bob", ["age"] = 30, ["createTime"] = "2024-01-02T03:04:05" },
+                });
+
+                // 动态查询同样应用 MaxRows：显式 Section Take 超过上限时截断
+                var sectionSelect = new SelectExpr(
+                    new SectionExpr(new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), null), 0, 10),
+                    Expr.Prop("Name").As("Name"));
+                var cappedResult = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
+                {
+                    ["entity"] = SqliteTestUser,
+                    ["selectExpr"] = JsonSerializer.Serialize<Expr>(sectionSelect),
+                });
+                Assert.Equal(1, cappedResult["count"]!.GetValue<int>());
+                Assert.Equal(1, cappedResult["take"]!.GetValue<int>());
+
+                // 未提供 Section 时也限制在 MaxRows 内
+                var noSectionSelect = new SelectExpr(
+                    new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), null),
+                    Expr.Prop("Name").As("Name"));
+                var defaultResult = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
+                {
+                    ["entity"] = SqliteTestUser,
+                    ["selectExpr"] = JsonSerializer.Serialize<Expr>(noSectionSelect),
+                });
+                Assert.Equal(1, defaultResult["count"]!.GetValue<int>());
+                Assert.Equal(1, defaultResult["take"]!.GetValue<int>());
+
+                // 投影项数量超过 MaxSelectItems 时拒绝
+                var tooManySelects = new SelectExpr(
+                    new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), null),
+                    Expr.Prop("Id").As("Id"),
+                    Expr.Prop("Name").As("Name"),
+                    Expr.Prop("Age").As("Age"));
+                var (selectError, _, selectText) = await host.CallToolAsync("liteorm_query_dynamic", new JsonObject
+                {
+                    ["entity"] = SqliteTestUser,
+                    ["selectExpr"] = JsonSerializer.Serialize<Expr>(tooManySelects),
+                });
+                Assert.True(selectError);
+                Assert.Contains("MaxSelectItems", selectText);
+            }
+
+            // 输出体积超过 MaxOutputCharacters 时拒绝
+            await using (var smallOutputHost = await McpTestHost.CreateAsync(
+                enableWrite: true,
+                configure: options => options.MaxOutputCharacters = 20,
+                cancellationToken: ct))
+            {
+                await smallOutputHost.CallToolSuccessAsync("liteorm_insert", new JsonObject
+                {
+                    ["entity"] = SqliteTestUser,
+                    ["data"] = new JsonObject { ["name"] = "bob", ["age"] = 30, ["createTime"] = "2024-01-02T03:04:05" },
+                });
+                var outputSelect = new SelectExpr(
+                    new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), null),
+                    Expr.Prop("Name").As("Name"),
+                    Expr.Prop("Age").As("Age"));
+                var (outputError, _, outputText) = await smallOutputHost.CallToolAsync("liteorm_query_dynamic", new JsonObject
+                {
+                    ["entity"] = SqliteTestUser,
+                    ["selectExpr"] = JsonSerializer.Serialize<Expr>(outputSelect),
+                });
+                Assert.True(outputError);
+                Assert.Contains("MaxOutputCharacters", outputText);
+            }
         }
 
         [Fact]
@@ -467,7 +584,7 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal(SqliteTestUser, sqlite!["entityType"]!.GetValue<string>());
             Assert.Null(sqlite["viewType"]);
 
-            // 同表基础实体与视图聚合成一行，视图通过 viewType 表达
+            // 基础实体与名称以 View 结尾的视图聚合成一行，视图通过 viewType 表达
             var userList = await host.CallToolSuccessAsync("liteorm_list_entities", Args(("keyword", "TestUser")));
             var userEntities = userList["entities"]!.AsArray();
             var userSummary = Assert.Single(userEntities, e => e!["entityType"]!.GetValue<string>() == "TestUser");

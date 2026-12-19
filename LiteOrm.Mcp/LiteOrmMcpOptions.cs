@@ -81,6 +81,16 @@ namespace LiteOrm.Mcp
         public int MaxRows { get; set; } = 200;
 
         /// <summary>
+        /// 动态投影查询 <c>SelectExpr</c> 允许的最大投影项数量（含集合运算后续 Select 的投影项）。默认为 64。
+        /// </summary>
+        public int MaxSelectItems { get; set; } = 64;
+
+        /// <summary>
+        /// 动态投影查询结果 <c>items</c> 序列化为 JSON 后允许的最大字符数；超过时返回错误而不截断。默认为 1,000,000。
+        /// </summary>
+        public int MaxOutputCharacters { get; set; } = 1_000_000;
+
+        /// <summary>
         /// 实体与工具结果使用的 JSON 序列化选项。
         /// 默认采用 Web 约定（camelCase 属性名、大小写不敏感读取、宽松字符转义）。
         /// </summary>
@@ -115,6 +125,8 @@ namespace LiteOrm.Mcp
                 MethodFilter = MethodFilter,
                 EnableWriteOperations = EnableWriteOperations,
                 MaxRows = MaxRows,
+                MaxSelectItems = MaxSelectItems,
+                MaxOutputCharacters = MaxOutputCharacters,
                 JsonSerializerOptions = JsonSerializerOptions,
             };
         }

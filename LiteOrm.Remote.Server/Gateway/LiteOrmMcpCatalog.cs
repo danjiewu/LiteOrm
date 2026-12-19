@@ -101,51 +101,19 @@ namespace LiteOrm.Remote.Server
         }
 
         /// <summary>
-        /// 获取类型对应的基础实体类型：若该类型是目录中某个实体的同表派生视图，则返回其基础实体类型；否则返回自身。
+        /// 获取类型对应的基础实体类型：若该类型名称以 <c>View</c> 结尾且存在同名基础实体，则返回其基础实体类型；否则返回自身。
         /// </summary>
         public Type GetBaseEntityType(Type type)
-        {
-            var mappings = _entityTypeMappings.Value;
-            return mappings.BaseEntityTypes.TryGetValue(type, out var baseType) ? baseType : type;
-        }
+            => _entityTypeMappings.Value.BaseEntityTypes.TryGetValue(type, out var baseType) ? baseType : type;
 
         /// <summary>
-        /// 获取类型对应的视图类型：若类型本身是视图则返回自身；若为基础实体且存在同表派生视图则返回对应视图；否则返回 null。
+        /// 获取类型对应的视图类型：若类型本身是视图则返回自身；若为基础实体且存在名称带 <c>View</c> 后缀的视图则返回对应视图；否则返回 null。
         /// </summary>
         public Type? GetViewType(Type type)
         {
             var mappings = _entityTypeMappings.Value;
-            if (mappings.BaseEntityTypes.TryGetValue(type, out var baseType))
-            {
-                if (baseType != type) return type;
-                return mappings.ViewTypes.TryGetValue(baseType, out var viewType) ? viewType : null;
-            }
-
-            string? tableName;
-            try
-            {
-                tableName = TableInfoProvider.Instance.GetTableDefinition(type)?.Name;
-            }
-            catch
-            {
-                return null;
-            }
-            if (string.IsNullOrEmpty(tableName)) return null;
-
-            return GetEntityTypes()
-                .Where(t => t != type && type.IsAssignableFrom(t))
-                .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
-                .FirstOrDefault(t =>
-                {
-                    try
-                    {
-                        return string.Equals(TableInfoProvider.Instance.GetTableDefinition(t)?.Name, tableName, StringComparison.OrdinalIgnoreCase);
-                    }
-                    catch
-                    {
-                        return false;
-                    }
-                });
+            if (mappings.BaseEntityTypes.ContainsKey(type)) return type;
+            return mappings.ViewTypes.TryGetValue(type, out var viewType) ? viewType : null;
         }
 
         /// <summary>
@@ -154,49 +122,57 @@ namespace LiteOrm.Remote.Server
         public Type ResolveQueryType(Type type) => GetViewType(type) ?? type;
 
         /// <summary>
-        /// 解析投影结果类型：支持目录实体短名/全名，以及通过类型解析器、全名、C# 基础类型别名或 <c>System.*</c> 简单名查找的具体类型；未指定时返回 <paramref name="defaultType"/>。
+        /// 解析动态查询的基础标量结果类型：支持基础类型白名单内的 C# 别名、简单名或 CLR 全名（大小写不敏感）；
+        /// 不是基础类型时返回 null，由调用方回退字典模式。
         /// </summary>
-        public Type ResolveResultType(string? name, Type defaultType)
+        internal static Type? ResolveScalarResultType(string? name)
         {
-            if (string.IsNullOrWhiteSpace(name)) return defaultType;
-            var normalized = name.Trim();
-            var entity = FindEntity(normalized);
-            if (entity is not null) return entity;
-
-            var resolved = TypeResolverHelper.FindType(normalized)
-                ?? Type.GetType(normalized, throwOnError: false)
-                ?? ResolveSimpleClrType(normalized);
-            if (resolved is not null && !resolved.IsInterface && !resolved.IsAbstract && !resolved.IsGenericTypeDefinition)
-                return resolved;
-
-            throw new KeyNotFoundException($"Result type '{name}' was not found. Use a concrete entity or DTO type name, a C# basic type alias such as 'string'/'int', or a System.* type name.");
+            if (string.IsNullOrWhiteSpace(name)) return null;
+            return ScalarResultTypes.TryGetValue(name.Trim(), out var scalarType) ? scalarType : null;
         }
 
-        private static readonly Dictionary<string, Type> CSharpAliasTypes = new(StringComparer.OrdinalIgnoreCase)
+        private static readonly Dictionary<string, Type> ScalarResultTypes = CreateScalarResultTypes();
+
+        private static Dictionary<string, Type> CreateScalarResultTypes()
         {
-            ["bool"] = typeof(bool),
-            ["byte"] = typeof(byte),
-            ["sbyte"] = typeof(sbyte),
-            ["char"] = typeof(char),
-            ["decimal"] = typeof(decimal),
-            ["double"] = typeof(double),
-            ["float"] = typeof(float),
-            ["int"] = typeof(int),
-            ["uint"] = typeof(uint),
-            ["long"] = typeof(long),
-            ["ulong"] = typeof(ulong),
-            ["short"] = typeof(short),
-            ["ushort"] = typeof(ushort),
-            ["object"] = typeof(object),
-            ["string"] = typeof(string),
-        };
+            var map = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (alias, type) in new (string? Alias, Type Type)[]
+            {
+                ("bool", typeof(bool)),
+                ("byte", typeof(byte)),
+                ("sbyte", typeof(sbyte)),
+                ("char", typeof(char)),
+                ("short", typeof(short)),
+                ("ushort", typeof(ushort)),
+                ("int", typeof(int)),
+                ("uint", typeof(uint)),
+                ("long", typeof(long)),
+                ("ulong", typeof(ulong)),
+                ("float", typeof(float)),
+                ("double", typeof(double)),
+                ("decimal", typeof(decimal)),
+                ("string", typeof(string)),
+                (null, typeof(DateTime)),
+                (null, typeof(DateTimeOffset)),
+                (null, typeof(TimeSpan)),
+                (null, typeof(Guid)),
+                (null, typeof(byte[])),
+            })
+            {
+                if (alias is not null) map[alias] = type;
+                if (type.FullName is not null) map[type.FullName] = type;
+                map[type.Name] = type;
+            }
+            return map;
+        }
 
         /// <summary>
         /// 解析 C# 基础类型别名（如 <c>int</c>、<c>string</c>）或 <c>System.*</c> 简单名（如 <c>Int32</c>、<c>DateTime</c>）；无法解析时返回 null。
+        /// 供服务方法泛型参数解析使用，非结果类型白名单。
         /// </summary>
         internal static Type? ResolveSimpleClrType(string typeName)
         {
-            if (CSharpAliasTypes.TryGetValue(typeName, out var aliasType)) return aliasType;
+            if (ResolveScalarResultType(typeName) is { } scalarType) return scalarType;
             if (typeName.IndexOf('.') < 0)
                 return Type.GetType($"System.{char.ToUpperInvariant(typeName[0])}{typeName[1..]}", throwOnError: false);
             return null;
@@ -314,62 +290,22 @@ namespace LiteOrm.Remote.Server
         private (Dictionary<Type, Type> BaseEntityTypes, Dictionary<Type, Type> ViewTypes) BuildEntityTypeMappings()
         {
             var entityTypes = GetEntityTypes();
-            var entityTypeSet = new HashSet<Type>(entityTypes);
-            var tableNames = new Dictionary<Type, string?>();
+            var entityByName = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
             foreach (var type in entityTypes)
-            {
-                string? tableName = null;
-                try
-                {
-                    tableName = TableInfoProvider.Instance.GetTableDefinition(type)?.Name;
-                }
-                catch
-                {
-                    // 单个实体元数据异常不影响其他类型的映射
-                }
-                tableNames[type] = tableName;
-            }
+                entityByName.TryAdd(type.Name, type);
 
             var baseEntityTypes = new Dictionary<Type, Type>();
+            var viewTypes = new Dictionary<Type, Type>();
             foreach (var type in entityTypes)
             {
-                var baseType = type;
-                while (true)
+                if (!type.Name.EndsWith("View", StringComparison.OrdinalIgnoreCase)) continue;
+                var baseName = type.Name[..^4];
+                if (baseName.Length > 0 && entityByName.TryGetValue(baseName, out var baseType) && baseType != type)
                 {
-                    Type? parent = baseType.BaseType;
-                    Type? matched = null;
-                    while (parent is not null)
-                    {
-                        if (entityTypeSet.Contains(parent) &&
-                            !string.IsNullOrEmpty(tableNames[type]) &&
-                            string.Equals(tableNames[type], tableNames.GetValueOrDefault(parent), StringComparison.OrdinalIgnoreCase))
-                        {
-                            matched = parent;
-                            break;
-                        }
-                        parent = parent.BaseType;
-                    }
-                    if (matched is null) break;
-                    baseType = matched;
+                    baseEntityTypes[type] = baseType;
+                    viewTypes[baseType] = type;
                 }
-                baseEntityTypes[type] = baseType;
             }
-
-            var viewTypes = new Dictionary<Type, Type>();
-            foreach (var baseType in entityTypes)
-            {
-                if (!baseEntityTypes.TryGetValue(baseType, out var mappedBase) || mappedBase != baseType) continue;
-                var candidates = entityTypes
-                    .Where(t => t != baseType && baseEntityTypes.TryGetValue(t, out var b) && b == baseType)
-                    .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-                if (candidates.Count == 0) continue;
-
-                var preferred = candidates.FirstOrDefault(t => string.Equals(t.Name, baseType.Name + "View", StringComparison.OrdinalIgnoreCase))
-                    ?? candidates[0];
-                viewTypes[baseType] = preferred;
-            }
-
             return (baseEntityTypes, viewTypes);
         }
 

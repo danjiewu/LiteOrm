@@ -442,37 +442,67 @@ namespace LiteOrm.Remote.Server
             if (selectExpr.Selects is null || selectExpr.Selects.Count == 0)
                 throw new ArgumentException("SelectExpr must contain at least one select item.");
 
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            IList items;
-            if (string.IsNullOrWhiteSpace(request.ResultType))
+            var maxSelectItems = Math.Max(1, _options.MaxSelectItems);
+            var selectItemCount = CountSelectItems(selectExpr);
+            if (selectItemCount > maxSelectItems)
+                throw new ArgumentException($"SelectExpr contains {selectItemCount} select items, exceeding MaxSelectItems ({maxSelectItems}).");
+
+            // resultType 仅支持内部基础标量类型；未指定、非基础类型或自定义类型均回退字典模式（SearchAsDict）
+            var resultType = LiteOrmMcpCatalog.ResolveScalarResultType(request.ResultType);
+            if (resultType is not null && selectExpr.Selects.Count != 1)
+                throw new ArgumentException("A scalar result type requires exactly one select item in SelectExpr.");
+
+            var maxRows = Math.Max(1, _options.MaxRows);
+            var effectiveSelectExpr = (SelectExpr)selectExpr.Clone();
+            var originalSection = FindSection(effectiveSelectExpr.Source);
+            var requestedTake = originalSection?.Take ?? 0;
+            var skip = Math.Max(0, originalSection?.Skip ?? 0);
+            var take = requestedTake > 0 ? Math.Min(requestedTake, maxRows) : maxRows;
+            if (originalSection is null)
             {
-                items = await InvokeSearchAsDictAsync(scope.ServiceProvider, queryType, selectExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
+                effectiveSelectExpr.Source = new SectionExpr(effectiveSelectExpr.Source, skip, take);
             }
             else
             {
-                var resultType = _catalog.ResolveResultType(request.ResultType, queryType);
-                if (typeof(IDictionary).IsAssignableFrom(resultType))
-                    throw new ArgumentException("Dictionary projection is used when 'resultType' is omitted; omit 'resultType' to read rows as dictionaries.");
-                items = await InvokeSearchAsAsync(scope.ServiceProvider, queryType, resultType, selectExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
+                originalSection.Skip = skip;
+                originalSection.Take = take;
+            }
+
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            IList items;
+            if (resultType is null)
+            {
+                items = await InvokeSearchAsDictAsync(scope.ServiceProvider, queryType, effectiveSelectExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                items = await InvokeSearchAsAsync(scope.ServiceProvider, queryType, resultType, effectiveSelectExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
             }
 
             int? total = null;
             if (request.IncludeTotal)
             {
                 var service = ResolveViewService(scope.ServiceProvider, queryType);
-                total = await service.CountAsync(FindFilter(selectExpr.Source), request.TableArgs, cancellationToken).ConfigureAwait(false);
+                total = await service.CountAsync(FindFilter(effectiveSelectExpr.Source), request.TableArgs, cancellationToken).ConfigureAwait(false);
             }
 
-            var section = FindSection(selectExpr.Source);
+            var itemsElement = JsonSerializer.SerializeToElement(items, items.GetType(), _jsonOptions);
+            var maxOutputCharacters = Math.Max(1, _options.MaxOutputCharacters);
+            if (itemsElement.GetRawText().Length > maxOutputCharacters)
+                throw new InvalidOperationException($"Query result exceeds MaxOutputCharacters ({maxOutputCharacters}). Reduce MaxRows or select fewer/narrower columns.");
+
             return new QueryResponse
             {
-                Items = JsonSerializer.SerializeToElement(items, items.GetType(), _jsonOptions),
+                Items = itemsElement,
                 Count = items.Count,
                 Total = total,
-                Skip = section?.Skip ?? 0,
-                Take = section?.Take ?? items.Count,
+                Skip = skip,
+                Take = originalSection is null ? items.Count : take,
             };
         }
+
+        private static int CountSelectItems(SelectExpr selectExpr)
+            => (selectExpr.Selects?.Count ?? 0) + (selectExpr.NextSelects?.Sum(CountSelectItems) ?? 0);
 
         private static async Task<IList> InvokeSearchAsAsync(
             IServiceProvider serviceProvider,

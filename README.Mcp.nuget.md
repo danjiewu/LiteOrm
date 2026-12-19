@@ -105,7 +105,9 @@ Resources: `liteorm://entities`, `liteorm://entities/{entity}`, `liteorm://relat
 | `ServiceFilter` | none | `Func<Type, bool>` service interface filter (generic interfaces passed as generic type definitions) |
 | `MethodFilter` | none | `Func<MethodInfo, bool>` service method filter, applied after `[ServiceMethod(IsService = false)]` |
 | `EnableWriteOperations` | `false` | Expose and allow the four data write tools and `liteorm_service_invoke` |
-| `MaxRows` | `200` | Maximum rows returned per query |
+| `MaxRows` | `200` | Maximum rows returned per query (also bounds `liteorm_query_dynamic`) |
+| `MaxSelectItems` | `64` | Maximum select items in a dynamic query `SelectExpr` |
+| `MaxOutputCharacters` | `1000000` | Maximum serialized `items` JSON length for dynamic queries |
 | `JsonSerializerOptions` | Web/camelCase + `LiteOrmMcpJsonContext` | Entity/result JSON options; default keeps JIT reflection resolver for arbitrary entity types |
 
 ### Filtering
@@ -129,6 +131,7 @@ Filtered-out entities/services/methods are absent from catalog/schema tools and 
 - **Read-only by default**: `EnableWriteOperations = false` hides the four data write tools and `liteorm_service_invoke` and rejects gateway calls; `[ServicePermission]` rules are enforced for custom service invocation.
 - **No raw SQL**: only structured Expr validation and Common service interfaces; no SQL execution/preview.
 - **Delete protection**: `liteorm_delete` requires `id` or `filter`; `update_where` requires a full `UpdateExpr`.
+- **Dynamic resultType hardening**: `liteorm_query_dynamic` only supports internal basic scalar types in `resultType` (aliases/`System.*`/CLR names); other values fall back to `SearchAsDict` dictionary rows; scalar projections require exactly one selected column; dynamic results are bounded by `MaxRows`, `MaxSelectItems`, and `MaxOutputCharacters`.
 - **Optional unified authentication**: configure `RemoteServerOptions.Authentication.ValidateApiKey` / `ValidateCredentials` (API key or username/password) and call `app.UseRemoteAuthentication()`. `LiteOrm.Remote`, `LiteOrm.Cli`, and MCP clients share the same requests headers/sign-in protocol.
 
 ### NativeAOT and Trimming
@@ -239,7 +242,9 @@ app.Run();
 | `ServiceFilter` | 无 | `Func<Type, bool>` 服务接口筛选委托（泛型接口以泛型类型定义传入） |
 | `MethodFilter` | 无 | `Func<MethodInfo, bool>` 服务方法筛选委托，在 `[ServiceMethod(IsService = false)]` 之后应用 |
 | `EnableWriteOperations` | `false` | 是否暴露并允许 4 个数据写工具以及 `liteorm_service_invoke` |
-| `MaxRows` | `200` | 单次查询最大返回行数上限 |
+| `MaxRows` | `200` | 单次查询最大返回行数上限（同样约束 `liteorm_query_dynamic`） |
+| `MaxSelectItems` | `64` | 动态查询 `SelectExpr` 允许的最大投影项数量 |
+| `MaxOutputCharacters` | `1000000` | 动态查询结果 `items` 序列化 JSON 的最大字符数 |
 | `JsonSerializerOptions` | Web/camelCase + `LiteOrmMcpJsonContext` | 实体与结果 JSON 选项；默认保留 JIT 反射解析器以支持任意实体类型 |
 
 ### 筛选机制
@@ -263,6 +268,7 @@ builder.Services.AddLiteOrmMcp(options =>
 - **默认只读**：`EnableWriteOperations = false` 时隐藏 4 个数据写工具与 `liteorm_service_invoke`，对应网关方法也会拒绝调用；自定义服务调用会按 `[ServicePermission]` 校验权限；
 - **不执行原始 SQL**：仅提供 Expr 校验与 Common 服务接口数据访问，不提供 SQL 执行/预览；
 - **删除保护**：`liteorm_delete` 必须提供 `id` 或 `filter`；`liteorm_update_where` 必须提供完整 `UpdateExpr`；
+- **动态 `resultType` 加固**：`liteorm_query_dynamic` 的 `resultType` 仅支持内部基础标量类型（别名/`System.*`/CLR 全名），其他值回退 `SearchAsDict` 字典行；标量投影要求恰好一列；动态结果受 `MaxRows`、`MaxSelectItems`、`MaxOutputCharacters` 约束；
 - **可选统一鉴权**：在 `LiteOrm.Remote.Server` 中配置 `RemoteServerOptions.Authentication.ValidateApiKey` / `ValidateCredentials`（API Key 或用户名密码）并调用 `app.UseRemoteAuthentication()`；`LiteOrm.Remote`、`LiteOrm.Cli` 与 MCP 客户端共用同一套请求头/登录协议。
 
 ### NativeAOT 与裁剪

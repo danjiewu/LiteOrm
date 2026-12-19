@@ -136,7 +136,7 @@ namespace LiteOrm.Mcp
             yield return new ToolDefinition
             {
                 Name = "liteorm_list_entities",
-                Description = "List the LiteOrm entity catalog (one row per base entity marked with [Table], aggregating same-table view types). Each item includes entityType (canonical name used as the 'entity' argument; writes use it), viewType (corresponding view type preferred by queries, or null if none), fullName, description, table name, data source, column count, and primary key. The 'entity' argument in other tools accepts both entityType and viewType.",
+                Description = "List the LiteOrm entity catalog (one row per base entity marked with [Table], aggregating entities with `View`-suffixed view types). Each item includes entityType (canonical name used as the 'entity' argument; writes use it), viewType (corresponding view type preferred by queries, or null if none), fullName, description, table name, data source, column count, and primary key. The 'entity' argument in other tools accepts both entityType and viewType.",
                 InputSchema = Schema(
                     ("keyword", Str("Case-insensitive filter by entity name, view name, full name, or table name"), false),
                     ("dataSource", Str("Exact data source name filter"), false)),
@@ -276,11 +276,11 @@ namespace LiteOrm.Mcp
             yield return new ToolDefinition
             {
                 Name = "liteorm_query_dynamic",
-                Description = "Execute a dynamic projection query from a SelectExpr JSON. $table/source may be omitted to default to the query type resolved from 'entity' (view type preferred). Returns dictionary rows keyed by column name/alias via SearchAsDict when resultType is omitted or blank; when resultType is specified, returns typed projection rows via SearchAs<TResult> (accepts entity/DTO names, C# basic type aliases like string/int, or System.* type names for scalar projections).",
+                Description = "Execute a dynamic projection query from a SelectExpr JSON. $table/source may be omitted to default to the query type resolved from 'entity' (view type preferred). Returns dictionary rows keyed by column name/alias via SearchAsDict when resultType is omitted, blank, or not an internal basic scalar type. Only basic scalar result types are supported (C# aliases like string/int, System.* names like Int32/DateTime, or CLR full names); scalar projection requires exactly one selected column and reads only column 0. Results are bounded by server MaxRows, MaxSelectItems, and MaxOutputCharacters.",
                 InputSchema = Schema(
                     ("entity", Str("Entity name"), true),
                     ("selectExpr", JsonOrString("Complete SelectExpr JSON (object or JSON string) including source, filter, ordering, paging, and selected columns"), true),
-                    ("resultType", Str("Optional target type name for typed SearchAs projection: entity/DTO type name, C# basic type alias (e.g. string, int), or System.* type name (e.g. System.Int32); omit or leave blank to read rows as dictionaries (SearchAsDict)"), false),
+                    ("resultType", Str("Optional scalar result type for SearchAs projection: basic type alias (e.g. string, int), System.* name, or CLR full name; omit, leave blank, or pass any other value to read rows as dictionaries (SearchAsDict)"), false),
                     ("tableArgs", StrArray("Sharding table name arguments"), false),
                     ("includeTotal", Bool("Whether to also return the total count matching the SelectExpr Where condition"), false)),
                 Handler = async (args, ct) => await gateway.QueryDynamicEntitiesAsync(new DynamicQueryRequest
