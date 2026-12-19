@@ -5,89 +5,53 @@
 
 ---
 
-## 📖 English Version
+## English Version
 
-LiteOrm is a lightweight, high-performance .NET ORM that combines micro-ORM speed (near Dapper) with full-ORM ergonomics — ideal when you need predictable performance and flexible SQL composition.
+LiteOrm is a lightweight, high-performance .NET ORM combining micro-ORM speed with full-ORM ergonomics.
 
-### Core Features
+### Features
 
-- **Multi-database**: native support for SQL Server, MySQL, Oracle, PostgreSQL, SQLite; built-in dialects for Dameng (DM), KingbaseES, Huawei GaussDB/openGauss, OceanBase, TiDB, GreatDB
-- **Flexible querying**: Lambda, `Expr`, or `ExprString` styles, all converging on one expression tree
-- **Automatic associations**: JOIN queries via attributes, no manual SQL
-- **Declarative transactions**: `[Transaction]` AOP transactions
-- **Dynamic sharding**: table routing via the `IArged` interface
-- **Full async support** and strong-typed generic interfaces
+- **Multi-database**: SQL Server, MySQL, Oracle, PostgreSQL, SQLite, plus built-in dialects for Dameng, KingbaseES, GaussDB/openGauss, OceanBase, TiDB, and GreatDB.
+- **Flexible querying**: Lambda, `Expr`, and `ExprString` share one expression tree.
+- **Full ORM capabilities**: attribute-based JOINs, `[Transaction]` AOP transactions, `IArged` sharding, async APIs, and strong-typed services/DAOs.
+- **NativeAOT friendly**: `net8.0`/`net10.0`/`net11.0` targets are AOT-compatible; `LiteOrm.Generators` supplies compile-time registration, and `Expr` JSON uses source generation.
+- **Optional DI/AOP**: use plain `AddLiteOrm()` or add `LiteOrm.DependencyInjection` for Autofac and AOP.
 
-### Requirements
+### Requirements & Installation
 
-- **.NET 8.0+** or **.NET Standard 2.0** (.NET Framework 4.6.1+ compatible)
-
-### Installation
+- .NET 8.0+ or .NET Standard 2.0 (.NET Framework 4.6.1+)
 
 ```bash
 dotnet add package LiteOrm
 ```
 
-`LiteOrm` transitively references `LiteOrm.Common`.
+`LiteOrm` references `LiteOrm.Common`.
 
 ### Quick Start
-
-**No DI container at all**, using `LiteOrmContext`:
 
 ```csharp
 using LiteOrm;
 using LiteOrm.Common;
 using Microsoft.Data.Sqlite;
 
-// Register data sources, then create a session and build DAOs from it
 using var liteOrm = new LiteOrmContext()
-    .AddDataSource<SqliteConnection>("main", "Data Source=LiteOrmDemo.db", @default: true, syncTable: true);
+    .AddDataSource<SqliteConnection>("main", "Data Source=app.db", @default: true, syncTable: true);
 using var session = liteOrm.CreateSession();
 var userDao = new ObjectDAO<User>(session);
 var viewDao = new ObjectViewDAO<User>(session);
 
-var user = new User { UserName = "admin", Age = 18, CreateTime = DateTime.Now };
+var user = new User { UserName = "admin", Age = 18 };
 await userDao.InsertAsync(user);
-
 var loaded = await viewDao.GetObject(user.Id).FirstOrDefaultAsync();
 var adults = await viewDao.Search(Expr.Prop(nameof(User.Age)) > 18).ToListAsync();
 ```
 
-`AddDataSource<TConnection>` accepts named parameters that map onto `DataSourceConfig` — `connectionString`, `@default`, `syncTable`, `sqlBuilder`, `poolSize`, `maxPoolSize`, etc., anything omitted uses the config default. Chain one call per extra data source; all options are fixed at this step and must be set before the first `CreateSession()`. This path registers no services, never reads `IConfiguration`, and never touches `SessionManager.Current`; data-source routing is decided by the entity's `[Table(DataSource = "...")]`. See [First Full Example (Manual, No DI)](docs/getting-started/first-example-manual.en.md). For DI, see [Quick Start (DI Integration)](#quick-start-di-integration) below.
+With DI, call `builder.Services.AddLiteOrm()` (reads the `LiteOrm` configuration section). For automatic session management, declarative transactions, and logging, use [LiteOrm.DependencyInjection](https://www.nuget.org/packages/LiteOrm.DependencyInjection).
 
-### Quick Start (DI Integration)
+### Documentation
 
-With a DI container, use `AddLiteOrm()` (plain MS DI, no Autofac / AOP, built into the base library):
-
-```csharp
-using LiteOrm;
-using Microsoft.Extensions.Hosting;
-
-var builder = Host.CreateApplicationBuilder(args);   // loads appsettings.json
-builder.Services.AddLiteOrm();                       // reads the "LiteOrm" config section
-
-var host = builder.Build();
-using var scope = host.Services.CreateScope();
-var userService = scope.ServiceProvider.GetRequiredService<EntityService<User>>();
-
-var user = new User { UserName = "admin", Age = 18 };
-await userService.InsertAsync(user);
-var users = await userService.SearchAsync(u => u.Age > 18);
-```
-
-Data sources are loaded from the `LiteOrm` section of `IConfiguration`; use the `AddLiteOrm(options => ...)` overload to tune registration (`AutoRegisterServices` defaults to true, plus a `ConfigureServices` callback). `AddLiteOrm()` registers the LiteOrm core services (`SessionManager`, `DAOContextPoolFactory`, etc.). For full **automatic session management, declarative transactions, logging**, use the [**LiteOrm.DependencyInjection**](https://www.nuget.org/packages/LiteOrm.DependencyInjection) package.
-
-### AOT Support
-
-- The **net8.0 / net10.0 / net11.0** targets are AOT-compatible (`IsAotCompatible`), and the libraries work under NativeAOT and full trimming.
-- `Expr` trees are serialized via the source-generated **`ExprJsonSerializerContext`** (registered through `[JsonConverter]` on `Expr`), so JSON round-trips of expressions require no reflection and are NativeAOT-safe.
-- When building with `PublishAot=true` / trimming enabled, the bundled source generator (`LiteOrm.Generators`) emits registration code at compile time for entity types, `SqlBuilder`/`DbConnection` types, DataReader mapping delegates and property accessors.
-- Runtime reflection-based paths are used only in the JIT fallback mode; AOT mode uses pre-registered converters and generators.
-
-### Documentation & Resources
-
-- [Docs Hub (EN/中文)](https://github.com/danjiewu/LiteOrm/blob/master/docs/README.md)
-- [GitHub Repository](https://github.com/danjiewu/LiteOrm) — source code & issue tracking
+- [Docs Hub](https://github.com/danjiewu/LiteOrm/blob/master/docs/README.md)
+- [GitHub Repository](https://github.com/danjiewu/LiteOrm)
 - [Demo Project](https://github.com/danjiewu/LiteOrm/tree/master/LiteOrm.Demo)
 
 ### License
@@ -96,89 +60,53 @@ Data sources are loaded from the `LiteOrm` section of `IConfiguration`; use the 
 
 ---
 
-## 📖 中文版本
+## 中文版本
 
-LiteOrm 是一个轻量级、高性能的 .NET ORM 框架，兼顾微型 ORM 的执行效率（接近 Dapper）与完整 ORM 的易用性，适合对性能敏感且需要灵活拼装 SQL 的场景。
+LiteOrm 是一个轻量级、高性能的 .NET ORM 框架，兼顾微型 ORM 的执行效率与完整 ORM 的易用性。
 
 ### 核心特性
 
-- **多数据库支持**：原生支持 SQL Server、MySQL、Oracle、PostgreSQL、SQLite；内置达梦、人大金仓、华为 GaussDB / openGauss、OceanBase、TiDB、GreatDB 等国产 / 兼容数据库方言
-- **灵活查询**：支持基于 Lambda、`Expr`、`ExprString` 的多种查询方式，统一收敛到同一套表达式树
-- **自动关联**：通过特性实现无损的 JOIN 查询，无需手写 SQL
-- **声明式事务**：`[Transaction]` 特性实现 AOP 事务管理
-- **动态分表**：`IArged` 接口支持分表路由
-- **完整异步支持**，并提供强类型泛型接口
+- **多数据库支持**：SQL Server、MySQL、Oracle、PostgreSQL、SQLite，内置达梦、人大金仓、GaussDB/openGauss、OceanBase、TiDB、GreatDB 等方言。
+- **灵活查询**：Lambda、`Expr`、`ExprString` 统一收敛到同一表达式树。
+- **完整 ORM 能力**：特性驱动 JOIN、`[Transaction]` AOP 事务、`IArged` 动态分表、完整异步接口与强类型服务/DAO。
+- **NativeAOT 友好**：`net8.0`/`net10.0`/`net11.0` 目标兼容 AOT；`LiteOrm.Generators` 提供编译期注册，`Expr` JSON 使用源生成序列化。
+- **可选 DI/AOP**：使用基础库 `AddLiteOrm()`，或添加 `LiteOrm.DependencyInjection` 获得 Autofac 与 AOP 能力。
 
-### 环境要求
+### 环境要求与安装
 
-- **.NET 8.0+** 或 **.NET Standard 2.0**（兼容 .NET Framework 4.6.1+）
-
-### 安装
+- .NET 8.0+ 或 .NET Standard 2.0（兼容 .NET Framework 4.6.1+）
 
 ```bash
 dotnet add package LiteOrm
 ```
 
-`LiteOrm` 会自动携带 `LiteOrm.Common`。
+`LiteOrm` 会自动引用 `LiteOrm.Common`。
 
 ### 快速入门
-
-完全不使用 DI 容器，直接用 `LiteOrmContext`：
 
 ```csharp
 using LiteOrm;
 using LiteOrm.Common;
 using Microsoft.Data.Sqlite;
 
-// 创建上下文并登记数据源，再由会话构造 DAO
 using var liteOrm = new LiteOrmContext()
-    .AddDataSource<SqliteConnection>("main", "Data Source=LiteOrmDemo.db", @default: true, syncTable: true);
+    .AddDataSource<SqliteConnection>("main", "Data Source=app.db", @default: true, syncTable: true);
 using var session = liteOrm.CreateSession();
 var userDao = new ObjectDAO<User>(session);
 var viewDao = new ObjectViewDAO<User>(session);
 
-var user = new User { UserName = "admin", Age = 18, CreateTime = DateTime.Now };
+var user = new User { UserName = "admin", Age = 18 };
 await userDao.InsertAsync(user);
-
 var loaded = await viewDao.GetObject(user.Id).FirstOrDefaultAsync();
 var adults = await viewDao.Search(Expr.Prop(nameof(User.Age)) > 18).ToListAsync();
 ```
 
-`AddDataSource<TConnection>` 的命名参数与 `DataSourceConfig` 一一对应——`connectionString`、`@default`、`syncTable`、`sqlBuilder`、`poolSize`、`maxPoolSize` 等，未填的按配置默认值；多个数据源就链式多调一次，所有设置都定在这一步，且必须在首次 `CreateSession()` 之前。这条线路不注册任何服务、不读取 `IConfiguration`、不设置 `SessionManager.Current`，数据源由实体的 `[Table(DataSource = "...")]` 决定。完整示例见 [第一个完整示例（手动构造，无 DI）](docs/getting-started/first-example-manual.md)。需要 DI 时见下方 [快速入门（DI 集成）](#快速入门di-集成)。
-
-### 快速入门（DI 集成）
-
-使用 DI 容器时，调用基础库内置的 `AddLiteOrm()`（纯 MS DI，无 Autofac / AOP）：
-
-```csharp
-using LiteOrm;
-using Microsoft.Extensions.Hosting;
-
-var builder = Host.CreateApplicationBuilder(args);   // 自动加载 appsettings.json
-builder.Services.AddLiteOrm();                       // 读取 "LiteOrm" 配置节点
-
-var host = builder.Build();
-using var scope = host.Services.CreateScope();
-var userService = scope.ServiceProvider.GetRequiredService<EntityService<User>>();
-
-var user = new User { UserName = "admin", Age = 18 };
-await userService.InsertAsync(user);
-var users = await userService.SearchAsync(u => u.Age > 18);
-```
-
-数据源从 `IConfiguration` 的 `LiteOrm` 节点加载；需要调整注册行为时改用 `AddLiteOrm(options => ...)` 重载，可设置 `AutoRegisterServices`（默认 true）与 `ConfigureServices`。`AddLiteOrm()` 自动注册 LiteOrm 核心服务（`SessionManager`、`DAOContextPoolFactory` 等）。如需要更全面的**自动会话管理、声明式事务、日志等**，请使用 [**LiteOrm.DependencyInjection**](https://www.nuget.org/packages/LiteOrm.DependencyInjection) 包。
-
-### AOT 支持
-
-- **net8.0 / net10.0 / net11.0** 目标为 AOT 兼容（`IsAotCompatible`），库可在 NativeAOT 与完全裁剪（Trim）下正常工作。
-- `Expr` 表达式树通过源生成的 **`ExprJsonSerializerContext`** 序列化（经 `Expr` 上的 `[JsonConverter]` 自动注册），表达式的 JSON 序列化不依赖反射，天然兼容 NativeAOT。
-- 使用 `PublishAot=true` 或启用裁剪构建时，内置源生成器（`LiteOrm.Generators`）会在编译期生成实体类型、`SqlBuilder` / `DbConnection` 类型、DataReader 映射委托与属性访问器的注册代码。
-- 反射式路径仅在 JIT 回退模式下使用；AOT 模式下使用预注册的转换器与生成器。
+使用 DI 时调用 `builder.Services.AddLiteOrm()`（读取 `LiteOrm` 配置节点）。如需自动会话管理、声明式事务与日志等能力，请使用 [LiteOrm.DependencyInjection](https://www.nuget.org/packages/LiteOrm.DependencyInjection)。
 
 ### 文档与资源
 
-- [文档中心（EN/中文）](https://github.com/danjiewu/LiteOrm/blob/master/docs/README.md)
-- [GitHub 仓库](https://github.com/danjiewu/LiteOrm) — 源代码与问题跟踪
+- [文档中心](https://github.com/danjiewu/LiteOrm/blob/master/docs/README.md)
+- [GitHub 仓库](https://github.com/danjiewu/LiteOrm)
 - [Demo 项目](https://github.com/danjiewu/LiteOrm/tree/master/LiteOrm.Demo)
 
 ### 开源协议
