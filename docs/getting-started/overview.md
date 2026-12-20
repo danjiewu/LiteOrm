@@ -66,7 +66,7 @@ LiteOrm 采用模块化设计，核心功能由 `LiteOrm.Common` 与 `LiteOrm`�
 │   ├── DAO/                 # 数据访问对象
 │   ├── DAOContext/          # 数据访问上下文
 │   ├── DbAccess/            # 数据库访问
-│   ├── Initilizer/          # 初始化器
+│   ├── Initializer/         # 初始化器
 │   ├── Service/             # 服务层
 │   └── SqlBuilder/          # SQL构建器
 ├── LiteOrm.DependencyInjection/       # 宿主集成包（Autofac + AOP）

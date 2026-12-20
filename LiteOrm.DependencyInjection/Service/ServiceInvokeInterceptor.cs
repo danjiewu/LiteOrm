@@ -516,39 +516,14 @@ namespace LiteOrm.Service
             if (serviceDesc.AllowAnonymous)
                 return;
 
-            // 未注入用户上下文：没有身份来源，不校验角色
+            // 未注入用户上下文：DI 保持 fail-open 兼容（没有身份来源，不校验角色）
             var userContext = _serviceProvider.GetService<IUserContext>();
-            if (userContext is null)
-                return;
-
-            var allowRoles = serviceDesc.AllowRoles;
-            bool hasRoles = allowRoles is { Length: > 0 };
-
-            var principal = userContext.UserPrincipal;
-            if (principal?.Identity?.IsAuthenticated != true)
-                throw new ServicePermissionException(
-                    $"Access to '{serviceDesc.ServiceName}.{invocation.Method.Name}' requires an authenticated user.");
-
-            if (hasRoles && !MatchesAnyRole(principal, allowRoles!))
-                throw new ServicePermissionException(
-                    $"Access to '{serviceDesc.ServiceName}.{invocation.Method.Name}' requires one of the roles: {string.Join(", ", allowRoles!)}.");
-        }
-
-        /// <summary>
-        /// 判断用户主体是否命中允许角色列表中的任意一项（声明侧去除首尾空白，匹配语义由 <see cref="IPrincipal.IsInRole(string)"/> 决定）。
-        /// </summary>
-        /// <param name="principal">当前用户主体</param>
-        /// <param name="allowRoles">允许的角色列表</param>
-        /// <returns>命中返回 true；否则 false。</returns>
-        private static bool MatchesAnyRole(IPrincipal principal, string[] allowRoles)
-        {
-            foreach (var allow in allowRoles)
-            {
-                if (string.IsNullOrWhiteSpace(allow)) continue;
-                if (principal.IsInRole(allow.Trim()))
-                    return true;
-            }
-            return false;
+            ServiceAuthorization.Ensure(
+                invocation.Method,
+                invocation.TargetType,
+                userContext,
+                serviceDesc.ServiceName,
+                requireContext: false);
         }
 
         private static Type? GetHandledResultType(Type returnType)
@@ -706,10 +681,10 @@ namespace LiteOrm.Service
         /// <returns>服务描述对象</returns>
         protected virtual ServiceDescription GetDescription(IInvocation invocation)
         {
-            return _methodDescriptions.GetOrAdd((invocation.TargetType, invocation.Method), _ =>
+            return _methodDescriptions.GetOrAdd((invocation.TargetType, invocation.Method), key =>
             {
                 var desc = new ServiceDescription();
-                desc.LoadFrom(invocation.Method);
+                desc.LoadFrom(key.Method, key.TargetType);
                 return desc;
             });
         }

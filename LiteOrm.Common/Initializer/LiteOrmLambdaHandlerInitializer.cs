@@ -17,9 +17,15 @@ namespace LiteOrm
     public static class LiteOrmLambdaHandlerInitializer
     {
         /// <summary>
+        /// 启动时初始化 Lambda 处理器（旧名称兼容转发）。
+        /// </summary>
+        [Obsolete("Use Initialize instead.")]
+        public static void InitialRegister() => Initialize();
+
+        /// <summary>
         /// 启动时初始化 Lambda 处理器。
         /// </summary>
-        public static void InitialRegister()
+        public static void Initialize()
         {
             // 注册 Lambda 表达式转换到 Expr 对象的成员句柄 (如 DateTime.Now)
             RegisterLambdaMemberHandlers();

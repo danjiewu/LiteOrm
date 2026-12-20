@@ -140,8 +140,19 @@ namespace LiteOrm.Remote
         /// </summary>
         /// <param name="value">需包装的值</param>
         public TypeWrappedValue(object value)
+            : this(value, DefaultTypeResolver.Instance)
         {
-            Type = TypeResolverHelper.GetName(value?.GetType());
+        }
+
+        /// <summary>
+        /// 初始化 <see cref="TypeWrappedValue"/> 类的新实例，使用指定解析器生成类型名。
+        /// </summary>
+        /// <param name="value">需包装的值</param>
+        /// <param name="typeNameResolver">用于生成类型名的解析器</param>
+        public TypeWrappedValue(object value, ITypeNameResolver typeNameResolver)
+        {
+            if (typeNameResolver is null) throw new ArgumentNullException(nameof(typeNameResolver));
+            Type = value?.GetType() is { } valueType ? typeNameResolver.GetName(valueType) : string.Empty;
             Value = value;
         }
         /// <summary>

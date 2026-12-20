@@ -188,6 +188,8 @@ namespace LiteOrm.Common
         /// </summary>
         /// <param name="typeName">原始类型名称。</param>
         /// <returns>剥离非实质性字符后的名称（无变化时返回原串）。</returns>
+        internal static string NormalizeName(string typeName) => StripNonSignificantChars(typeName);
+
         private static string StripNonSignificantChars(string typeName)
         {
             if (typeName.IndexOfAny(WhitespaceChars) < 0) return typeName;

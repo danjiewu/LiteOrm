@@ -4,24 +4,26 @@
 
 Authorization is enforced by `ServiceInvokeInterceptor` during AOP interception. A failed check throws `ServicePermissionException` and the method body never runs. This relies on the interface interception that `RegisterLiteOrm()` sets up; plain `AddLiteOrm()` and `LiteOrmContext` carry no AOP.
 
+DI AOP, the Remote dispatcher, and the MCP gateway all share `ServiceAuthorization` for attribute lookup and validation; DI stays fail-open for compatibility, while the Remote and MCP boundaries are fail-closed.
+
 ## 1. The rules
 
 Four rules are evaluated in order, and the first match wins:
 
 | Order | Condition | Result |
 | --- | --- | --- |
-| 1 | Neither the method nor its declaring type declares `[ServicePermission]` | Allowed, no checks at all |
+| 1 | Neither the method, its declaring type, the service interface/implementation type, nor its interfaces declares `[ServicePermission]` | Allowed, no checks at all |
 | 2 | `AllowAnonymous = true` is declared | Allowed, no identity or role check (even if `AllowRoles` is also set) |
-| 3 | No `IUserContext` is registered in the container | Allowed, no identity source means no role check |
+| 3 | No `IUserContext` is registered in the container | DI AOP allows (fail-open); Remote and MCP boundaries reject protected methods (fail-closed) |
 | 4 | `IUserContext` is registered | An authenticated principal is required; if `AllowRoles` is declared, one of the roles must match |
 
-Rule 3 is a compatibility design: applications that never wired up a user system keep their behavior after upgrading. Once `IUserContext` is registered, rule 4 takes over, and a missing principal counts as unauthenticated and is rejected.
+Rule 3 is a compatibility design: applications that never wired up a user system keep their DI behavior after upgrading. Once `IUserContext` is registered, rule 4 takes over, and a missing principal counts as unauthenticated and is rejected. Remote and MCP boundaries always require an identity source: protected methods are rejected when `IUserContext` is missing or the principal is unauthenticated.
 
 Authentication status comes from `IPrincipal.Identity.IsAuthenticated`; role matching goes through `IPrincipal.IsInRole(role)`. `AllowRoles` is a comma-separated string; the framework splits on commas and trims each entry.
 
 ## 2. Declaring permissions
 
-The attribute can sit on a method, a class, or an interface. A method-level declaration wins; the declaring type is consulted only when the method has none.
+The attribute can sit on a method, a class, or an interface. Shared `ServiceAuthorization` uses the lookup order: method → declaring type → service interface/implementation type → interfaces implemented by the service type.
 
 ```csharp
 public interface IOrderService
@@ -70,7 +72,9 @@ public interface IUserContext
 
 A single member. Return `null` when no principal is available; the framework treats that as unauthenticated.
 
-`IUserContext` is defined in `LiteOrm.Common` (namespace `LiteOrm.Service`). Both the AOP interceptor in `LiteOrm.DependencyInjection` and the MCP gateway in `LiteOrm.Remote.Server` use this interface directly; MCP service invocation resolves it in the same DI scope as the target service, so registering it with `AddScoped` is recommended.
+`IUserContext` is defined in `LiteOrm.Common` (namespace `LiteOrm.Service`). The AOP interceptor in `LiteOrm.DependencyInjection`, the remote dispatcher, and the MCP gateway in `LiteOrm.Remote.Server` all use this interface directly; MCP service invocation resolves it in the same DI scope as the target service, so registering it with `AddScoped` is recommended.
+
+`AddRemoteServer()` registers a default `HttpUserContext` via `TryAddScoped` that reads the principal from `HttpContext.User`; a custom `IUserContext` registered by the host is not overridden. Once remote authentication (`UseRemoteAuthentication()`, API key/ticket, or custom middleware) populates `HttpContext.User`, `[ServicePermission]` checks are driven by the remote HTTP identity.
 
 A web application reads the principal straight off the current request:
 

@@ -33,41 +33,68 @@ namespace LiteOrm.Remote
     public sealed class RemoteInvocationRequestConverter : JsonConverter<RemoteInvocationRequest>
     {
         private static readonly Type ExprType = typeof(Common.Expr);
+        private readonly ITypeNameResolver? _typeNameResolver;
+
+        /// <summary>
+        /// 初始化 <see cref="RemoteInvocationRequestConverter"/> 类的新实例，使用静态
+        /// <see cref="TypeNameResolver"/>（兼容旧行为）。
+        /// </summary>
+        public RemoteInvocationRequestConverter()
+        {
+        }
+
+        /// <summary>
+        /// 初始化 <see cref="RemoteInvocationRequestConverter"/> 类的新实例，注入指定类型名称解析器。
+        /// 推荐通过此构造函数或 <c>JsonSerializerOptions.Converters</c> 注入每宿主解析器，避免依赖全局静态状态。
+        /// </summary>
+        /// <param name="typeNameResolver">类型名称解析器。</param>
+        public RemoteInvocationRequestConverter(ITypeNameResolver typeNameResolver)
+        {
+            _typeNameResolver = typeNameResolver ?? throw new ArgumentNullException(nameof(typeNameResolver));
+        }
 
         /// <summary>
         /// 类型名称解析器，用于序列化/反序列化时 Type ↔ 名称 的双向转换。
-        /// 默认使用 <see cref="DefaultTypeResolver.Instance"/>，可通过此属性替换为自定义实现。
+        /// 默认使用 <see cref="DefaultTypeResolver.Instance"/>。
+        /// 仅为兼容旧代码保留；新代码请使用构造函数注入解析器或将转换器实例加入 <see cref="JsonSerializerOptions.Converters"/>。
         /// </summary>
+        [Obsolete("Use constructor injection (RemoteInvocationRequestConverter(ITypeNameResolver)) instead of the global static resolver.")]
         public static ITypeNameResolver TypeNameResolver { get; set; } = DefaultTypeResolver.Instance;
 
+#pragma warning disable CS0618
+        private static ITypeNameResolver LegacyTypeNameResolver => TypeNameResolver;
+#pragma warning restore CS0618
+
+        private ITypeNameResolver Resolver => _typeNameResolver ?? LegacyTypeNameResolver;
+
         /// <summary>
-        /// 解析类型名称：委托优先，否则用 <see cref="TypeNameResolver"/>.
+        /// 解析类型名称：使用指定解析器。
         /// </summary>
-        private static string ResolveTypeName(Type type)
-            => TypeNameResolver.GetName(type);
+        private static string ResolveTypeName(Type type, ITypeNameResolver resolver)
+            => resolver.GetName(type);
 
         /// <summary>
         /// 解析类型：typeMark 缩写（datetime/guid 等）和 enum: 前缀优先；
-        /// 否则用 <see cref="TypeNameResolver"/>.
+        /// 否则使用指定解析器。
         /// </summary>
-        private static Type? ResolveType(string? typeName)
+        private static Type? ResolveType(string? typeName, ITypeNameResolver resolver)
         {
             if (string.IsNullOrEmpty(typeName))
                 return null;
 
             // typeMark 缩写（datetime/datetimeoffset/timespan/guid/bytes）
-            if (_markToType.TryGetValue(typeName!, out var marked))
+            if (ExprMetadata.MarkToNativeType.TryGetValue(typeName!, out var marked))
                 return marked;
 
             // enum: 前缀 → 解析枚举类型名
             if (typeName!.StartsWith(EnumMarkPrefix, StringComparison.Ordinal))
             {
                 var enumTypeName = typeName.Substring(EnumMarkPrefix.Length);
-                var enumType = TypeNameResolver.GetType(enumTypeName);
+                var enumType = resolver.GetType(enumTypeName);
                 return enumType?.IsEnum == true ? enumType : null;
             }
 
-            return TypeNameResolver.GetType(typeName);
+            return resolver.GetType(typeName);
         }
 
         /// <inheritdoc />
@@ -92,18 +119,18 @@ namespace LiteOrm.Remote
 
                 switch (propName)
                 {
-                    case "ServiceName":
+                    case RemoteEnvelope.ServiceNameProperty:
                         request.ServiceName = reader.GetString();
                         break;
-                    case "RequestID":
+                    case RemoteEnvelope.RequestIdProperty:
                         request.RequestID = reader.GetString();
                         break;
-                    case "Method":
+                    case RemoteEnvelope.MethodProperty:
                         // Method (MethodInfo) 按名称序列化，反序列化时由 dispatcher.ParseRequest 解析
                         // 此处仅跳过值（不赋值给 Method，因为无法在此解析 MethodInfo）
                         JsonDocument.ParseValue(ref reader).Dispose();
                         break;
-                    case "Arguments":
+                    case RemoteEnvelope.ArgumentsProperty:
                         argumentsRaw = JsonDocument.ParseValue(ref reader).RootElement.Clone();
                         break;
                 }
@@ -115,7 +142,7 @@ namespace LiteOrm.Remote
             {
                 var argList = new System.Collections.Generic.List<object?>();
                 foreach (var element in argumentsRaw.Value.EnumerateArray())
-                    argList.Add(DeserializeTypedValue(element, null, options));
+                    argList.Add(DeserializeTypedValueCore(element, null, options, Resolver));
                 request.Arguments = argList.ToArray();
             }
 
@@ -125,30 +152,27 @@ namespace LiteOrm.Remote
         /// <inheritdoc />
         public override void Write(Utf8JsonWriter writer, RemoteInvocationRequest value, JsonSerializerOptions options)
         {
-            writer.WriteStartObject();
-
-            writer.WriteString("RequestID", value.RequestID);
-            writer.WriteString("ServiceName", value.ServiceName);
-
-            // Method (MethodInfo) 按名称序列化。优先使用 [ServiceMethod(MethodName=...)] 配置名；
-            // 泛型方法在方法名后拼接实际类型参数，形如 GetConfig<string>。
-            writer.WriteString("Method", GetMethodName(value.Method));
-
-            writer.WritePropertyName("Arguments");
-            writer.WriteStartArray();
-
             // 参数声明类型从 Method（MethodInfo）提取（过滤 CancellationToken）
             var paramTypes = ResolveParameterTypes(value.Method);
             var arguments = value.Arguments ?? Array.Empty<object>();
-            for (int i = 0; i < arguments.Length; i++)
-            {
-                var arg = arguments[i];
-                Type? declaredType = i < paramTypes.Length ? paramTypes[i] : null;
-                WriteTypedValue(writer, arg, declaredType, options);
-            }
+            var resolver = Resolver;
 
-            writer.WriteEndArray();
-            writer.WriteEndObject();
+            // Method (MethodInfo) 按名称序列化。优先使用 [ServiceMethod(MethodName=...)] 配置名；
+            // 泛型方法在方法名后拼接实际类型参数，形如 GetConfig<string>。
+            RemoteEnvelope.WriteRequest(
+                writer,
+                value.RequestID,
+                value.ServiceName,
+                GetMethodName(value.Method, resolver),
+                w =>
+                {
+                    for (int i = 0; i < arguments.Length; i++)
+                    {
+                        var arg = arguments[i];
+                        Type? declaredType = i < paramTypes.Length ? paramTypes[i] : null;
+                        WriteTypedValueCore(w, arg, declaredType, options, resolver);
+                    }
+                });
         }
 
         /// <summary>
@@ -168,7 +192,7 @@ namespace LiteOrm.Remote
         /// 泛型方法在方法名后拼接实际类型参数名称，形如 <c>GetConfig&lt;string&gt;</c>，
         /// 供服务端解析后调用 <see cref="MethodInfo.MakeGenericMethod"/> 构造封闭泛型方法。
         /// </summary>
-        private static string? GetMethodName(MethodInfo? method)
+        private static string? GetMethodName(MethodInfo? method, ITypeNameResolver resolver)
         {
             if (method is null) return null;
 
@@ -177,7 +201,7 @@ namespace LiteOrm.Remote
 
             if (method.IsGenericMethod && !method.ContainsGenericParameters)
             {
-                var argNames = method.GetGenericArguments().Select(ResolveTypeName);
+                var argNames = method.GetGenericArguments().Select(t => ResolveTypeName(t, resolver));
                 return name + "<" + string.Join(",", argNames) + ">";
             }
             return name;
@@ -202,6 +226,27 @@ namespace LiteOrm.Remote
         [RequiresDynamicCode("WriteTypedValue uses reflection-based System.Text.Json serialization with runtime types; not supported under NativeAOT.")]
         [RequiresUnreferencedCode("WriteTypedValue uses reflection-based System.Text.Json serialization with runtime types.")]
         public static void WriteTypedValue(Utf8JsonWriter writer, object? arg, Type? declaredType, JsonSerializerOptions options)
+            => WriteTypedValueCore(writer, arg, declaredType, options, LegacyTypeNameResolver);
+
+        /// <summary>
+        /// 使用指定类型名称解析器序列化单个对象。
+        /// </summary>
+        /// <param name="writer">JSON 写入器。</param>
+        /// <param name="arg">参数值。</param>
+        /// <param name="declaredType">参数声明类型。</param>
+        /// <param name="options">JSON 序列化选项。</param>
+        /// <param name="typeNameResolver">用于生成 <c>$type</c> 类型名的解析器。</param>
+        [RequiresDynamicCode("WriteTypedValue uses reflection-based System.Text.Json serialization with runtime types; not supported under NativeAOT.")]
+        [RequiresUnreferencedCode("WriteTypedValue uses reflection-based System.Text.Json serialization with runtime types.")]
+        public static void WriteTypedValue(Utf8JsonWriter writer, object? arg, Type? declaredType, JsonSerializerOptions options, ITypeNameResolver typeNameResolver)
+        {
+            if (typeNameResolver is null) throw new ArgumentNullException(nameof(typeNameResolver));
+            WriteTypedValueCore(writer, arg, declaredType, options, typeNameResolver);
+        }
+
+        [RequiresDynamicCode("WriteTypedValue uses reflection-based System.Text.Json serialization with runtime types; not supported under NativeAOT.")]
+        [RequiresUnreferencedCode("WriteTypedValue uses reflection-based System.Text.Json serialization with runtime types.")]
+        private static void WriteTypedValueCore(Utf8JsonWriter writer, object? arg, Type? declaredType, JsonSerializerOptions options, ITypeNameResolver resolver)
         {
             if (arg is null)
             {
@@ -236,11 +281,11 @@ namespace LiteOrm.Remote
 
             // 需要类型标记的基础类型（DateTime/DateTimeOffset/TimeSpan/Guid/byte[]/枚举）：
             // 声明类型无法推断实际类型（如 object）时，用缩写 typeMark 输出 $type，避免冗长完整类型名。
-            if (TryGetTypeMark(actualType, out var typeMark))
+            if (TryGetTypeMark(actualType, resolver, out var typeMark))
             {
                 writer.WriteStartObject();
-                writer.WriteString("$type", typeMark);
-                writer.WritePropertyName("$value");
+                writer.WriteString(RemoteEnvelope.TypeMarkProperty, typeMark);
+                writer.WritePropertyName(RemoteEnvelope.ValueProperty);
                 JsonSerializer.Serialize(writer, arg, actualType, options);
                 writer.WriteEndObject();
                 return;
@@ -248,39 +293,14 @@ namespace LiteOrm.Remote
 
             // 类型不一致 → 包装。使用 ResolveTypeName 生成名称（委托优先），反序列化端通过 ResolveType 解析
             writer.WriteStartObject();
-            writer.WriteString("$type", ResolveTypeName(actualType));
-            writer.WritePropertyName("$value");
+            writer.WriteString(RemoteEnvelope.TypeMarkProperty, ResolveTypeName(actualType, resolver));
+            writer.WritePropertyName(RemoteEnvelope.ValueProperty);
             JsonSerializer.Serialize(writer, arg, actualType, options);
             writer.WriteEndObject();
         }
 
         /// <summary>
-        /// 类型 → 名称缩写映射。参考 <c>ExprJsonConverter._nativeTypeToJson</c>，
-        /// 用于声明类型无法推断时（如 object）以简短标记携带类型信息。
-        /// </summary>
-        private static readonly Dictionary<Type, string> _typeToMark = new()
-        {
-            { typeof(DateTime), "datetime" },
-            { typeof(DateTimeOffset), "datetimeoffset" },
-            { typeof(TimeSpan), "timespan" },
-            { typeof(Guid), "guid" },
-            { typeof(byte[]), "bytes" }
-        };
-
-        /// <summary>
-        /// 名称缩写 → 类型映射（反向查找）。
-        /// </summary>
-        private static readonly Dictionary<string, Type> _markToType = new(StringComparer.OrdinalIgnoreCase)
-        {
-            { "datetime", typeof(DateTime) },
-            { "datetimeoffset", typeof(DateTimeOffset) },
-            { "timespan", typeof(TimeSpan) },
-            { "guid", typeof(Guid) },
-            { "bytes", typeof(byte[]) }
-        };
-
-        /// <summary>
-        /// 枚举类型标记前缀，后接枚举类型名（通过 <see cref="ResolveTypeName"/> 生成）。
+        /// 枚举类型标记前缀，后接枚举类型名（通过 <see cref="ResolveTypeName(Type, ITypeNameResolver)"/> 生成）。
         /// </summary>
         private const string EnumMarkPrefix = "enum:";
 
@@ -288,13 +308,13 @@ namespace LiteOrm.Remote
         /// 尝试获取类型的名称缩写标记。DateTime/DateTimeOffset/TimeSpan/Guid/byte[] 返回固定缩写；
         /// 枚举返回 <c>"enum:" + 类型名</c>；其他类型返回 false。
         /// </summary>
-        private static bool TryGetTypeMark(Type type, out string? mark)
+        private static bool TryGetTypeMark(Type type, ITypeNameResolver resolver, out string? mark)
         {
-            if (_typeToMark.TryGetValue(type, out mark))
+            if (ExprMetadata.NativeTypeMarks.TryGetValue(type, out mark))
                 return true;
             if (type.IsEnum)
             {
-                mark = EnumMarkPrefix + ResolveTypeName(type);
+                mark = EnumMarkPrefix + ResolveTypeName(type, resolver);
                 return true;
             }
             mark = null;
@@ -359,6 +379,27 @@ namespace LiteOrm.Remote
         [RequiresDynamicCode("DeserializeTypedValue uses reflection-based System.Text.Json deserialization with runtime types; not supported under NativeAOT.")]
         [RequiresUnreferencedCode("DeserializeTypedValue uses reflection-based System.Text.Json deserialization with runtime types.")]
         public static object? DeserializeTypedValue(JsonElement element, Type? declaredType, JsonSerializerOptions options)
+            => DeserializeTypedValueCore(element, declaredType, options, LegacyTypeNameResolver);
+
+        /// <summary>
+        /// 使用指定类型名称解析器反序列化单个参数。
+        /// </summary>
+        /// <param name="element">参数 JSON 元素。</param>
+        /// <param name="declaredType">参数声明类型。</param>
+        /// <param name="options">JSON 序列化选项。</param>
+        /// <param name="typeNameResolver">用于解析 <c>$type</c> 类型名的解析器。</param>
+        /// <returns>反序列化后的参数值。</returns>
+        [RequiresDynamicCode("DeserializeTypedValue uses reflection-based System.Text.Json deserialization with runtime types; not supported under NativeAOT.")]
+        [RequiresUnreferencedCode("DeserializeTypedValue uses reflection-based System.Text.Json deserialization with runtime types.")]
+        public static object? DeserializeTypedValue(JsonElement element, Type? declaredType, JsonSerializerOptions options, ITypeNameResolver typeNameResolver)
+        {
+            if (typeNameResolver is null) throw new ArgumentNullException(nameof(typeNameResolver));
+            return DeserializeTypedValueCore(element, declaredType, options, typeNameResolver);
+        }
+
+        [RequiresDynamicCode("DeserializeTypedValue uses reflection-based System.Text.Json deserialization with runtime types; not supported under NativeAOT.")]
+        [RequiresUnreferencedCode("DeserializeTypedValue uses reflection-based System.Text.Json deserialization with runtime types.")]
+        private static object? DeserializeTypedValueCore(JsonElement element, Type? declaredType, JsonSerializerOptions options, ITypeNameResolver resolver)
         {
             if (element.ValueKind == JsonValueKind.Null)
                 return declaredType != null && declaredType.IsValueType
@@ -367,14 +408,14 @@ namespace LiteOrm.Remote
 
             // 检查是否为 $type 包装
             if (element.ValueKind == JsonValueKind.Object &&
-                element.TryGetProperty("$type", out var typeProp))
+                element.TryGetProperty(RemoteEnvelope.TypeMarkProperty, out var typeProp))
             {
                 var typeName = typeProp.GetString();
                 // 使用 ResolveType 解析类型名（委托优先，否则 TypeResolverHelper.FindType）
-                var actualType = ResolveType(typeName);
+                var actualType = ResolveType(typeName, resolver);
                 if (actualType is null)
                     throw new JsonException($"Unable to resolve the type '{typeName}' specified by $type. Deserialization was aborted to avoid silently returning null.");
-                if (!element.TryGetProperty("$value", out var valueProp))
+                if (!element.TryGetProperty(RemoteEnvelope.ValueProperty, out var valueProp))
                     throw new JsonException($"The $type-wrapped value is missing the $value property (type '{typeName}').");
                 return JsonSerializer.Deserialize(valueProp.GetRawText(), actualType, options);
             }

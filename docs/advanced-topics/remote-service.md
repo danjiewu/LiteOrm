@@ -404,6 +404,8 @@ static ClaimsPrincipal CreateUserPrincipal(string userName, string role)
 
 - `app.UseRemoteAuthentication()` 必须在受保护端点映射之前调用；未配置鉴权委托时直接跳过。
 - `ValidateApiKey` / `ValidateCredentials` 返回的 `ClaimsPrincipal` 写入 `HttpContext.User`；角色授权可在业务层用 `[ServicePermission(AllowRoles = "...")]` 或宿主中间件完成。
+- `RemoteServiceDispatcher` 调用前默认执行 `[ServicePermission]` 校验（fail-closed）：缺少 `IUserContext`、主体未认证或角色不匹配时返回失败响应（`ServicePermissionException`）。`AddRemoteServer()` 默认通过 `TryAddScoped` 注册 `HttpUserContext` 从 `HttpContext.User` 取主体，宿主自定义 `IUserContext` 不会被覆盖。
+- `RemoteServerOptions.IncludeErrorStackTrace` 默认 `false`，远程错误响应不返回服务端异常堆栈；仅排障时可设为 `true`。
 - 用户名/密码登录返回的票据由 Data Protection 保护（自包含 Claims 与过期时间），适用于单实例或共享 Data Protection 密钥环的多实例部署；如需外部 JWT/OIDC，可在宿主中自行验证并写入 `HttpContext.User`（不配置内置鉴权委托即可）。
 - 框架不提供 SignOut 端点；清除客户端缓存票据或缩短 `TicketLifetime` 控制有效期。
 
@@ -512,11 +514,22 @@ builder.Services.AddRemoteServer(options =>
 
 ### 6.3 `ServiceName` 一致性约定
 
-- 两端均启用 `AutoRegisterEntityServices` 时框架自动保证一致
+- 两端均启用 `AutoRegisterEntityServices` 时框架自动保证一致：`AddRemoteServer` / `AddLiteOrmRemote` 将自动注册名称写入当前宿主的 `TypeRegistry`（每宿主独立，避免多宿主/并行测试通过静态注册互相污染），未命中时回退配置的解析器；`TypeResolverHelper` 保留为兼容静态门面与源生成器入口
 
-- 手动注册自定义名称时，两端必须同时调用 `TypeResolverHelper.Register`
+- 手动注册自定义名称时，推荐写入当前宿主 `TypeRegistry`，或两端同时调用 `TypeResolverHelper.Register`（全局生效）
 
 - 泛型服务接口使用 CLR 名格式 `Foo`1\` 查找开放泛型
+
+### 6.4 Remote 边界选项
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `ServiceFilter` | `null` | 可选服务类型筛选委托（泛型类型以泛型定义传入），返回 `false` 的服务按未注册处理 |
+| `MethodFilter` | `null` | 可选服务方法筛选委托，在 `[ServiceMethod(IsService = false)]` 排除规则之后应用；未通过的方法解析失败 |
+| `UseGlobalType` | `true` | 是否允许泛型类型参数解析在解析器未命中时回退到 `Type.GetType` 等全局查找；默认保留兼容行为，推荐新宿主设为 `false`（此时仅允许宿主解析器/宿主 `TypeRegistry` 与基础类型白名单） |
+| `IncludeErrorStackTrace` | `false` | 是否在错误响应中返回服务端异常堆栈 |
+
+泛型类型参数解析中的 `System.` 短名回退已限制为基础类型白名单（如 `int`/`String`/`DateTime`/`Guid` 等），不会加载任意系统类型。
 
 ***
 

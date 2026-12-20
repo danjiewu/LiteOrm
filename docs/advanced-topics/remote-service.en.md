@@ -397,6 +397,8 @@ static ClaimsPrincipal CreateUserPrincipal(string userName, string role)
 
 - Call `app.UseRemoteAuthentication()` before mapping protected endpoints; it is a no-op when no authentication delegate is configured.
 - The `ClaimsPrincipal` returned by the validators is written to `HttpContext.User`; role authorization can be enforced via `[ServicePermission(AllowRoles = "...")]` in services or host middleware.
+- `RemoteServiceDispatcher` enforces `[ServicePermission]` before invoking (fail-closed): missing `IUserContext`, an unauthenticated principal, or a role mismatch returns a failed response (`ServicePermissionException`). `AddRemoteServer()` registers a default `HttpUserContext` via `TryAddScoped` reading `HttpContext.User`; a custom `IUserContext` from the host is not overridden.
+- `RemoteServerOptions.IncludeErrorStackTrace` defaults to `false`, so remote error responses omit server exception stack traces; set it to `true` only while troubleshooting.
 - Sign-in tickets are protected with ASP.NET Core Data Protection (self-contained claims + expiry), suitable for single-instance or shared data-protection key rings. For external JWT/OIDC, validate it in your own middleware and set `HttpContext.User` without configuring the built-in validators.
 - No SignOut endpoint is provided; clear the cached client ticket or shorten `TicketLifetime`.
 
@@ -505,9 +507,20 @@ builder.Services.AddRemoteServer(options =>
 
 ### 6.3 ServiceName Consistency Convention
 
-- When both ends enable `AutoRegisterEntityServices`, the framework ensures consistency automatically
-- When manually registering custom names, both ends must call `TypeResolverHelper.Register`
+- When both ends enable `AutoRegisterEntityServices`, the framework ensures consistency automatically: `AddRemoteServer` / `AddLiteOrmRemote` writes auto-registered names into the host's own `TypeRegistry` (isolated per host, preventing cross-host/parallel-test pollution through static registrations) and falls back to the configured resolver on a miss; `TypeResolverHelper` remains as a compatibility static facade and source-generator entry point
+- When manually registering custom names, prefer writing to the current host `TypeRegistry`, or call `TypeResolverHelper.Register` on both ends (global)
 - Generic service interfaces use the CLR name format `Foo`1` to look up open generics
+
+### 6.4 Remote Boundary Options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `ServiceFilter` | `null` | Optional service-type filter delegate (generic types are passed as generic definitions); services returning `false` are treated as not registered |
+| `MethodFilter` | `null` | Optional service-method filter delegate applied after `[ServiceMethod(IsService = false)]` exclusion; filtered methods fail resolution |
+| `UseGlobalType` | `true` | Whether generic type-argument resolution may fall back to `Type.GetType` and other global lookups when the resolver misses; the default keeps compatibility, while new hosts are encouraged to set it to `false` (only the host resolver/`TypeRegistry` and the basic type whitelist are then allowed) |
+| `IncludeErrorStackTrace` | `false` | Whether error responses include the server exception stack trace |
+
+The `System.` short-name fallback for generic type arguments is limited to the basic type whitelist (such as `int`/`String`/`DateTime`/`Guid`), so arbitrary system types are not loaded.
 
 ---
 

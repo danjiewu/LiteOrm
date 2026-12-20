@@ -174,6 +174,26 @@ namespace LiteOrm.Mcp
             };
         }
 
+        /// <summary>
+        /// 校验选项合法性：必填项非空、正数约束（<see cref="MaxRows"/>、<see cref="MaxSelectItems"/>、
+        /// <see cref="MaxOutputCharacters"/>）在注册与服务端装配阶段统一校验。
+        /// </summary>
+        /// <exception cref="ArgumentException">必填字符串为空时抛出。</exception>
+        /// <exception cref="ArgumentOutOfRangeException">数值约束不满足时抛出。</exception>
+        public void Validate()
+        {
+            if (string.IsNullOrWhiteSpace(ServerName))
+                throw new ArgumentException("ServerName is required.", nameof(ServerName));
+            if (string.IsNullOrWhiteSpace(ServerVersion))
+                throw new ArgumentException("ServerVersion is required.", nameof(ServerVersion));
+            if (MaxRows <= 0)
+                throw new ArgumentOutOfRangeException(nameof(MaxRows), MaxRows, "MaxRows must be a positive integer.");
+            if (MaxSelectItems <= 0)
+                throw new ArgumentOutOfRangeException(nameof(MaxSelectItems), MaxSelectItems, "MaxSelectItems must be a positive integer.");
+            if (MaxOutputCharacters <= 0)
+                throw new ArgumentOutOfRangeException(nameof(MaxOutputCharacters), MaxOutputCharacters, "MaxOutputCharacters must be a positive integer.");
+        }
+
         internal LiteOrmMcpOptions Clone()
         {
             var clone = new LiteOrmMcpOptions

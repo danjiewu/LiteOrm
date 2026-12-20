@@ -63,6 +63,14 @@ namespace LiteOrm.Tests.Mcp
                     };
                 }
             });
+            if (!enableApiKeyAuth)
+            {
+                // 非鉴权测试宿主：Remote 分发器默认 fail-closed，为 CLI 协议测试提供已认证用户上下文
+                builder.Services.AddScoped<LiteOrm.Service.IUserContext>(_ => new TestUserContext
+                {
+                    UserPrincipal = new TestPrincipal(true, "Admin"),
+                });
+            }
 
             var app = builder.Build();
             if (enableApiKeyAuth)

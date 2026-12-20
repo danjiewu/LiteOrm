@@ -68,6 +68,7 @@ namespace LiteOrm.Remote
 
         private readonly ILogger _logger;
         private readonly IRemoteServiceTransport _transport;
+        private readonly ITypeNameResolver _typeNameResolver;
 
         /// <summary>
         /// 初始化 <see cref="RemoteServiceInvokeInterceptor"/> 类的新实例。
@@ -75,7 +76,7 @@ namespace LiteOrm.Remote
         /// <param name="loggerFactory">日志工厂</param>
         /// <param name="transport">远程调用传输层</param>
         public RemoteServiceInvokeInterceptor(ILoggerFactory loggerFactory, IRemoteServiceTransport transport)
-            : this(loggerFactory, transport, null)
+            : this(loggerFactory, transport, null, null)
         {
         }
 
@@ -85,15 +86,18 @@ namespace LiteOrm.Remote
         /// <param name="loggerFactory">日志工厂</param>
         /// <param name="transport">远程调用传输层</param>
         /// <param name="serializerOptions">JSON 序列化选项。为 <c>null</c> 时使用默认选项。</param>
+        /// <param name="typeNameResolver">服务名称解析器。为 <c>null</c> 时使用 <see cref="DefaultTypeResolver.Instance"/>。</param>
         public RemoteServiceInvokeInterceptor(
             ILoggerFactory loggerFactory,
             IRemoteServiceTransport transport,
-            JsonSerializerOptions? serializerOptions)
+            JsonSerializerOptions? serializerOptions,
+            ITypeNameResolver? typeNameResolver = null)
         {
             if (loggerFactory is null) throw new ArgumentNullException(nameof(loggerFactory));
             if (transport is null) throw new ArgumentNullException(nameof(transport));
             _logger = loggerFactory.CreateLogger<RemoteServiceInvokeInterceptor>();
             _transport = transport;
+            _typeNameResolver = typeNameResolver ?? DefaultTypeResolver.Instance;
             SerializerOptions = serializerOptions ?? new JsonSerializerOptions
             {
                 Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -455,7 +459,7 @@ namespace LiteOrm.Remote
 
             var request = new RemoteInvocationRequest
             {
-                ServiceName = TypeResolverHelper.GetName(serviceType),
+                ServiceName = _typeNameResolver.GetName(serviceType),
                 Method = method,
                 Arguments = args.ToArray(),
             };

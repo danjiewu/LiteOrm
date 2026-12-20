@@ -82,23 +82,27 @@ namespace LiteOrm.Remote
         {
             if (string.IsNullOrEmpty(json)) throw new ArgumentNullException(nameof(json));
 
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
+            var envelope = RemoteEnvelope.ReadResponse(json);
+            var error = envelope.ErrorType is not null || envelope.ErrorMessage is not null || envelope.ErrorStackTrace is not null
+                ? new RemoteErrorInfo
+                {
+                    Type = envelope.ErrorType,
+                    Message = envelope.ErrorMessage,
+                    StackTrace = envelope.ErrorStackTrace,
+                }
+                : null;
 
             return new RemoteInvocationResponse
             {
-                RequestID = root.TryGetProperty("RequestID", out var requestIdProp) && requestIdProp.ValueKind == JsonValueKind.String
-                    ? requestIdProp.GetString()
-                    : null,
-                Success = root.GetProperty("Success").GetBoolean(),
-                Error = root.TryGetProperty("Error", out var errorProp) && errorProp.ValueKind == JsonValueKind.Object
-                    ? JsonSerializer.Deserialize<RemoteErrorInfo>(errorProp.GetRawText(), options)
-                    : null,
-                OutArguments = root.TryGetProperty("OutArguments", out var outArgsProp) && outArgsProp.ValueKind == JsonValueKind.Object
-                    ? JsonSerializer.Deserialize<SortedList<int, object>>(outArgsProp.GetRawText(), options)
+                RequestID = envelope.RequestID,
+                Success = envelope.Success,
+                Error = error,
+                OutArguments = envelope.OutArguments.HasValue
+                    ? JsonSerializer.Deserialize<SortedList<int, object>>(envelope.OutArguments.Value.GetRawText(), options)
                     : new(),
-                Result = root.TryGetProperty("Result", out var resultProp) && resultProp.ValueKind != JsonValueKind.Null
-                ? RemoteInvocationRequestConverter.DeserializeTypedValue(resultProp, method.ReturnType, options) : null,
+                Result = envelope.Result.HasValue && envelope.Result.Value.ValueKind != JsonValueKind.Null
+                    ? RemoteInvocationRequestConverter.DeserializeTypedValue(envelope.Result.Value, method.ReturnType, options)
+                    : null,
             };
         }
     }

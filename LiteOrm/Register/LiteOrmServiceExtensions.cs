@@ -45,6 +45,7 @@ namespace LiteOrm
             {
                 throw new InvalidOperationException("Failed to initialize LiteOrm options", ex);
             }
+            options.Validate();
 
             // 将选项注册进 DI：若已通过 AddLiteOrm(工厂重载) 注册了工厂，则以工厂构造的选项为准（运行时覆盖 configureOptions）。
             services.TryAddSingleton(options);

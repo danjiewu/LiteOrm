@@ -133,6 +133,60 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
+        public async Task EntityService_BatchSyncAndAsync_ShouldBeConsistent()
+        {
+            var syncService = ServiceProvider.GetRequiredService<IEntityService<TestUser>>();
+            var asyncService = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
+            var viewService = ServiceProvider.GetRequiredService<IEntityViewServiceAsync<TestUser>>();
+
+            var syncUsers = Enumerable.Range(1, 3).Select(i => new TestUser
+            {
+                Name = $"SyncBatch {i}",
+                Age = 30 + i,
+                CreateTime = DateTime.Now,
+            }).ToList();
+            var asyncUsers = Enumerable.Range(1, 3).Select(i => new TestUser
+            {
+                Name = $"AsyncBatch {i}",
+                Age = 30 + i,
+                CreateTime = DateTime.Now,
+            }).ToList();
+
+            syncService.BatchInsert(syncUsers);
+            await asyncService.BatchInsertAsync(asyncUsers, TestContext.Current.CancellationToken);
+
+            foreach (var user in syncUsers) user.Age += 5;
+            foreach (var user in asyncUsers) user.Age += 5;
+            syncService.BatchUpdate(syncUsers);
+            await asyncService.BatchUpdateAsync(asyncUsers, TestContext.Current.CancellationToken);
+
+            var syncResult = await viewService.SearchAsync(
+                u => u.Name!.StartsWith("SyncBatch"),
+                cancellationToken: TestContext.Current.CancellationToken);
+            var asyncResult = await viewService.SearchAsync(
+                u => u.Name!.StartsWith("AsyncBatch"),
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            Assert.Equal(syncResult.Count, asyncResult.Count);
+            Assert.Equal(3, syncResult.Count);
+            Assert.Equal(syncResult.Select(u => u.Age).OrderBy(a => a), asyncResult.Select(u => u.Age).OrderBy(a => a));
+            Assert.Contains(syncUsers, u => u.Id > 0);
+            Assert.Contains(asyncUsers, u => u.Id > 0);
+
+            syncService.BatchDelete(syncUsers);
+            await asyncService.BatchDeleteAsync(asyncUsers, TestContext.Current.CancellationToken);
+
+            var syncAfter = await viewService.SearchAsync(
+                u => u.Name!.StartsWith("SyncBatch"),
+                cancellationToken: TestContext.Current.CancellationToken);
+            var asyncAfter = await viewService.SearchAsync(
+                u => u.Name!.StartsWith("AsyncBatch"),
+                cancellationToken: TestContext.Current.CancellationToken);
+            Assert.Empty(syncAfter);
+            Assert.Empty(asyncAfter);
+        }
+
+        [Fact]
         public async Task EntityViewService_JoinQuery_ShouldWork()
         {
             // Arrange

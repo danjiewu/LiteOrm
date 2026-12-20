@@ -82,6 +82,7 @@ namespace LiteOrm.DependencyInjection
             {
                 throw new InvalidOperationException("Failed to initialize LiteOrm options", ex);
             }
+            options.Validate();
 
             return hostBuilder
                 // 将选项注册进 DI（IServiceCollection 通道，TryAddSingleton）：
@@ -380,7 +381,32 @@ namespace LiteOrm.DependencyInjection
             /// <param name="sqlBuilder">SqlBuilder 实例。</param>
             public void RegisterSqlBuilder(string dataSourceName, SqlBuilder sqlBuilder)
             {
+                if (string.IsNullOrWhiteSpace(dataSourceName))
+                    throw new ArgumentException("DataSource name is required.", nameof(dataSourceName));
+                if (sqlBuilder is null)
+                    throw new ArgumentNullException(nameof(sqlBuilder));
                 SqlBuilders[dataSourceName] = sqlBuilder;
+            }
+
+            /// <summary>
+            /// 校验选项合法性：已注册的 SqlBuilder 数据源名称必须非空且实例非空。
+            /// </summary>
+            public void Validate()
+            {
+                foreach (var kvp in SqlBuilders)
+                {
+                    if (string.IsNullOrWhiteSpace(kvp.Key))
+                        throw new ArgumentException("DataSource name is required.", nameof(SqlBuilders));
+                    if (kvp.Value is null)
+                        throw new ArgumentNullException(nameof(SqlBuilders), $"SqlBuilder for data source '{kvp.Key}' is null.");
+                }
+                foreach (var kvp in SqlBuildersByType)
+                {
+                    if (kvp.Key is null)
+                        throw new ArgumentNullException(nameof(SqlBuildersByType), "Connection type key is null.");
+                    if (kvp.Value is null)
+                        throw new ArgumentNullException(nameof(SqlBuildersByType), $"SqlBuilder for connection type '{kvp.Key.FullName}' is null.");
+                }
             }
 
             /// <summary>
@@ -390,6 +416,10 @@ namespace LiteOrm.DependencyInjection
             /// <param name="sqlBuilder">SqlBuilder 实例。</param>
             public void RegisterSqlBuilder(Type providerType, SqlBuilder sqlBuilder)
             {
+                if (providerType is null)
+                    throw new ArgumentNullException(nameof(providerType));
+                if (sqlBuilder is null)
+                    throw new ArgumentNullException(nameof(sqlBuilder));
                 SqlBuildersByType[providerType] = sqlBuilder;
             }
 

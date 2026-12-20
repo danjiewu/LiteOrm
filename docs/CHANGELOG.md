@@ -16,6 +16,12 @@
 - **MCP 架构加固**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：自定义工具与资源每次调用创建独立异步 DI 作用域，可安全解析并自动释放 scoped 服务；`IUserContext` 与目标服务同作用域解析；预构建实体/服务名称字典与泛型服务缓存，缓存 `TableDefinition`、资源模板正则与工具列表。
 - **MCP 错误码与输出限制**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：错误码约定补充 `tool_disabled` / `output_too_large` / `ambiguous` 并正确填充 `McpToolError.Field`；`MaxOutputCharacters` 覆盖所有数据工具（`liteorm_query` / `liteorm_query_dynamic` / `liteorm_count` / `liteorm_get`）与所有资源读取，超限返回 `output_too_large` 不截断；`MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` 注册时校验为正数。
 - **内置服务描述**：补全实体查询/更改服务接口及方法的描述与可空标注。
+- **架构统一与安全加固**（`LiteOrm.Common` / `LiteOrm.DependencyInjection` / `LiteOrm.Remote` / `LiteOrm.Remote.Server` / `LiteOrm.Mcp` / `LiteOrm.Cli`）：
+  - 新增共享 `ServiceAuthorization`，统一 `[ServicePermission]` 查找顺序（方法 → 声明类型 → 服务接口/实现类型及接口）；DI 保持 fail-open，Remote 分发器默认执行权限校验（fail-closed），`AddRemoteServer` 默认注册基于 `HttpContext.User` 的 `HttpUserContext`；`RemoteServerOptions.IncludeErrorStackTrace` 默认 `false`。
+  - 新增共享调用内核 `ServiceMethodResolver` / `ArgumentBinder` / `ResultUnwrapper` / `OutArgumentWriter` / `TypeNameParser`，Remote 与 MCP 复用；新增每宿主 `TypeRegistry` 隔离名称解析状态；Remote 增加 `ServiceFilter` / `MethodFilter` / `UseGlobalType`（默认 `true` 兼容，推荐 `false`），`System.` 回退限制为基础类型白名单。
+  - 新增 AOT 安全 `RemoteEnvelope` 统一请求/响应信封与 `$type`/`$value` 解包，CLI 与 Remote 客户端复用；`RemoteInvocationRequestConverter` 支持构造注入解析器（静态 `TypeNameResolver` 标记 `[Obsolete]` 保留转发）。
+  - `LambdaExprConverter` / `ExprJsonConverter` / `ExprSqlConverter` 按 partial 拆分并抽取 `ExprMetadata`；`ObjectDAO` / `EntityService` 按职责拆分 partial；新增 `ExprCoverageTests` 与批处理同步/异步一致性测试。
+  - 统一配置校验入口 `Validate()`（`LiteOrmOptions` / `LiteOrmRemoteOptions` / `RemoteServerOptions` / `LiteOrmMcpOptions`）；目录 `Initilizer` 更名 `Initializer`，`LiteOrmLambdaHandlerInitializer.InitialRegister` 更名 `Initialize`（保留 `[Obsolete]` 转发）。
 
 ***
 

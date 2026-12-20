@@ -1,4 +1,5 @@
 using LiteOrm.Mcp;
+using LiteOrm.Remote;
 using LiteOrm.Service;
 using System.Text;
 using System.Text.Json;
@@ -113,56 +114,43 @@ namespace LiteOrm.Cli
             using var stream = new MemoryStream();
             using (var writer = new Utf8JsonWriter(stream))
             {
-                writer.WriteStartObject();
-                writer.WriteString("RequestID", ShortId.NewId(10));
-                writer.WriteString("ServiceName", nameof(ILiteOrmMcpGateway));
-                writer.WriteString("Method", methodName);
-                writer.WritePropertyName("Arguments");
-                writer.WriteStartArray();
-                argument.WriteTo(writer);
-                writer.WriteEndArray();
-                writer.WriteEndObject();
+                RemoteEnvelope.WriteRequest(
+                    writer,
+                    ShortId.NewId(10),
+                    nameof(ILiteOrmMcpGateway),
+                    methodName,
+                    w => argument.WriteTo(w));
             }
             return Encoding.UTF8.GetString(stream.ToArray());
         }
 
         private static TResponse ParseResponse<TResponse>(string json, string methodName)
         {
-            using var document = JsonDocument.Parse(json);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-                throw new ServiceException($"Remote gateway call '{methodName}' returned an invalid response.");
-
-            var success = root.TryGetProperty("Success", out var successProperty) && successProperty.ValueKind == JsonValueKind.True;
-            if (!success)
+            RemoteResponseEnvelope envelope;
+            try
             {
-                string? message = null;
-                if (root.TryGetProperty("Error", out var errorProperty) &&
-                    errorProperty.ValueKind == JsonValueKind.Object &&
-                    errorProperty.TryGetProperty("Message", out var messageProperty) &&
-                    messageProperty.ValueKind == JsonValueKind.String)
-                {
-                    message = messageProperty.GetString();
-                }
-                throw new ServiceException(message ?? $"Remote gateway call '{methodName}' failed.");
+                envelope = RemoteEnvelope.ReadResponse(json);
+            }
+            catch (JsonException ex)
+            {
+                throw new ServiceException($"Remote gateway call '{methodName}' returned an invalid response.", ex);
             }
 
-            if (!root.TryGetProperty("Result", out var resultProperty) ||
-                resultProperty.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            if (!envelope.Success)
+            {
+                throw new ServiceException(envelope.ErrorMessage ?? $"Remote gateway call '{methodName}' failed.");
+            }
+
+            if (envelope.Result is null ||
+                envelope.Result.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
             {
                 return default!;
             }
 
-            if (resultProperty.ValueKind == JsonValueKind.Object &&
-                resultProperty.TryGetProperty("$value", out var wrappedValue) &&
-                resultProperty.TryGetProperty("$type", out _))
-            {
-                resultProperty = wrappedValue;
-            }
-
+            var result = RemoteEnvelope.UnwrapValue(envelope.Result.Value);
             var typeInfo = LiteOrmMcpJsonContext.Default.GetTypeInfo(typeof(TResponse))
                 ?? throw new InvalidOperationException($"JSON serialization metadata for '{typeof(TResponse)}' is not registered.");
-            return (TResponse?)JsonSerializer.Deserialize(resultProperty, typeInfo)!;
+            return (TResponse?)JsonSerializer.Deserialize(result, typeInfo)!;
         }
     }
 }

@@ -68,7 +68,7 @@ LiteOrm uses a modular design that clearly separates core functionality, common 
 │   ├── DAO/                 # Data access objects
 │   ├── DAOContext/          # Data access context
 │   ├── DbAccess/            # Database access
-│   ├── Initilizer/          # Initializers
+│   ├── Initializer/         # Initializers
 │   ├── Service/             # Service layer
 │   └── SqlBuilder/          # SQL builders
 ├── LiteOrm.DependencyInjection/       # Host integration (Autofac + AOP)

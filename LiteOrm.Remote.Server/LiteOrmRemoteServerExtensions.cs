@@ -91,6 +91,64 @@ namespace LiteOrm.Remote.Server
         /// </para>
         /// </summary>
         public bool LogJsonPayloads { get; set; }
+
+        /// <summary>
+        /// 远程调用失败时是否在 <see cref="RemoteErrorInfo.StackTrace"/> 中返回服务端异常堆栈。
+        /// 默认为 false，避免向客户端泄漏服务端实现细节；排障时可临时设为 true。
+        /// </summary>
+        public bool IncludeErrorStackTrace { get; set; }
+
+        /// <summary>
+        /// 服务接口筛选委托：返回 <c>true</c> 的服务类型才允许通过远程调用解析；服务类型为泛型时可接收泛型类型定义。
+        /// 为 <c>null</c> 时不筛选（兼容现状，安全边界由宿主鉴权与类型解析器控制）。
+        /// </summary>
+        public Func<Type, bool>? ServiceFilter { get; set; }
+
+        /// <summary>
+        /// 服务方法筛选委托：返回 <c>true</c> 的方法才允许被远程调用。为 <c>null</c> 时不筛选。
+        /// 在 <see cref="ServiceMethodAttribute.IsService"/> 排除规则之后应用。
+        /// </summary>
+        public Func<MethodInfo, bool>? MethodFilter { get; set; }
+
+        /// <summary>
+        /// 是否允许类型名称解析在解析器未命中时回退到 <see cref="Type.GetType(string)"/> 等全局类型查找。
+        /// 默认为 <c>true</c>（兼容现状）；推荐设为 <c>false</c> 以仅允许解析器中显式注册的类型与安全基础类型白名单。
+        /// </summary>
+        public bool UseGlobalType { get; set; } = true;
+
+        /// <summary>
+        /// 校验服务端选项：端点路径必填、序列化与解析器非空，并校验鉴权选项。
+        /// </summary>
+        public void Validate()
+        {
+            if (string.IsNullOrWhiteSpace(InvokePath))
+                throw new ArgumentException("InvokePath is required.", nameof(InvokePath));
+            if (string.IsNullOrWhiteSpace(SignInPath))
+                throw new ArgumentException("SignInPath is required.", nameof(SignInPath));
+            if (JsonSerializerOptions is null)
+                throw new ArgumentNullException(nameof(JsonSerializerOptions));
+            if (ServiceTypeResolver is null)
+                throw new ArgumentNullException(nameof(ServiceTypeResolver));
+            if (Authentication is null)
+                throw new ArgumentNullException(nameof(Authentication));
+            Authentication.Validate();
+        }
+    }
+
+    /// <summary>
+    /// 基于 <see cref="IHttpContextAccessor"/> 的默认用户上下文实现：
+    /// 从当前 HTTP 请求的 <c>HttpContext.User</c> 获取用户主体，供 Remote 端点执行 <c>[ServicePermission]</c> 校验。
+    /// </summary>
+    internal sealed class HttpUserContext : IUserContext
+    {
+        private readonly IHttpContextAccessor _accessor;
+
+        public HttpUserContext(IHttpContextAccessor accessor)
+        {
+            _accessor = accessor ?? throw new ArgumentNullException(nameof(accessor));
+        }
+
+        public System.Security.Principal.IPrincipal? UserPrincipal => _accessor.HttpContext?.User;
     }
 
     /// <summary>
@@ -124,27 +182,36 @@ namespace LiteOrm.Remote.Server
         {
             var options = new RemoteServerOptions();
             configure?.Invoke(options);
+            options.Validate();
 
+            // 每宿主独立的类型解析上下文，自动注册的服务名称仅写入当前宿主，避免多宿主/并行测试互相污染。
+            var registry = GetOrCreateRegistry(services);
             if (options.AutoRegisterEntityServices)
             {
-                // 自动扫描带 [Service] 特性的接口，通过 TypeResolverHelper.Register 注册名称映射
-                AutoRegisterServiceTypes(options.Assemblies);
+                // 自动扫描带 [Service] 特性的接口，注册名称映射到宿主类型上下文
+                AutoRegisterServiceTypes(registry, options.Assemblies);
             }
 
             // 注册 RemoteServerOptions 单例，所有选项以该实例为准。
             services.TryAddSingleton(options);
 
-            // 注册 ITypeNameResolver：TypeNameResolverFactory 优先，否则使用实例（默认 DefaultTypeResolver）。
+            // 注册 ITypeNameResolver：宿主 registry 优先匹配本地注册，未命中时回退到配置的解析器
+            // （TypeNameResolverFactory 优先，否则使用 ServiceTypeResolver，默认 DefaultTypeResolver）。
             services.TryAddSingleton<ITypeNameResolver>(sp =>
             {
                 var serverOptions = sp.GetRequiredService<RemoteServerOptions>();
-                return serverOptions.TypeNameResolverFactory is not null
+                var configured = serverOptions.TypeNameResolverFactory is not null
                     ? serverOptions.TypeNameResolverFactory(sp)
                     : serverOptions.ServiceTypeResolver;
+                var hostRegistry = sp.GetRequiredService<TypeRegistry>();
+                hostRegistry.Fallback = configured;
+                return hostRegistry;
             });
 
-            // IHttpContextAccessor 便于业务侧通过 HttpUserContext 获取当前用户
+            // IHttpContextAccessor 便于业务侧通过 HttpUserContext 获取当前用户；
+            // 默认注册从 HttpContext.User 取主体的 IUserContext，宿主已注册自定义实现时不被覆盖。
             services.AddHttpContextAccessor();
+            services.TryAddScoped<IUserContext, HttpUserContext>();
             services.AddDataProtection();
             services.TryAddSingleton<RemoteTicketProtector>();
 
@@ -399,7 +466,7 @@ namespace LiteOrm.Remote.Server
         /// </para>
         /// </summary>
         /// <param name="assemblies">要扫描的程序集列表。为 null 时扫描所有引用的程序集。</param>
-        private static void AutoRegisterServiceTypes(Assembly[]? assemblies)
+        private static void AutoRegisterServiceTypes(TypeRegistry registry, Assembly[]? assemblies)
         {
             var scanAssemblies = assemblies ?? AssemblyAnalyzer.GetAllReferencedAssemblies().ToArray();
 
@@ -427,13 +494,41 @@ namespace LiteOrm.Remote.Server
                     var name = !string.IsNullOrEmpty(attr.Name)
                         ? attr.Name
                         : TypeResolverHelper.GetName(type);
-                    TypeResolverHelper.Register(name, type);
+                    if (registry is not null)
+                        registry.Register(name!, type);
+                    else
+                        TypeResolverHelper.Register(name!, type);
                 }
             }
-            TypeResolverHelper.Register(typeof(IEntityService<>).Name, typeof(IEntityService<>));
-            TypeResolverHelper.Register(typeof(IEntityServiceAsync<>).Name, typeof(IEntityServiceAsync<>));
-            TypeResolverHelper.Register(typeof(IEntityViewService<>).Name, typeof(IEntityViewService<>));
-            TypeResolverHelper.Register(typeof(IEntityViewServiceAsync<>).Name, typeof(IEntityViewServiceAsync<>));
+            RegisterGenericService(registry, typeof(IEntityService<>));
+            RegisterGenericService(registry, typeof(IEntityServiceAsync<>));
+            RegisterGenericService(registry, typeof(IEntityViewService<>));
+            RegisterGenericService(registry, typeof(IEntityViewServiceAsync<>));
+        }
+
+        private static void RegisterGenericService(TypeRegistry? registry, Type genericServiceType)
+        {
+            if (registry is not null)
+                registry.Register(genericServiceType.Name, genericServiceType);
+            else
+                TypeResolverHelper.Register(genericServiceType.Name, genericServiceType);
+        }
+
+        /// <summary>
+        /// 获取当前服务集合中已注册的宿主 <see cref="TypeRegistry"/>；不存在时创建并注册新实例。
+        /// </summary>
+        private static TypeRegistry GetOrCreateRegistry(IServiceCollection services)
+        {
+            for (int i = 0; i < services.Count; i++)
+            {
+                var descriptor = services[i];
+                if (descriptor.ServiceType == typeof(TypeRegistry) && descriptor.ImplementationInstance is TypeRegistry existing)
+                    return existing;
+            }
+
+            var registry = new TypeRegistry();
+            services.AddSingleton(registry);
+            return registry;
         }
     }
 }

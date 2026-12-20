@@ -82,6 +82,17 @@ namespace LiteOrm.Service
         /// <param name="method">方法信息</param>
         public static void LoadFrom(this ServiceDescription desc, MethodInfo method)
         {
+            desc.LoadFrom(method, null);
+        }
+
+        /// <summary>
+        /// 从方法调用信息与服务类型加载服务描述。
+        /// </summary>
+        /// <param name="desc">服务描述对象</param>
+        /// <param name="method">方法信息</param>
+        /// <param name="serviceType">服务类型（接口或实现类型），用于查找类型级权限声明；可为 null。</param>
+        public static void LoadFrom(this ServiceDescription desc, MethodInfo method, Type? serviceType)
+        {
             // 日志特性
             var logAtt = GetServiceAttribute<ServiceLogAttribute>(method);
             if (logAtt is not null)
@@ -90,14 +101,15 @@ namespace LiteOrm.Service
                 desc.LogLevel = logAtt.LogLevel;
             }
 
-            // 权限特性
-            var permAtt = GetServiceAttribute<ServicePermissionAttribute>(method);
+            // 权限特性（共享查找顺序：方法 → 声明类型 → 服务类型/接口）
+            var permAtt = ServiceAuthorization.GetPermission(method, serviceType);
             if (permAtt is not null)
             {
                 desc.HasPermission = true;
                 desc.AllowAnonymous = permAtt.AllowAnonymous;
-                if (!string.IsNullOrEmpty(permAtt.AllowRoles))
-                    desc.AllowRoles = (permAtt.AllowRoles ?? string.Empty).Split(',');
+                var roles = ServiceAuthorization.ParseRoles(permAtt.AllowRoles);
+                if (roles.Length > 0)
+                    desc.AllowRoles = roles;
             }
 
             // 事务特性

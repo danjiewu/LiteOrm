@@ -47,6 +47,17 @@ namespace LiteOrm.Remote.Server
 
         /// <summary>是否启用了任意一种鉴权方式。</summary>
         public bool IsEnabled => ValidateApiKey is not null || ValidateCredentials is not null;
+
+        /// <summary>
+        /// 校验鉴权选项：请求头名称必填、票据有效期必须为正数。
+        /// </summary>
+        public void Validate()
+        {
+            if (string.IsNullOrWhiteSpace(ApiKeyHeader))
+                throw new ArgumentException("ApiKeyHeader is required.", nameof(ApiKeyHeader));
+            if (TicketLifetime <= TimeSpan.Zero)
+                throw new ArgumentOutOfRangeException(nameof(TicketLifetime), TicketLifetime, "TicketLifetime must be positive.");
+        }
     }
 
     /// <summary>

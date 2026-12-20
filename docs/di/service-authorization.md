@@ -4,24 +4,26 @@
 
 鉴权由 `ServiceInvokeInterceptor` 在 AOP 拦截阶段完成，校验不过就抛 `ServicePermissionException`，方法体不执行。这项能力依赖 `RegisterLiteOrm()` 提供的接口拦截，纯 `AddLiteOrm()` 和 `LiteOrmContext` 都不带 AOP。
 
+DI AOP、Remote 分发器与 MCP 网关三条链路共用 `ServiceAuthorization` 统一查找特性与校验规则：DI 拦截器保持 fail-open 兼容，Remote 与 MCP 边界为 fail-closed。
+
 ## 1. 校验规则
 
 四条规则按顺序判断，命中即返回：
 
 | 顺序 | 条件 | 结果 |
 | --- | --- | --- |
-| 1 | 方法和声明类型都没有 `[ServicePermission]` | 放行，不做任何校验 |
+| 1 | 方法、声明类型、服务接口/实现类型及其接口都没有 `[ServicePermission]` | 放行，不做任何校验 |
 | 2 | 声明了 `AllowAnonymous = true` | 放行，不校验身份与角色（即便同时写了 `AllowRoles`） |
-| 3 | 容器里没有注册 `IUserContext` | 放行，没有身份来源就不校验角色 |
+| 3 | 容器里没有注册 `IUserContext` | DI AOP 放行（fail-open 兼容）；Remote 与 MCP 边界拒绝受保护方法（fail-closed） |
 | 4 | 已注册 `IUserContext` | 要求主体已认证；声明了 `AllowRoles` 时再要求命中其中任一角色 |
 
-第 3 条是兼容设计：没接入用户体系的应用升级后行为不变。一旦注册了 `IUserContext`，第 4 条就生效，此时「没有主体」按未认证处理，会被拒绝。
+第 3 条是兼容设计：没接入用户体系的应用升级后 DI 行为不变。一旦注册了 `IUserContext`，第 4 条就生效，此时「没有主体」按未认证处理，会被拒绝。Remote 与 MCP 边界始终要求身份来源：缺少 `IUserContext` 或主体未认证时直接拒绝受保护方法。
 
 认证状态取 `IPrincipal.Identity.IsAuthenticated`，角色匹配走 `IPrincipal.IsInRole(role)`。`AllowRoles` 是逗号分隔的字符串，框架按逗号切开，再去掉每项首尾空白。
 
 ## 2. 声明权限
 
-特性可以标在方法、类、接口上。标在方法上的优先，方法上没有才看声明类型。
+特性可以标在方法、类、接口上。查找顺序由共享 `ServiceAuthorization` 统一为：方法 → 方法声明类型 → 服务接口/实现类型 → 服务类型实现的接口。
 
 ```csharp
 public interface IOrderService
@@ -70,7 +72,9 @@ public interface IUserContext
 
 接口只有一个成员。没有可用主体时返回 `null`，框架按未认证处理。
 
-`IUserContext` 定义在 `LiteOrm.Common`（命名空间 `LiteOrm.Service`），`LiteOrm.DependencyInjection` 的 AOP 拦截器与 `LiteOrm.Remote.Server` 的 MCP 网关都直接使用该接口；MCP 服务调用会在目标服务所在的同一 DI 作用域内解析它，因此建议按 `AddScoped` 注册。
+`IUserContext` 定义在 `LiteOrm.Common`（命名空间 `LiteOrm.Service`），`LiteOrm.DependencyInjection` 的 AOP 拦截器、`LiteOrm.Remote.Server` 的远程分发器与 MCP 网关都直接使用该接口；MCP 服务调用会在目标服务所在的同一 DI 作用域内解析它，因此建议按 `AddScoped` 注册。
+
+远程服务端调用 `AddRemoteServer()` 时会通过 `TryAddScoped` 默认注册一个 `HttpUserContext`，从当前请求的 `HttpContext.User` 取主体；宿主已注册自定义 `IUserContext` 时不会被覆盖。远程调用经过 `UseRemoteAuthentication()`（API Key / 票据 / 宿主中间件）写入 `HttpContext.User` 后即可驱动 `[ServicePermission]` 校验。
 
 Web 应用最常见的实现直接从当前请求取主体：
 

@@ -41,6 +41,7 @@ namespace LiteOrm.Tests.Mcp
                     options.Assemblies = new[] { typeof(ILiteOrmMcpGateway).Assembly };
                 });
                 services.AddSingleton<IMcpCustomService>(new McpCustomService());
+                services.AddScoped<IUserContext>(_ => new TestUserContext { UserPrincipal = new TestPrincipal(true, "Admin") });
 
                 using var provider = services.BuildServiceProvider();
                 using var scope = provider.CreateScope();
@@ -159,6 +160,7 @@ namespace LiteOrm.Tests.Mcp
                 {
                     options.Assemblies = new[] { typeof(ILiteOrmMcpGateway).Assembly };
                 });
+                services.AddScoped<IUserContext>(_ => new TestUserContext { UserPrincipal = new TestPrincipal(true, "Admin") });
 
                 using var provider = services.BuildServiceProvider();
                 using var scope = provider.CreateScope();
@@ -227,6 +229,7 @@ namespace LiteOrm.Tests.Mcp
                 {
                     options.Assemblies = new[] { typeof(ILiteOrmMcpGateway).Assembly };
                 });
+                services.AddScoped<IUserContext>(_ => new TestUserContext { UserPrincipal = new TestPrincipal(true, "Admin") });
 
                 using var provider = services.BuildServiceProvider();
                 using var scope = provider.CreateScope();
@@ -292,6 +295,7 @@ namespace LiteOrm.Tests.Mcp
                 {
                     options.Assemblies = new[] { typeof(ILiteOrmMcpGateway).Assembly };
                 });
+                services.AddScoped<IUserContext>(_ => new TestUserContext { UserPrincipal = new TestPrincipal(true, "Admin") });
 
                 using var provider = services.BuildServiceProvider();
                 using var scope = provider.CreateScope();

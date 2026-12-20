@@ -134,6 +134,38 @@ namespace LiteOrm.Remote
         /// </para>
         /// </summary>
         public bool AutoRegisterEntityServices { get; set; } = true;
+
+        /// <summary>
+        /// 校验选项合法性：路径必填、序列化选项非空、端点 URI（若设置）必须为绝对地址，
+        /// 并要求至少配置 <see cref="Transport"/> 或 <see cref="RemoteServiceUri"/> 之一。
+        /// </summary>
+        public void Validate()
+        {
+            ValidateCommon();
+            if (Transport is null && RemoteServiceUri is null)
+            {
+                throw new InvalidOperationException(
+                    "LiteOrm.Remote requires either LiteOrmRemoteOptions.Transport or LiteOrmRemoteOptions.RemoteServiceUri to be set. " +
+                    "Configure one of them in AddLiteOrmRemote(opts => { ... }) or register a factory via AddLiteOrmRemote(sp => ...).");
+            }
+        }
+
+        /// <summary>
+        /// 校验与传输层选择无关的通用字段（注册期可先行调用，端点要求延后至解析传输层时校验）。
+        /// </summary>
+        internal void ValidateCommon()
+        {
+            if (JsonSerializerOptions is null)
+                throw new ArgumentNullException(nameof(JsonSerializerOptions));
+            if (string.IsNullOrWhiteSpace(RemoteServicePath))
+                throw new ArgumentException("RemoteServicePath is required.", nameof(RemoteServicePath));
+            if (string.IsNullOrWhiteSpace(RemoteSignInPath))
+                throw new ArgumentException("RemoteSignInPath is required.", nameof(RemoteSignInPath));
+            if (!string.IsNullOrWhiteSpace(ApiKey) && string.IsNullOrWhiteSpace(ApiKeyHeader))
+                throw new ArgumentException("ApiKeyHeader is required when ApiKey is set.", nameof(ApiKeyHeader));
+            if (RemoteServiceUri is not null && !RemoteServiceUri.IsAbsoluteUri)
+                throw new ArgumentException("RemoteServiceUri must be an absolute URI.", nameof(RemoteServiceUri));
+        }
     }
 
     /// <summary>
@@ -189,9 +221,27 @@ namespace LiteOrm.Remote
             {
                 throw new InvalidOperationException("Failed to initialize LiteOrm options", ex);
             }
+            options.ValidateCommon();
 
             // 1. 将默认选项注册进 DI：若通过 AddLiteOrmRemote(工厂重载) 注册了工厂，用户工厂优先（运行时覆盖 configureOptions）。
             services.TryAddSingleton(options);
+
+            // 1.1 每宿主独立的类型解析上下文：自动注册的服务名称写入该上下文，避免多宿主/并行测试互相污染。
+            var registry = GetOrCreateRegistry(services);
+            services.TryAddSingleton<ITypeNameResolver>(registry);
+
+            // 1.2 将带宿主解析器的请求转换器加入序列化选项，使请求编解码使用当前宿主 registry 而非全局静态解析器。
+            bool hasRequestConverter = false;
+            foreach (var converter in options.JsonSerializerOptions.Converters)
+            {
+                if (converter is RemoteInvocationRequestConverter)
+                {
+                    hasRequestConverter = true;
+                    break;
+                }
+            }
+            if (!hasRequestConverter)
+                options.JsonSerializerOptions.Converters.Add(new RemoteInvocationRequestConverter(registry));
 
             // 2. 注册 ICredentialsResolver：工厂优先，其次实例；未提供时解析为 null 进行匿名连接。
             //    延迟从 DI 解析选项，以支持 AddLiteOrmRemote(工厂重载) 在运行时提供参数。
@@ -209,6 +259,7 @@ namespace LiteOrm.Remote
             services.TryAddSingleton<IRemoteServiceTransport>(sp =>
             {
                 var opts = sp.GetRequiredService<LiteOrmRemoteOptions>();
+                opts.Validate();
 
                 // 用户自定义传输层实例：原样注册为 Singleton
                 if (opts.Transport is not null)
@@ -261,13 +312,14 @@ namespace LiteOrm.Remote
                 new RemoteServiceInvokeInterceptor(
                     sp.GetRequiredService<ILoggerFactory>(),
                     sp.GetRequiredService<IRemoteServiceTransport>(),
-                    sp.GetRequiredService<LiteOrmRemoteOptions>().JsonSerializerOptions));
+                    sp.GetRequiredService<LiteOrmRemoteOptions>().JsonSerializerOptions,
+                    sp.GetService<ITypeNameResolver>()));
             services.AddScoped<ServiceGenerateInterceptor>();
             if (options.AutoRegisterEntityServices)
             {
-                // 1. 扫描程序集，将带 [Service] 特性的接口通过 TypeResolverHelper.Register 注册，
+                // 1. 扫描程序集，将带 [Service] 特性的接口注册到当前宿主类型上下文，
                 //    并注册为远程代理，确保客户端和服务端使用一致的 ServiceName 进行匹配
-                AutoRegisterServiceTypes(services, options.Assemblies);
+                AutoRegisterServiceTypes(registry, services, options.Assemblies);
 
                 // 2. 注册 4 个开放泛型接口的具体代理实现类
                 //    当解析 IEntityService<T>、IEntityServiceAsync<T>、IEntityViewService<T>、IEntityViewServiceAsync<T> 时，
@@ -465,7 +517,7 @@ namespace LiteOrm.Remote
         /// </summary>
         /// <param name="services">服务集合。</param>
         /// <param name="assemblies">要扫描的程序集列表。为 null 时扫描所有引用的程序集。</param>
-        private static void AutoRegisterServiceTypes(IServiceCollection services, Assembly[]? assemblies)
+        private static void AutoRegisterServiceTypes(TypeRegistry registry, IServiceCollection services, Assembly[]? assemblies)
         {
             var scanAssemblies = assemblies ?? AssemblyAnalyzer.GetAllReferencedAssemblies().ToArray();
 
@@ -490,11 +542,14 @@ namespace LiteOrm.Remote
                     if (attr is null || !attr.IsService)
                         continue;
 
-                    // 1. 注册名称映射
+                    // 1. 注册名称映射到当前宿主 registry，无宿主上下文的类型直接回退静态门面
                     var name = !string.IsNullOrEmpty(attr.Name)
                         ? attr.Name!
                         : TypeResolverHelper.GetName(type);
-                    TypeResolverHelper.Register(name, type);
+                    if (registry is not null)
+                        registry.Register(name, type);
+                    else
+                        TypeResolverHelper.Register(name, type);
 
                     // 2. 已注册的服务不覆盖
                     if (services.Any(d => d.ServiceType == type))
@@ -507,6 +562,23 @@ namespace LiteOrm.Remote
                         ServiceLifetime.Singleton));
                 }
             }
+        }
+
+        /// <summary>
+        /// 获取当前服务集合中已注册的宿主 <see cref="TypeRegistry"/>；不存在时创建并注册新实例。
+        /// </summary>
+        private static TypeRegistry GetOrCreateRegistry(IServiceCollection services)
+        {
+            for (int i = 0; i < services.Count; i++)
+            {
+                var descriptor = services[i];
+                if (descriptor.ServiceType == typeof(TypeRegistry) && descriptor.ImplementationInstance is TypeRegistry existing)
+                    return existing;
+            }
+
+            var registry = new TypeRegistry();
+            services.AddSingleton(registry);
+            return registry;
         }
     }
 }

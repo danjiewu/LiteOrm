@@ -1,5 +1,6 @@
 using LiteOrm.Common;
 using LiteOrm.Mcp;
+using LiteOrm.Service;
 using System.Reflection;
 
 namespace LiteOrm.Remote.Server
@@ -10,6 +11,7 @@ namespace LiteOrm.Remote.Server
     internal sealed class LiteOrmMcpCatalog
     {
         private readonly LiteOrmMcpOptions _options;
+        private readonly TypeRegistry? _registry;
         private readonly Lazy<IReadOnlyList<Type>> _entityTypes;
         private readonly Lazy<IReadOnlyList<Type>> _serviceTypes;
         private readonly Lazy<Dictionary<string, Type>> _entityNames;
@@ -18,8 +20,14 @@ namespace LiteOrm.Remote.Server
         private readonly Lazy<(Dictionary<Type, Type> BaseEntityTypes, Dictionary<Type, Type> ViewTypes)> _entityTypeMappings;
 
         public LiteOrmMcpCatalog(LiteOrmMcpOptions options)
+            : this(options, null)
+        {
+        }
+
+        public LiteOrmMcpCatalog(LiteOrmMcpOptions options, TypeRegistry? registry)
         {
             _options = options ?? throw new ArgumentNullException(nameof(options));
+            _registry = registry;
             _entityTypes = new Lazy<IReadOnlyList<Type>>(BuildEntityTypes, LazyThreadSafetyMode.ExecutionAndPublication);
             _serviceTypes = new Lazy<IReadOnlyList<Type>>(BuildServiceTypes, LazyThreadSafetyMode.ExecutionAndPublication);
             _entityNames = new Lazy<Dictionary<string, Type>>(BuildEntityNames, LazyThreadSafetyMode.ExecutionAndPublication);
@@ -52,7 +60,7 @@ namespace LiteOrm.Remote.Server
 
             if (_options.UseGlobalType)
             {
-                var found = TypeResolverHelper.FindType(normalized);
+                var found = FindRegisteredType(normalized);
                 if (found is not null && !found.IsInterface && IsEntityAllowed(found) && TableInfoProvider.Instance.GetTableDefinition(found) is not null)
                     return found;
             }
@@ -71,7 +79,7 @@ namespace LiteOrm.Remote.Server
             var normalized = name.Trim();
             var service = FindServiceInCatalog(normalized) ?? TryResolveGenericService(normalized);
             if (service is null && _options.UseGlobalType)
-                service = TypeResolverHelper.FindType(normalized);
+                service = FindRegisteredType(normalized);
 
             if (service is null || !service.IsInterface || !IsServiceAllowed(service))
                 throw new KeyNotFoundException($"Service '{name}' was not found. Use liteorm_list_services to discover available services.");
@@ -86,21 +94,10 @@ namespace LiteOrm.Remote.Server
         public IReadOnlyList<McpServiceMethod> GetServiceMethods(Type serviceType)
         {
             var methods = new List<McpServiceMethod>();
-            var seen = new HashSet<MethodInfo>();
-
-            foreach (var type in new[] { serviceType }.Concat(serviceType.GetInterfaces()))
+            foreach (var method in ServiceMethodResolver.GetMethods(serviceType))
             {
-                foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance))
-                {
-                    if (!seen.Add(method)) continue;
-
-                    var attr = method.GetCustomAttribute<ServiceMethodAttribute>(true);
-                    if (attr is { IsService: false }) continue;
-                    if (_options.MethodFilter is { } methodFilter && !methodFilter(method)) continue;
-
-                    var wireName = !string.IsNullOrEmpty(attr?.MethodName) ? attr!.MethodName! : method.Name;
-                    methods.Add(new McpServiceMethod(method, wireName));
-                }
+                if (_options.MethodFilter is { } methodFilter && !methodFilter(method)) continue;
+                methods.Add(new McpServiceMethod(method, ServiceMethodResolver.GetWireName(method)));
             }
 
             return methods
@@ -182,9 +179,7 @@ namespace LiteOrm.Remote.Server
         internal static Type? ResolveSimpleClrType(string typeName)
         {
             if (ResolveScalarResultType(typeName) is { } scalarType) return scalarType;
-            if (typeName.IndexOf('.') < 0)
-                return Type.GetType($"System.{char.ToUpperInvariant(typeName[0])}{typeName[1..]}", throwOnError: false);
-            return null;
+            return TypeNameParser.ResolveBasicType(typeName);
         }
 
         private Type? FindEntity(string normalized)
@@ -204,7 +199,7 @@ namespace LiteOrm.Remote.Server
             {
                 names.TryAdd(type.Name, type);
                 if (type.FullName is not null) names.TryAdd(type.FullName, type);
-                names.TryAdd(TypeResolverHelper.GetName(type), type);
+                names.TryAdd(GetTypeName(type), type);
             }
             return names;
         }
@@ -218,7 +213,7 @@ namespace LiteOrm.Remote.Server
                 if (type.FullName is not null) names.TryAdd(type.FullName, type);
                 var alias = type.GetCustomAttribute<ServiceAttribute>(true)?.Name;
                 if (!string.IsNullOrEmpty(alias)) names.TryAdd(alias!, type);
-                names.TryAdd(TypeResolverHelper.GetName(type), type);
+                names.TryAdd(GetTypeName(type), type);
             }
             return names;
         }
@@ -238,14 +233,22 @@ namespace LiteOrm.Remote.Server
 
         private Type? TryResolveGenericService(string name)
         {
-            var ltIndex = name.IndexOf('<');
-            if (ltIndex <= 0 || !name.EndsWith(">", StringComparison.Ordinal))
+            if (name.IndexOf('<') <= 0 || !name.EndsWith(">", StringComparison.Ordinal))
                 return null;
 
-            var baseName = name.Substring(0, ltIndex).Trim();
-            var argsPart = name.Substring(ltIndex + 1, name.Length - ltIndex - 2);
-            var argNames = SplitTopLevelCommas(argsPart);
-            if (argNames.Length == 0) return null;
+            (string BaseName, string[]? ArgumentNames) parsed;
+            try
+            {
+                parsed = TypeNameParser.ParseGenericName(name);
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+
+            var baseName = parsed.BaseName;
+            var argNames = parsed.ArgumentNames;
+            if (argNames is null || argNames.Length == 0) return null;
 
             var openGeneric = FindOpenGenericInterface(baseName, argNames.Length);
             if (openGeneric is null)
@@ -273,7 +276,7 @@ namespace LiteOrm.Remote.Server
         {
             if (_options.UseGlobalType)
             {
-                var direct = TypeResolverHelper.FindType($"{baseName}`{arity}") ?? TypeResolverHelper.FindType(baseName);
+                var direct = FindRegisteredType($"{baseName}`{arity}") ?? FindRegisteredType(baseName);
                 if (direct is { IsGenericTypeDefinition: true } && IsServiceAllowed(direct)) return direct;
             }
 
@@ -299,13 +302,19 @@ namespace LiteOrm.Remote.Server
 
             if (_options.UseGlobalType)
             {
-                var type = TypeResolverHelper.FindType(normalized)
+                var type = FindRegisteredType(normalized)
                     ?? Type.GetType(normalized, throwOnError: false);
                 if (type is not null) return type;
             }
 
             return ResolveSimpleClrType(normalized);
         }
+
+        private Type? FindRegisteredType(string name)
+            => _registry is not null ? _registry.GetType(name) : TypeResolverHelper.FindType(name);
+
+        private string GetTypeName(Type type)
+            => _registry is not null ? _registry.GetName(type) : TypeResolverHelper.GetName(type);
 
         /// <summary>
         /// 解析服务方法泛型参数类型：优先目录实体，其次基础类型白名单；仅在 <see cref="LiteOrmMcpOptions.UseGlobalType"/> 开启时允许全局类型回退。

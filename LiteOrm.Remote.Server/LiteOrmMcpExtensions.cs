@@ -41,10 +41,12 @@ namespace LiteOrm.Remote.Server
 
             var options = new LiteOrmMcpOptions();
             configure?.Invoke(options);
-            ValidateOptions(options);
+            options.Validate();
 
             services.TryAddSingleton(options);
-            services.TryAddSingleton<LiteOrmMcpCatalog>();
+            services.TryAddSingleton<LiteOrmMcpCatalog>(sp => new LiteOrmMcpCatalog(
+                sp.GetRequiredService<LiteOrmMcpOptions>(),
+                sp.GetService<TypeRegistry>()));
             services.TryAddSingleton<LiteOrmMcpService>(sp => new LiteOrmMcpService(
                 sp,
                 sp.GetRequiredService<LiteOrmMcpOptions>(),
@@ -79,7 +81,20 @@ namespace LiteOrm.Remote.Server
         /// <returns>服务集合。</returns>
         public static IServiceCollection AddLiteOrmMcpGateway(this IServiceCollection services, Action<LiteOrmMcpOptions>? configure = null)
         {
-            TypeResolverHelper.Register(nameof(ILiteOrmMcpGateway), typeof(ILiteOrmMcpGateway));
+            // 优先写入当前宿主 registry；没有宿主上下文时回退到全局静态门面
+            TypeRegistry? registry = null;
+            foreach (var descriptor in services)
+            {
+                if (descriptor.ServiceType == typeof(TypeRegistry) && descriptor.ImplementationInstance is TypeRegistry existing)
+                {
+                    registry = existing;
+                    break;
+                }
+            }
+            if (registry is not null)
+                registry.Register(nameof(ILiteOrmMcpGateway), typeof(ILiteOrmMcpGateway));
+            else
+                TypeResolverHelper.Register(nameof(ILiteOrmMcpGateway), typeof(ILiteOrmMcpGateway));
             return services.AddLiteOrmMcp(configure);
         }
 
@@ -122,14 +137,5 @@ namespace LiteOrm.Remote.Server
             await server.RunAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        private static void ValidateOptions(LiteOrmMcpOptions options)
-        {
-            if (options.MaxRows <= 0)
-                throw new ArgumentOutOfRangeException(nameof(LiteOrmMcpOptions.MaxRows), options.MaxRows, "MaxRows must be a positive integer.");
-            if (options.MaxSelectItems <= 0)
-                throw new ArgumentOutOfRangeException(nameof(LiteOrmMcpOptions.MaxSelectItems), options.MaxSelectItems, "MaxSelectItems must be a positive integer.");
-            if (options.MaxOutputCharacters <= 0)
-                throw new ArgumentOutOfRangeException(nameof(LiteOrmMcpOptions.MaxOutputCharacters), options.MaxOutputCharacters, "MaxOutputCharacters must be a positive integer.");
-        }
     }
 }
