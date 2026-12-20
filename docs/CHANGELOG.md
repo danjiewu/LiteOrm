@@ -4,24 +4,17 @@
 
 ### 破坏性变更
 
-- **MCP 写门控改为 `ToolFilter`**：移除 `LiteOrmMcpOptions.EnableWriteOperations`，改用 `ToolFilter`（默认只读）；CLI 保留 `--allow-write`。
-- **MCP `ToolFilter` 覆盖全部网关方法**：`ToolFilter` 现在同时守卫所有读、写与服务调用网关方法（默认 `null` 仍放行读工具、拒绝写工具与 `liteorm_service_invoke`）；未通过时抛出 `McpToolException`（`errorCode = tool_disabled`）。仅做静态工具名筛选，不提供按请求授权。
-- **MCP 目录名称解析默认白名单**：实体、服务与泛型方法类型参数默认仅在目录内解析，不再回退全局 `TypeResolverHelper`；新增 `LiteOrmMcpOptions.UseGlobalType`（默认 `false`），开启后沿用全局回退并保留 `EntityFilter` / `ServiceFilter` 约束。
-- **`IUserContext` 迁移**（`LiteOrm.Common` / `LiteOrm.DependencyInjection` / `LiteOrm.Remote.Server`）：`IUserContext` 从 `LiteOrm.DependencyInjection` 移至 `LiteOrm.Common`（命名空间仍为 `LiteOrm.Service`）；MCP 网关直接解析用户上下文，移除反射查找。
+- **MCP 写门控与网关筛选**：移除 `EnableWriteOperations`，改用 `ToolFilter`（默认只读）并守卫全部网关方法；未通过抛出 `McpToolException`（`tool_disabled`）。
+- **MCP 目录名称解析**：实体、服务与泛型方法类型参数默认仅在目录内解析，不回退全局 `TypeResolverHelper`；新增 `LiteOrmMcpOptions.UseGlobalType`（默认 `false`）。
+- **Remote 默认鉴权与错误响应**：`RemoteServiceDispatcher` 默认 fail-closed 执行 `[ServicePermission]`；`AddRemoteServer` 默认注册 `HttpUserContext`（从 `HttpContext.User` 取主体，不覆盖宿主实现）；`RemoteServerOptions.IncludeErrorStackTrace` 默认 `false`。
+- **Remote 类型解析与配置校验**：自动注册写入每宿主 `TypeRegistry`（全局注册需显式调用 `TypeResolverHelper.Register`）；`System.` 泛型参数回退限基础类型白名单；新增 `ServiceFilter` / `MethodFilter` / `UseGlobalType`；四个 Options 新增 `Validate()`，非法配置在注册/解析时抛异常。
 
 ### 新特性与改进
 
-- **MCP 扩展与元数据**：支持自定义/覆盖工具与资源（`AddTool` / `AddResource`、宿主 DI、`liteorm://expr-format`）；实体元数据新增表级 `indexes[]` 与 `liteorm_describe_entity_relations` 关联查询；新增 `SearchAsDict` / `SearchOneAsDict` 字典投影查询。
-- **MCP 数据访问与安全**：数据访问改用异步服务接口；契约 JSON 字段统一为 `JsonElement`；`liteorm_validate_expr` 仅校验语法；`[ServicePermission]` 改为 fail-closed；补充结构化错误、写操作/服务调用审计日志、`orderBy` 字段校验、`skipped[]` 与输出保护。
-- **MCP 架构加固**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：自定义工具与资源每次调用创建独立异步 DI 作用域，可安全解析并自动释放 scoped 服务；`IUserContext` 与目标服务同作用域解析；预构建实体/服务名称字典与泛型服务缓存，缓存 `TableDefinition`、资源模板正则与工具列表。
-- **MCP 错误码与输出限制**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：错误码约定补充 `tool_disabled` / `output_too_large` / `ambiguous` 并正确填充 `McpToolError.Field`；`MaxOutputCharacters` 覆盖所有数据工具（`liteorm_query` / `liteorm_query_dynamic` / `liteorm_count` / `liteorm_get`）与所有资源读取，超限返回 `output_too_large` 不截断；`MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` 注册时校验为正数。
+- **MCP**：支持自定义工具/资源与 `liteorm://expr-format`；实体新增 `indexes[]` 与关联查询；数据访问改用异步服务接口，补充结构化错误、审计日志、`orderBy`/`skipped` 校验与输出限制（`MaxRows` / `MaxSelectItems` / `MaxOutputCharacters`）；工具调用独立 DI 作用域。
+- **架构统一**：新增共享 `ServiceAuthorization` 与服务调用内核（方法解析/参数绑定/结果解包/参数回写/类型名解析）；新增 AOT 安全 `RemoteEnvelope`；`RemoteInvocationRequestConverter` 支持构造注入（静态 `TypeNameResolver` 保留 `[Obsolete]` 转发）。
+- **内部整理**：`LambdaExprConverter` / `ExprJsonConverter` / `ExprSqlConverter` 与 `ObjectDAO` / `EntityService` 拆分为 partial 文件，抽取 `ExprMetadata`；新增 `ExprCoverageTests` 与批处理一致性测试；目录 `Initilizer` → `Initializer`，`InitialRegister` → `Initialize`（保留 `[Obsolete]` 转发）。
 - **内置服务描述**：补全实体查询/更改服务接口及方法的描述与可空标注。
-- **架构统一与安全加固**（`LiteOrm.Common` / `LiteOrm.DependencyInjection` / `LiteOrm.Remote` / `LiteOrm.Remote.Server` / `LiteOrm.Mcp` / `LiteOrm.Cli`）：
-  - 新增共享 `ServiceAuthorization`，统一 `[ServicePermission]` 查找顺序（方法 → 声明类型 → 服务接口/实现类型及接口）；DI 保持 fail-open，Remote 分发器默认执行权限校验（fail-closed），`AddRemoteServer` 默认注册基于 `HttpContext.User` 的 `HttpUserContext`；`RemoteServerOptions.IncludeErrorStackTrace` 默认 `false`。
-  - 新增共享调用内核 `ServiceMethodResolver` / `ArgumentBinder` / `ResultUnwrapper` / `OutArgumentWriter` / `TypeNameParser`，Remote 与 MCP 复用；新增每宿主 `TypeRegistry` 隔离名称解析状态；Remote 增加 `ServiceFilter` / `MethodFilter` / `UseGlobalType`（默认 `true` 兼容，推荐 `false`），`System.` 回退限制为基础类型白名单。
-  - 新增 AOT 安全 `RemoteEnvelope` 统一请求/响应信封与 `$type`/`$value` 解包，CLI 与 Remote 客户端复用；`RemoteInvocationRequestConverter` 支持构造注入解析器（静态 `TypeNameResolver` 标记 `[Obsolete]` 保留转发）。
-  - `LambdaExprConverter` / `ExprJsonConverter` / `ExprSqlConverter` 按 partial 拆分并抽取 `ExprMetadata`；`ObjectDAO` / `EntityService` 按职责拆分 partial；新增 `ExprCoverageTests` 与批处理同步/异步一致性测试。
-  - 统一配置校验入口 `Validate()`（`LiteOrmOptions` / `LiteOrmRemoteOptions` / `RemoteServerOptions` / `LiteOrmMcpOptions`）；目录 `Initilizer` 更名 `Initializer`，`LiteOrmLambdaHandlerInitializer.InitialRegister` 更名 `Initialize`（保留 `[Obsolete]` 转发）。
 
 ***
 
