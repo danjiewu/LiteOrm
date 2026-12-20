@@ -67,7 +67,8 @@ builder.Services.AddLiteOrmMcpGateway(options =>
 {
     options.Assemblies = new[] { typeof(MyEntity).Assembly };
     options.EntityTypes = new[] { typeof(MyEntity) };
-    // Read-only by default (ToolFilter = null); for CLI writes or service invocation configure ToolFilter to allow the tools
+    // Read-only by default (ToolFilter = null, all read tools allowed); for CLI writes or service invocation configure ToolFilter to allow the tools
+    // Note: a custom ToolFilter also guards read/write/service-invocation gateway methods, so read tool calls must be allowed by name too
     // e.g. options.ToolFilter = name => true;
 });
 
@@ -291,7 +292,7 @@ Example client configuration:
 ```
 
 - stdout carries only MCP JSON-RPC; startup messages and logs go to stderr.
-- Without `--allow-write`, only the 10 read-only tools are exposed; with `--allow-write`, all 15 tools (data write tools and `liteorm_service_invoke`) are exposed, and actual writes/service calls remain subject to the server's `ToolFilter`.
+- Without `--allow-write`, only the 10 read-only tools are exposed; with `--allow-write`, all 15 tools (data write tools and `liteorm_service_invoke`) are exposed, and actual calls remain subject to the server's `ToolFilter` (a custom `ToolFilter` also guards read tools; rejected errors contain the tool name and `tool_disabled`).
 - The protocol layer is provided by the SDK's `StdioServerTransport`; the server name is `liteorm-cli-mcp`.
 - For more MCP tool/resource configuration, see [MCP Service](./mcp.en.md).
 
@@ -323,7 +324,9 @@ liteorm-cli data get --entity User --id 1
 |-|-|
 | Exit code `2` | Usage error: check `--remote` / `LITEORM_REMOTE`, required options, and whether write commands include `--allow-write` |
 | Exit code `1` with entity not found | Run `entity list` first to confirm the entity short name, then `entity describe` |
-| Write operation rejected | Confirm the server `ToolFilter` allows the write tool (default `null` is read-only) and the CLI has `--allow-write` |
+| Write operation rejected | Confirm the server `ToolFilter` allows the write tool (default `null` is read-only: read tools allowed, write tools and `liteorm_service_invoke` denied) and the CLI has `--allow-write`; a custom `ToolFilter` also guards read tools |
+| Tool rejected (`tool_disabled`) | The server's custom `ToolFilter` does not allow that tool name; adjust the server `ToolFilter` using the `liteorm_*` name in the error; `ToolFilter` is static tool-name filtering only and does not provide per-request authorization |
+| Result too large (`output_too_large`) | Query/read output exceeds the server `MaxOutputCharacters` (covering all data tools and resource reads); reduce rows/projected columns or adjust the server limit per policy |
 | Connection failure / HTTP 401 | Check the server address, `api/remote/invoke` or `--invoke-path`; verify `--api-key`/`LITEORM_API_KEY`, `--username/--password`, `--header`, header name, and sign-in path match the server |
 | Sign-in failed (exit code 1) | Wrong username/password or API key, or the server did not configure `Authentication.ValidateCredentials` / `ValidateApiKey`; verify credentials and ensure `UseRemoteAuthentication()` is called before endpoints |
 | HTTP 403 | Credentials are valid but the user lacks the required role; check roles in the server principal or authorization policy |
@@ -352,7 +355,7 @@ liteorm-cli data get --entity User --id 1
 - The protocol layer comes from `ModelContextProtocol.Core` transitively via `LiteOrm.Mcp`: the CLI builds `McpServerOptions` through `LiteOrmMcpServerBuilder.Apply` and runs stdio using SDK `StdioServerTransport` and `McpServer.Create(...)`, without referencing `LiteOrm.Remote.Server`.
 - Remote calls and output use source-generated `LiteOrmMcpJsonContext` (`JsonSerializerIsReflectionEnabledByDefault=false`), so NativeAOT requires no reflection-based serialization.
 - Startup messages go to stderr; stdout carries only MCP JSON-RPC responses.
-- The tool list is determined by local `LiteOrmMcpOptions`: without `--allow-write`, only read-only tools are exposed; with `--allow-write`, all 15 tools (including `liteorm_service_invoke`) are exposed, and actual writes/service calls remain subject to the server's `ToolFilter`.
+- The tool list is determined by local `LiteOrmMcpOptions`: without `--allow-write`, only read-only tools are exposed; with `--allow-write`, all 15 tools (including `liteorm_service_invoke`) are exposed, and actual calls remain subject to the server's `ToolFilter` (a custom `ToolFilter` also guards read tools).
 
 ### 8.4 Tests and Verification
 

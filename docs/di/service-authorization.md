@@ -70,6 +70,8 @@ public interface IUserContext
 
 接口只有一个成员。没有可用主体时返回 `null`，框架按未认证处理。
 
+`IUserContext` 定义在 `LiteOrm.Common`（命名空间 `LiteOrm.Service`），`LiteOrm.DependencyInjection` 的 AOP 拦截器与 `LiteOrm.Remote.Server` 的 MCP 网关都直接使用该接口；MCP 服务调用会在目标服务所在的同一 DI 作用域内解析它，因此建议按 `AddScoped` 注册。
+
 Web 应用最常见的实现直接从当前请求取主体：
 
 ```csharp

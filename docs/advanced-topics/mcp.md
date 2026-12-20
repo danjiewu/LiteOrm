@@ -2,7 +2,7 @@
 
 LiteOrm 基于官方 Model Context Protocol SDK（`ModelContextProtocol.Core` / `ModelContextProtocol.AspNetCore` `2.4.1`）提供 MCP 服务，将 LiteOrm 的实体/服务元数据、Expr 校验与 Common 数据访问能力暴露给 AI 客户端。
 
-- **`LiteOrm.Mcp`**：契约、工具/资源适配与选项，直接依赖 `ModelContextProtocol.Core` 与 `LiteOrm.Common`，无 ASP.NET Core / DI / Hosting 依赖。
+- **`LiteOrm.Mcp`**：契约、工具/资源适配与选项，直接依赖 `ModelContextProtocol.Core` 与 `LiteOrm.Common`，无 ASP.NET Core / Hosting 直接依赖（仅使用 `ModelContextProtocol.Core` 传递的 DI 抽象为每次调用创建作用域）。
 - **`LiteOrm.Remote.Server`**：完整 MCP 宿主与进程内网关实现，引用 `LiteOrm.Mcp` 与 `ModelContextProtocol.AspNetCore`。
 - **`LiteOrm.Cli`**：可作为 stdio MCP 服务端运行（`liteorm-cli mcp serve --remote <uri>`），连接远程服务端。
 - 应用场景、端到端调用示例与统一鉴权见 [AI 助手数据访问（MCP 与 CLI）](../typical-applications/mcp-ai-data-access.md)。
@@ -331,7 +331,7 @@ var invocation = await client.CallToolAsync(new CallToolRequestParams
 | `liteorm://services/{service}` | 服务结构（等同 `liteorm_describe_service`） |
 | `liteorm://expr-format` | Expr JSON 极简格式说明与示例（`text/plain`，含属性/变量/逻辑/函数/`$select`/`$update` 等极简示例） |
 
-内置资源共 6 个：`resources/list` 返回 3 个精确资源（`entities`、`services`、`expr-format`），`resources/templates/list` 返回 3 个模板（`entities/{entity}`、`relations/{entity}`、`services/{service}`）；`resources/read` 返回文本（`contents[0].text`），`expr-format` 为 `text/plain`，其余为 `application/json`。资源读取失败（实体不存在等）按 `-32602` 参数错误返回。可通过 `LiteOrmMcpOptions.Resources` / `AddResource` 注册自定义资源，同名 URI/模板覆盖内置资源。
+内置资源共 6 个：`resources/list` 返回 3 个精确资源（`entities`、`services`、`expr-format`），`resources/templates/list` 返回 3 个模板（`entities/{entity}`、`relations/{entity}`、`services/{service}`）；`resources/read` 返回文本（`contents[0].text`），`expr-format` 为 `text/plain`，其余为 `application/json`。资源读取失败（实体不存在等）按 `-32602` 参数错误返回；读取输出超过 `MaxOutputCharacters` 时返回 `output_too_large` 协议错误（消息包含 `MaxOutputCharacters`）而不截断。可通过 `LiteOrmMcpOptions.Resources` / `AddResource` 注册自定义资源，同名 URI/模板覆盖内置资源。资源列表/模板暴露不按 `ToolFilter` 过滤，但内置资源通过网关读方法实现，因此读取时同样受对应工具名筛选约束（例如禁用 `liteorm_list_entities` 后读取 `liteorm://entities` 会返回 `tool_disabled` 错误）。
 
 ## 五、配置项
 
@@ -615,29 +615,7 @@ await provider.RunStdioAsync();
 - 客户端适配器 `RemoteLiteOrmMcpGateway` 使用 `HttpClient` 直接 POST `RemoteInvocationRequest` JSON；请求参数与响应 DTO 通过 `LiteOrmMcpJsonContext` 源生成 `JsonTypeInfo` 序列化/反序列化（PascalCase/camelCase 均兼容），失败时读取 `RemoteInvocationResponse.Error.Message` 并抛出 `ServiceException`。
 - 实体与查询结果 JSON 在网关服务端用 `LiteOrmMcpOptions.JsonSerializerOptions`（默认 Web/camelCase + `LiteOrmMcpJsonContext` 源生成上下文；JIT 宿主同时保留反射解析器支持任意实体类型）生成 `JsonElement`，因此进程内与远程两条链路返回内容一致。
 
-## 十、测试与验证
-
-测试位于 `LiteOrm.Tests/Mcp`（共 70 个 MCP 测试）：
-
-| 测试文件 | 覆盖内容 |
-|-|-|
-| `McpTestHost.cs` | 隔离的临时 SQLite 文件数据库、`AddLiteOrm` + `AddLiteOrmMcp` 宿主；基于 SDK `StreamServerTransport` / `StreamClientTransport` 与 `McpClient` 的进程内会话与工具调用辅助 |
-| `McpProtocolTests.cs` | SDK 客户端 initialize 后的 serverInfo/指令/能力、当前规范 `2026-07-28` 与旧版 `2025-06-18` 兼容、tools/list `ToolFilter` 工具过滤与 schema、未知工具参数错误、工具缺参 `isError`、resources 列表/模板/读取 |
-| `McpToolTests.cs` | 实体列表与过滤、实体结构（列/主键/自增/可写列）、实体正向/反向关联关系（来源/目标实体与键属性映射）、服务列表与结构（含 `[ServiceMethod]` 别名/隐藏方法/泛型服务名）、`EntityFilter` / `ServiceFilter` / `MethodFilter` 筛选、Expr 校验、insert → query/count/get → update → update-where → delete 全流程、动态查询基础标量 `resultType` 白名单/别名/标量单列校验与不支持类型回退字典、`MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` 限制（覆盖动态/普通查询/计数/单条读取）、写禁用与参数错误处理、`LiteOrm.Mcp` 最小依赖程序集边界断言 |
-| `McpExtensibilityTests.cs` | 自定义工具/资源注册与宿主 DI 服务解析及每调用独立 DI 作用域（scoped 服务实例隔离与释放）、同名工具/资源覆盖内置、`ToolFilter` 同时控制工具暴露与全部读/写/服务调用网关守卫、默认只读读方法可用、`UseGlobalType` 目录白名单与全局回退开关（含筛选约束）、结构化错误（`errorCode`/`message`/`hint`/`field`、`ambiguous`、`output_too_large`、`tool_disabled`）、非法 `Max*` 配置启动报错、资源输出超限、默认 instructions 与 `Instructions = null` 关闭、`liteorm://expr-format`、`orderBy` 非法字段错误、写操作/服务调用审计日志 |
-| `McpServiceInvokeTests.cs` | `liteorm_service_invoke`：命名/位置参数、可选默认参数、同步与异步返回值、泛型方法、void 方法、`[ArgumentOut]` 输出、参数/方法/未注册服务错误、写门控、`[ServicePermission]` 认证与角色校验、scoped `IUserContext` 与目标服务同作用域解析、缺少 `IUserContext` 时对受保护服务 fail-closed 拒绝 |
-| `McpRemoteGatewayTests.cs` | 进程内 `HttpMessageHandler` 经 `RemoteServiceDispatcher` 验证元数据/Expr 校验/数据 CRUD/自定义服务调用/错误传播的 JSON 协议往返；`RemoteLiteOrmMcpGateway` 经 SDK 服务端/客户端驱动工具与资源；远程网关读方法受 `ToolFilter` 约束；远程与进程内结果一致性 |
-| `McpJsonContextTests.cs` | `LiteOrmMcpJsonContext` 中已注册的 `Expr` 类型与集合元数据、`ExprJsonConverterFactory` 预创建转换器，以及带强类型 `Filter`/`SelectExpr` 的查询请求往返序列化 |
-| `McpHttpTestServer.cs` + `McpHttpEndpointTests.cs` | Kestrel 临时端口挂载 `MapLiteOrmMcp`（SDK `MapMcp`）与 `MapRemoteInvokeEndpoint`；通过 SDK `HttpClientTransport` + `McpClient` 验证 Streamable HTTP 端到端 initialize、工具列表/调用、资源读取 |
-| `McpCliTests.cs` + `McpApiKeyAuthTests.cs` | `--help` / `--version`、缺少 `--remote`、写命令缺少 `--allow-write`；经真实 HTTP 调用远程网关验证 CLI `entity list/relations`、`data insert/query/get/delete`；经 `StdioClientTransport` 启动 `liteorm-cli mcp serve` 验证 stdio MCP 端到端；API Key 直接携带/登录换取票据、用户名密码登录与 CLI 依赖边界断言 |
-
-运行 MCP 测试：
-
-```bash
-dotnet test LiteOrm.Tests/LiteOrm.Tests.csproj -f net11.0 -m:1 --filter "FullyQualifiedName~LiteOrm.Tests.Mcp"
-```
-
-## 十一、扩展与演进
+## 十、扩展与演进
 
 - **Prompts 能力**：SDK 已支持 prompts 原语，可通过 `McpServerOptions.PromptCollection` / `WithPrompts` 增加 `prompts/list` / `prompts/get`，预置如“根据实体结构生成 Expr 查询”“排查慢查询 SQL”等模板（当前 LiteOrm 业务侧保留现有 15 个内置工具与 6 个内置资源（3 个精确资源 + 3 个模板），不伪造业务 prompts；宿主可通过自定义工具/资源扩展，见 5.1）。
 - **聚合查询**：在 MCP 中增加聚合表达式（`GROUP BY`/`HAVING`/聚合函数）的便捷参数或独立的聚合查询工具。

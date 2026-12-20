@@ -2,7 +2,7 @@
 
 LiteOrm provides MCP services based on the official Model Context Protocol SDK (`ModelContextProtocol.Core` / `ModelContextProtocol.AspNetCore` `2.4.1`), exposing LiteOrm entity/service metadata, Expr validation, and Common data access to AI clients.
 
-- **`LiteOrm.Mcp`**: contracts, tool/resource adapters, and options. It directly depends on `ModelContextProtocol.Core` and `LiteOrm.Common`, with no ASP.NET Core / DI / Hosting dependencies.
+- **`LiteOrm.Mcp`**: contracts, tool/resource adapters, and options. It directly depends on `ModelContextProtocol.Core` and `LiteOrm.Common`, with no direct ASP.NET Core / Hosting dependencies (it only uses the DI abstractions transitively supplied by `ModelContextProtocol.Core` to create per-call scopes).
 - **`LiteOrm.Remote.Server`**: full MCP host and in-process gateway implementation, referencing `LiteOrm.Mcp` and `ModelContextProtocol.AspNetCore`.
 - **`LiteOrm.Cli`**: can run as a stdio MCP server (`liteorm-cli mcp serve --remote <uri>`) connecting to a remote server.
 - For application scenarios, end-to-end examples, and unified authentication, see [Data Access for AI Assistants (MCP and CLI)](../typical-applications/mcp-ai-data-access.en.md).
@@ -331,7 +331,7 @@ The response shape is `{"result": <method return value>, "outArguments": [{"name
 | `liteorm://services/{service}` | Service schema (same as `liteorm_describe_service`) |
 | `liteorm://expr-format` | Minimal Expr JSON format description and examples (`text/plain`, with minimal examples for properties/variables/logic/functions/`$select`/`$update`, etc.) |
 
-Built-in resources total 6: `resources/list` returns 3 exact resources (`entities`, `services`, `expr-format`) and `resources/templates/list` returns 3 templates (`entities/{entity}`, `relations/{entity}`, `services/{service}`). `resources/read` returns text (`contents[0].text`); `expr-format` is `text/plain` and the others are `application/json`. Resource read failures (such as a missing entity) return a `-32602` parameter error. Custom resources can be registered via `LiteOrmMcpOptions.Resources` / `AddResource`; a same-named URI/template overrides the built-in resource.
+Built-in resources total 6: `resources/list` returns 3 exact resources (`entities`, `services`, `expr-format`) and `resources/templates/list` returns 3 templates (`entities/{entity}`, `relations/{entity}`, `services/{service}`). `resources/read` returns text (`contents[0].text`); `expr-format` is `text/plain` and the others are `application/json`. Resource read failures (such as a missing entity) return a `-32602` parameter error; reads exceeding `MaxOutputCharacters` return an `output_too_large` protocol error (with `MaxOutputCharacters` in the message) without truncating. Custom resources can be registered via `LiteOrmMcpOptions.Resources` / `AddResource`; a same-named URI/template overrides the built-in resource. Resource list/template exposure is not filtered by `ToolFilter`, but built-in resources call gateway read methods, so reads remain subject to the corresponding tool-name filter (for example, disabling `liteorm_list_entities` makes reading `liteorm://entities` return a `tool_disabled` error).
 
 ## 5. Options
 
@@ -615,29 +615,7 @@ Each method on `ILiteOrmMcpGateway` maps to a tool capability with a unique name
 - Client adapter `RemoteLiteOrmMcpGateway` POSTs `RemoteInvocationRequest` JSON directly with `HttpClient`; request arguments and response DTOs are serialized/deserialized via source-generated `LiteOrmMcpJsonContext` `JsonTypeInfo` (compatible with PascalCase/camelCase); failures read `RemoteInvocationResponse.Error.Message` and throw `ServiceException`.
 - Entity and query result JSON is generated server-side using `LiteOrmMcpOptions.JsonSerializerOptions` (default Web/camelCase + `LiteOrmMcpJsonContext`; JIT hosts also keep the reflection resolver for arbitrary entity types), so in-process and remote paths return consistent content.
 
-## 10. Testing and Verification
-
-Tests live in `LiteOrm.Tests/Mcp` (70 MCP tests in total):
-
-| Test file | Coverage |
-|-|-|
-| `McpTestHost.cs` | Isolated temporary SQLite file database, `AddLiteOrm` + `AddLiteOrmMcp` host; in-process sessions and tool call helpers using SDK `StreamServerTransport` / `StreamClientTransport` + `McpClient` |
-| `McpProtocolTests.cs` | serverInfo/instructions/capabilities after SDK client initialize, current `2026-07-28` and legacy `2025-06-18` compatibility, tools/list `ToolFilter` tool filtering and schemas, unknown tool argument errors, missing-argument `isError`, resources list/templates/read |
-| `McpToolTests.cs` | Entity listing/filtering, entity schema (columns/keys/identity/writable columns), entity forward/reverse relationships (source/target entities and key property mappings), service listing/schema (`[ServiceMethod]` aliases/hidden methods/generic service names), `EntityFilter` / `ServiceFilter` / `MethodFilter` filtering, Expr validation, insert → query/count/get → update → update-where → delete flow, dynamic query basic scalar `resultType` whitelist/alias/scalar single-column validation and dictionary fallback, `MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` limits (covering dynamic/regular query, count, and get), write-disabled and argument errors, `LiteOrm.Mcp` minimal-dependency assembly boundary assertions |
-| `McpExtensibilityTests.cs` | Custom tool/resource registration and host DI service resolution with per-call DI scopes (scoped instance isolation and disposal), same-name tool/resource overrides of built-ins, `ToolFilter` controlling both tool exposure and all read/write/service-invocation gateway guards, default read-only read methods, `UseGlobalType` catalog whitelist and global fallback switch (with filter constraints), structured errors (`errorCode`/`message`/`hint`/`field`, `ambiguous`, `output_too_large`, `tool_disabled`), invalid `Max*` configuration startup errors, resource output limit, default instructions and disabling with `Instructions = null`, `liteorm://expr-format`, invalid `orderBy` field error, write/service-invocation audit logs |
-| `McpServiceInvokeTests.cs` | `liteorm_service_invoke`: named/positional arguments, optional defaults, sync/async/void/generic methods, `[ArgumentOut]` outputs, argument/method/unregistered-service errors, write gating, `[ServicePermission]` authentication and role checks, scoped `IUserContext` resolved in the same scope as the target service, fail-closed rejection of protected services when `IUserContext` is missing |
-| `McpRemoteGatewayTests.cs` | In-process `HttpMessageHandler` through `RemoteServiceDispatcher` validating metadata/Expr validation/CRUD/custom service invocation/error propagation JSON round-trips; `RemoteLiteOrmMcpGateway` driving tools/resources through SDK server/client; remote gateway read methods subject to `ToolFilter`; remote vs in-process result consistency |
-| `McpJsonContextTests.cs` | Registered `Expr` types/collections in `LiteOrmMcpJsonContext`, precreated `ExprJsonConverterFactory` converters, and round-trip serialization of requests with strongly typed `Filter`/`SelectExpr` |
-| `McpHttpTestServer.cs` + `McpHttpEndpointTests.cs` | Kestrel ephemeral port hosting `MapLiteOrmMcp` (SDK `MapMcp`) and `MapRemoteInvokeEndpoint`; end-to-end Streamable HTTP initialize/tools/resources via SDK `HttpClientTransport` + `McpClient` |
-| `McpCliTests.cs` + `McpApiKeyAuthTests.cs` | `--help`/`--version`, missing `--remote`, write command without `--allow-write`; CLI `entity list/relations` and `data insert/query/get/delete` over real HTTP; stdio MCP end-to-end via `StdioClientTransport` launching `liteorm-cli mcp serve`; API key direct/ticket sign-in, username/password sign-in, and CLI dependency boundary assertions |
-
-Run MCP tests:
-
-```bash
-dotnet test LiteOrm.Tests/LiteOrm.Tests.csproj -f net11.0 -m:1 --filter "FullyQualifiedName~LiteOrm.Tests.Mcp"
-```
-
-## 11. Extension and Evolution
+## 10. Extension and Evolution
 
 - **Prompts**: the SDK supports prompts; add `prompts/list` / `prompts/get` via `McpServerOptions.PromptCollection` / `WithPrompts` with templates such as generating Expr queries from entity schemas or diagnosing slow SQL (LiteOrm currently exposes the 15 built-in tools and 6 built-in resources (3 exact resources + 3 templates) without fabricated business prompts; hosts can extend them with custom tools/resources, see 5.1).
 - **Aggregation queries**: add convenient parameters or a dedicated tool for aggregate expressions (`GROUP BY`/`HAVING`/aggregate functions).

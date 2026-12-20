@@ -70,6 +70,8 @@ public interface IUserContext
 
 A single member. Return `null` when no principal is available; the framework treats that as unauthenticated.
 
+`IUserContext` is defined in `LiteOrm.Common` (namespace `LiteOrm.Service`). Both the AOP interceptor in `LiteOrm.DependencyInjection` and the MCP gateway in `LiteOrm.Remote.Server` use this interface directly; MCP service invocation resolves it in the same DI scope as the target service, so registering it with `AddScoped` is recommended.
+
 A web application reads the principal straight off the current request:
 
 ```csharp

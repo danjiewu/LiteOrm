@@ -67,7 +67,8 @@ builder.Services.AddLiteOrmMcpGateway(options =>
 {
     options.Assemblies = new[] { typeof(MyEntity).Assembly };
     options.EntityTypes = new[] { typeof(MyEntity) };
-    // 默认只读（ToolFilter 为 null）；需要 CLI 写操作或服务调用时配置 ToolFilter 放行对应工具
+    // 默认只读（ToolFilter 为 null，所有读工具放行）；需要 CLI 写操作或服务调用时配置 ToolFilter 放行对应工具
+    // 注意：自定义 ToolFilter 同时约束读/写/服务调用网关方法，读工具调用也需按工具名放行
     // 例如：options.ToolFilter = name => true;
 });
 
@@ -291,7 +292,7 @@ liteorm-cli mcp serve --remote http://localhost:5000 --allow-write --api-key "al
 ```
 
 - stdout 仅输出 MCP JSON-RPC；启动信息与日志写入 stderr。
-- 不带 `--allow-write` 时仅暴露 10 个只读工具；带 `--allow-write` 时暴露全部 15 个工具（含数据写工具与 `liteorm_service_invoke`），实际写入及服务调用仍受服务端 `ToolFilter` 约束。
+- 不带 `--allow-write` 时仅暴露 10 个只读工具；带 `--allow-write` 时暴露全部 15 个工具（含数据写工具与 `liteorm_service_invoke`），实际调用仍受服务端 `ToolFilter` 约束（自定义 `ToolFilter` 同样约束读工具，被拒绝时错误消息包含工具名与 `tool_disabled`）。
 - 协议层由 SDK 的 `StdioServerTransport` 提供，服务名为 `liteorm-cli-mcp`。
 - 更多 MCP 工具/资源配置见 [MCP 服务文档](./mcp.md)。
 
@@ -323,7 +324,9 @@ liteorm-cli data get --entity User --id 1
 |-|-|
 | 退出码 `2` | 用法错误：检查 `--remote` / `LITEORM_REMOTE`、必填参数、写命令是否带 `--allow-write` |
 | 退出码 `1` 且提示实体不存在 | 先执行 `entity list` 确认实体短名，再 `entity describe` |
-| 写操作被拒绝 | 确认服务端 `ToolFilter` 已放行对应写工具（默认 `null` 只读），且 CLI 带 `--allow-write` |
+| 写操作被拒绝 | 确认服务端 `ToolFilter` 已放行对应写工具（默认 `null` 只读：读工具放行，写工具与 `liteorm_service_invoke` 拒绝），且 CLI 带 `--allow-write`；自定义 `ToolFilter` 也约束读工具 |
+| 工具被拒绝（`tool_disabled`） | 服务端自定义 `ToolFilter` 未放行该工具名；以错误消息中的 `liteorm_*` 工具名为准调整服务端 `ToolFilter`；`ToolFilter` 仅静态按工具名筛选，不提供按请求授权 |
+| 结果过大（`output_too_large`） | 查询/读取结果超过服务端 `MaxOutputCharacters`（覆盖所有数据工具与资源读取）；减少行数/投影列或按策略调整服务端上限 |
 | 连接失败 / HTTP 401 | 检查服务端地址、`api/remote/invoke` 或 `--invoke-path`；检查 `--api-key`/`LITEORM_API_KEY`、`--username/--password`、`--header` 或请求头/登录路径是否与服务端一致 |
 | 登录失败（退出码 1） | 用户名/密码或 API Key 错误，或服务端未配置对应校验委托 | 核对凭据；确认服务端已配置 `ValidateCredentials` / `ValidateApiKey` 并在端点前调用 `UseRemoteAuthentication()` |
 | HTTP 403 | 凭据有效但用户缺少访问角色，检查服务端凭据绑定用户的角色或授权策略 |
@@ -352,7 +355,7 @@ liteorm-cli data get --entity User --id 1
 - 协议层由 `LiteOrm.Mcp` 传递的 `ModelContextProtocol.Core` 提供：CLI 通过 `LiteOrmMcpServerBuilder.Apply` 装配 `McpServerOptions`，并使用 SDK 的 `StdioServerTransport` 与 `McpServer.Create(...)` 运行 stdio 服务，不引用 `LiteOrm.Remote.Server` 宿主包。
 - 远程调用与输出均使用源生成 `LiteOrmMcpJsonContext`（`JsonSerializerIsReflectionEnabledByDefault=false`），在 NativeAOT 下无反射序列化依赖。
 - 启动信息写 stderr，stdout 只输出 MCP JSON-RPC 响应。
-- 工具清单由本地 `LiteOrmMcpOptions` 决定：不带 `--allow-write` 时仅暴露只读工具；带 `--allow-write` 时暴露全部 15 个工具（含 `liteorm_service_invoke`），实际写操作与服务调用仍受服务端 `ToolFilter` 约束。
+- 工具清单由本地 `LiteOrmMcpOptions` 决定：不带 `--allow-write` 时仅暴露只读工具；带 `--allow-write` 时暴露全部 15 个工具（含 `liteorm_service_invoke`），实际调用仍受服务端 `ToolFilter` 约束（自定义 `ToolFilter` 也同样约束读工具）。
 
 ### 8.4 测试与验证
 
