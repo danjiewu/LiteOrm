@@ -292,7 +292,7 @@ liteorm-cli mcp serve --remote http://localhost:5000 --allow-write --api-key "al
 ```
 
 - stdout 仅输出 MCP JSON-RPC；启动信息与日志写入 stderr。
-- 不带 `--allow-write` 时仅暴露 10 个只读工具；带 `--allow-write` 时暴露全部 15 个工具（含数据写工具与 `liteorm_service_invoke`），实际调用仍受服务端 `ToolFilter` 约束（自定义 `ToolFilter` 同样约束读工具，被拒绝时错误消息包含工具名与 `tool_disabled`）。
+- 不带 `--allow-write` 时仅暴露 12 个只读工具；带 `--allow-write` 时暴露全部 17 个工具（含数据写工具与 `liteorm_service_invoke`），实际调用仍受服务端 `ToolFilter` 约束（自定义 `ToolFilter` 同样约束读工具，被拒绝时错误消息包含工具名与 `tool_disabled`）。
 - 协议层由 SDK 的 `StdioServerTransport` 提供，服务名为 `liteorm-cli-mcp`。
 - 更多 MCP 工具/资源配置见 [MCP 服务文档](./mcp.md)。
 
@@ -355,7 +355,7 @@ liteorm-cli data get --entity User --id 1
 - 协议层由 `LiteOrm.Mcp` 传递的 `ModelContextProtocol.Core` 提供：CLI 通过 `LiteOrmMcpServerBuilder.Apply` 装配 `McpServerOptions`，并使用 SDK 的 `StdioServerTransport` 与 `McpServer.Create(...)` 运行 stdio 服务，不引用 `LiteOrm.Remote.Server` 宿主包。
 - 远程调用与输出均使用源生成 `LiteOrmMcpJsonContext`（`JsonSerializerIsReflectionEnabledByDefault=false`），在 NativeAOT 下无反射序列化依赖。
 - 启动信息写 stderr，stdout 只输出 MCP JSON-RPC 响应。
-- 工具清单由本地 `LiteOrmMcpOptions` 决定：不带 `--allow-write` 时仅暴露只读工具；带 `--allow-write` 时暴露全部 15 个工具（含 `liteorm_service_invoke`），实际调用仍受服务端 `ToolFilter` 约束（自定义 `ToolFilter` 也同样约束读工具）。
+- 工具清单由本地 `LiteOrmMcpOptions` 决定：不带 `--allow-write` 时仅暴露只读工具；带 `--allow-write` 时暴露全部 17 个工具（含 `liteorm_service_invoke`），实际调用仍受服务端 `ToolFilter` 约束（自定义 `ToolFilter` 也同样约束读工具）。
 
 ### 8.4 测试与验证
 

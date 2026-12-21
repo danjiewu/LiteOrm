@@ -11,7 +11,7 @@ description: 通过 LiteOrm MCP 服务远程发现实体/服务元数据、校�
 
 ## 1. 接入 LiteOrm MCP 服务
 
-LiteOrm MCP 服务以 `liteorm_` 开头的工具和 `liteorm://` 资源对外提供能力：元数据查询、Expr 校验、数据查询与（可选开启的）数据写入、自定义服务方法调用。使用支持 MCP 的客户端连接部署方提供的地址即可。
+LiteOrm MCP 服务以 `liteorm_` 开头的工具和 `liteorm://` 资源对外提供能力：元数据查询、Expr 校验、在线技能获取、数据查询与（可选开启的）数据写入、自定义服务方法调用。使用支持 MCP 的客户端连接部署方提供的地址即可。
 
 ### 1.1 Streamable HTTP
 
@@ -94,6 +94,8 @@ stdio 代理常用启动参数：
 | `liteorm_describe_entity_relations` | `entity` | 无 | 实体正向/反向表关联图：`entityType`、`viewType`、`forward[]`、`reverse[]`，每条边含 `sourceEntity`、`targetEntity`、`keyPairs[]`（`sourcePropertyName`/`targetPropertyName`） |
 | `liteorm_list_services` | 无 | `keyword` | `services[]`：`name`、`fullName`、`description`、`methodCount`、`allowAnonymous`、`allowRoles` |
 | `liteorm_describe_service` | `service` | 无 | 服务结构：`name`、`fullName`、`description`、`isGeneric`、`allowAnonymous`、`allowRoles`、`methods[]`（`name`、`declaredName`、`returnType`、`description`、`isAsync`、`parameters[]` 含 `name`/`type`/`description`/`hasOutArgument`/`isCancellationToken`） |
+| `liteorm_list_skills` | 无 | 无 | `skills[]`：`name`、`title`、`description`、`mimeType`；内置基础技能 `liteorm-basic` |
+| `liteorm_get_skill` | `name` | 无 | `name`、`title`、`description`、`mimeType`、`content`（技能文本内容） |
 
 **`liteorm_list_entities` 调用：**
 
@@ -535,9 +537,11 @@ stdio 代理常用启动参数：
 | `liteorm://relations/{entity}` | 实体正向/反向关联关系（等同 `liteorm_describe_entity_relations`） |
 | `liteorm://services` | 服务目录摘要（等同 `liteorm_list_services`） |
 | `liteorm://services/{service}` | 服务结构（等同 `liteorm_describe_service`） |
+| `liteorm://skills` | 技能目录摘要（等同 `liteorm_list_skills`，`application/json`） |
+| `liteorm://skills/{name}` | 指定技能的文本内容（等同 `liteorm_get_skill` 的 `content`，`text/markdown`） |
 | `liteorm://expr-format` | Expr 极简格式说明与示例（`text/plain`，含属性/变量/逻辑/函数/`$select`/`$update` 等极简示例） |
 
-服务端共内置 6 个资源（上述 3 个精确资源 `entities`、`services`、`expr-format` 与 3 个模板 `entities/{entity}`、`relations/{entity}`、`services/{service}`）；这些资源可在 MCP 客户端中读取，元数据类资源返回 JSON 文本（与对应元数据工具内容一致），`liteorm://expr-format` 返回 `text/plain` 极简格式示例。`{entity}` 支持 `entityType`、`viewType` 或类型全名，`{service}` 支持泛型服务名但路径段需 URL 编码（如 `liteorm://services/IEntityViewService%3COrder%3E`）；目标不存在或 URI 无效时返回 MCP `Invalid params` 错误。服务端也可注册自定义工具/资源（同名覆盖内置），实际以 `tools/list`、`resources/list` 与 `resources/templates/list` 返回为准。
+服务端共内置 8 个资源（上述 4 个精确资源 `entities`、`services`、`skills`、`expr-format` 与 4 个模板 `entities/{entity}`、`relations/{entity}`、`services/{service}`、`skills/{name}`）；这些资源可在 MCP 客户端中读取，元数据与技能目录类资源返回 JSON 文本（与对应工具内容一致），`liteorm://skills/{name}` 返回 `text/markdown` 技能内容，`liteorm://expr-format` 返回 `text/plain` 极简格式示例。`{entity}` 支持 `entityType`、`viewType` 或类型全名，`{service}` 支持泛型服务名但路径段需 URL 编码（如 `liteorm://services/IEntityViewService%3COrder%3E`）；目标不存在或 URI 无效时返回 MCP `Invalid params` 错误。服务端也可注册自定义工具/资源/技能（同名覆盖内置），实际以 `tools/list`、`resources/list` 与 `resources/templates/list` 返回为准。
 
 ## 3. 推荐调用流程与安全约束
 
@@ -872,6 +876,49 @@ null
   "Where": {"==": [{"#": "Id"}, {"@": 123}]}
 }
 ```
+
+**NextSelects 集合运算（完整 `SelectExpr`，用于 `liteorm_query_dynamic` 或 `validate` 的 `query` 模式）：**
+
+- 根 `SelectExpr` 使用 `$select` + `Selects`，并可通过 `NextSelects` 数组追加集合运算分支。
+- `NextSelects` 每个元素都是完整的 `SelectExpr`（包含自己的 `$select` 源片段和 `Selects`），并带 `SetType` 属性。
+- `SetType` 取值（字符串，大小写不敏感）：`UnionAll`（默认，省略时即 `UnionAll`）、`Union`、`Intersect`、`Except`；表示当前分支与前一个查询之间的集合运算符（Oracle 的 `Except` 映射为 `MINUS`）。
+- 各分支的投影列数量、顺序和类型必须兼容；分支 `$table` 使用完整实体类型名，并显式指定 `$from`。
+- 分页 `Section` 放在根查询源片段中；所有分支的 `Selects` 投影项总数计入 `MaxSelectItems`；`includeTotal` 按根查询 `Where` 统计。
+
+```json
+{
+  "name": "liteorm_query_dynamic",
+  "arguments": {
+    "entity": "Order",
+    "selectExpr": {
+      "$select": {
+        "$section": {
+          "$from": {"$table": "MyApp.Models.Order"},
+          "Skip": 0,
+          "Take": 50
+        }
+      },
+      "Selects": [
+        {"Alias": "Code", "Value": {"#": "OrderNo"}}
+      ],
+      "NextSelects": [
+        {
+          "$select": {"$from": {"$table": "MyApp.Models.Refund"}},
+          "Selects": [{"Alias": "Code", "Value": {"#": "RefundNo"}}],
+          "SetType": "UnionAll"
+        },
+        {
+          "$select": {"$from": {"$table": "MyApp.Models.Adjustment"}},
+          "Selects": [{"Alias": "Code", "Value": {"#": "AdjustmentNo"}}],
+          "SetType": "Except"
+        }
+      ]
+    }
+  }
+}
+```
+
+多分支按数组顺序依次组合：`第一分支 + SetType1 + 第二分支 + SetType2 + 第三分支 ...`。分页 `Section` 放在根查询源片段中，MCP 会按整体结果截断；当前 SQL 生成不支持在集合运算根/分支中设置 `OrderBy`（会生成在 UNION 之前），如需排序请在客户端处理或改用单查询。
 
 ### 4.6 内置函数完整参考
 

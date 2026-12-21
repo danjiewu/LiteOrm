@@ -139,8 +139,6 @@ namespace LiteOrm.Common
                     SqlColumn? refColumn = column.Table?.View.GetColumn(propertyName);
                     if (refColumn != null) 
                         return refColumn.ToSql(context);
-                    else if (!context.SingleTable && context.DefaultTableAliasName != null)
-                        return $"{context.SqlBuilder.ToSqlName(context.DefaultTableAliasName)}.{context.SqlBuilder.ToSqlName(propertyName)}";
                     else
                         return context.SqlBuilder.ToSqlName(propertyName);
                 });

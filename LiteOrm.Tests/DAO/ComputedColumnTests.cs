@@ -255,5 +255,69 @@ namespace LiteOrm.Tests
             Assert.Contains("100", sql);
             Assert.Contains("+", sql);
         }
+
+        /// <summary>
+        /// PropertyExpr 未匹配到列元数据时不自动补上下文默认表别名，显式指定的表别名仍保留。
+        /// </summary>
+        [Fact]
+        public void PropertyExpr_UnmatchedColumn_DoesNotAddDefaultAlias()
+        {
+            var table = new AttributeTableInfoProvider().GetTableDefinition(typeof(ComputedExprModel))!;
+            var context = new SqlBuildContext(SQLiteBuilder.Instance, table, "T0", null) { SingleTable = false };
+
+            Assert.Equal("\"T0\".\"Price\"", Expr.Prop("Price").ToSql(context));
+            Assert.Equal("\"Unknown\"", Expr.Prop("Unknown").ToSql(context));
+            Assert.Equal("\"u\".\"Unknown\"", Expr.Prop("u", "Unknown").ToSql(context));
+        }
+
+        /// <summary>
+        /// 字符串形式 Expression 的占位符未匹配到列时不自动补默认表别名。
+        /// </summary>
+        [Fact]
+        public void ComputedColumn_Expression_UnmatchedPlaceholder_DoesNotAddDefaultAlias()
+        {
+            var table = new AttributeTableInfoProvider().GetTableDefinition(typeof(ComputedExprModel))!;
+            var totalCol = table.Columns.First(c => c.Name == "Total");
+            totalCol.Expression = "{Price} * {Unknown}";
+
+            var context = new SqlBuildContext(SQLiteBuilder.Instance, table, "T0", null) { SingleTable = false };
+            var sb = new ValueStringBuilder();
+            totalCol.RenderComputedExpression(ref sb, context);
+            string sql = sb.ToString();
+            sb.Dispose();
+
+            Assert.Contains("\"T0\".\"Price\"", sql);
+            Assert.Contains("\"Unknown\"", sql);
+            Assert.DoesNotContain("\"T0\".\"Unknown\"", sql);
+        }
+
+        /// <summary>
+        /// Expr 树形式 ExpressionExpr 中未匹配的属性不自动补默认表别名，显式指定的表别名仍保留。
+        /// </summary>
+        [Fact]
+        public void ComputedColumn_ExpressionExpr_UnmatchedProperty_DoesNotAddDefaultAlias()
+        {
+            var table = new AttributeTableInfoProvider().GetTableDefinition(typeof(ComputedExprModel))!;
+            var totalCol = table.Columns.First(c => c.Name == "Total");
+            totalCol.ExpressionExpr = Expr.Prop("Price") * Expr.Prop("Unknown");
+
+            var context = new SqlBuildContext(SQLiteBuilder.Instance, table, "T0", null) { SingleTable = false };
+            var sb = new ValueStringBuilder();
+            totalCol.RenderComputedExpression(ref sb, context);
+            string sql = sb.ToString();
+            sb.Dispose();
+
+            Assert.Contains("\"T0\".\"Price\"", sql);
+            Assert.Contains("\"Unknown\"", sql);
+            Assert.DoesNotContain("\"T0\".\"Unknown\"", sql);
+
+            totalCol.ExpressionExpr = Expr.Prop("u", "Unknown");
+            sb = new ValueStringBuilder();
+            totalCol.RenderComputedExpression(ref sb, context);
+            sql = sb.ToString();
+            sb.Dispose();
+
+            Assert.Equal("(\"u\".\"Unknown\")", sql);
+        }
     }
 }

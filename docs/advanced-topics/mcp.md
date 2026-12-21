@@ -217,7 +217,18 @@ app.MapLiteOrmMcp("/mcp");
 
 该工具只反序列化并按模式校验表达式语法/结构（以及可选的实体存在性），不生成或执行 SQL，也不校验列名/属性名；列名需对照 `liteorm_describe_entity` 的 `columns[].propertyName`。Expr 极简格式示例还可通过资源 `liteorm://expr-format` 获取。
 
-### 3.3 数据访问
+### 3.3 技能（只读）
+
+技能是 MCP 服务端提供的在线使用指南，客户端可通过工具或资源按需获取，便于 AI 助手了解推荐工作流、Expr 用法与安全约束。
+
+| 工具 | 必填参数 | 可选参数 | 返回内容 |
+|-|-|-|-|
+| `liteorm_list_skills` | 无 | 无 | `skills[]`：`name`、`title`、`description`、`mimeType` |
+| `liteorm_get_skill` | `name` | 无 | `name`、`title`、`description`、`mimeType`、`content`（技能文本内容） |
+
+内置基础技能 `liteorm-basic` 覆盖实体结构发现、Expr 校验、查询流程以及写工具/服务调用的安全使用约定；可通过资源 `liteorm://skills/{name}` 直接读取 Markdown 内容。技能列表与读取同样支持自定义扩展（见 [5.1 自定义工具、资源与技能](#51-自定义工具资源与技能)）。
+
+### 3.4 数据访问
 
 | 工具 | 写操作 | 参数 | 返回 |
 |-|-|-|-|
@@ -243,7 +254,7 @@ app.MapLiteOrmMcp("/mcp");
 - **实体 JSON**：默认使用 `JsonSerializerDefaults.Web`（camelCase 输出、大小写不敏感读取），与实体属性名对应；`liteorm_get` 的主键值按主键属性的 CLR 类型反序列化，复合主键按主键列顺序传数组。
 - **错误返回**：参数/业务错误以 `isError = true` 的工具结果返回，`content[0].text` 为 `message`，`structuredContent` 为 `McpToolError` 错误对象（`{ errorCode, message, hint?, field? }`；`errorCode` 约定为 `invalid_argument`（`field` 标识出错参数）、`not_found`、`forbidden`、`tool_disabled`、`output_too_large`、`ambiguous`、`operation_not_allowed`、`internal_error`）；未知工具等协议级错误按 SDK JSON-RPC 错误返回。
 
-### 3.4 工具调用示例（只读查询流程）
+### 3.5 工具调用示例（只读查询流程）
 
 使用 MCP C# SDK 先发现实体、查看结构、校验 Expr、执行查询：
 
@@ -329,9 +340,11 @@ var invocation = await client.CallToolAsync(new CallToolRequestParams
 | `liteorm://relations/{entity}` | 实体正向/反向关联关系（等同 `liteorm_describe_entity_relations`） |
 | `liteorm://services` | 服务目录摘要（等同 `liteorm_list_services`） |
 | `liteorm://services/{service}` | 服务结构（等同 `liteorm_describe_service`） |
+| `liteorm://skills` | 技能目录摘要（等同 `liteorm_list_skills`，`application/json`） |
+| `liteorm://skills/{name}` | 指定技能的文本内容（等同 `liteorm_get_skill` 的 `content`，`text/markdown`） |
 | `liteorm://expr-format` | Expr JSON 极简格式说明与示例（`text/plain`，含属性/变量/逻辑/函数/`$select`/`$update` 等极简示例） |
 
-内置资源共 6 个：`resources/list` 返回 3 个精确资源（`entities`、`services`、`expr-format`），`resources/templates/list` 返回 3 个模板（`entities/{entity}`、`relations/{entity}`、`services/{service}`）；`resources/read` 返回文本（`contents[0].text`），`expr-format` 为 `text/plain`，其余为 `application/json`。资源读取失败（实体不存在等）按 `-32602` 参数错误返回；读取输出超过 `MaxOutputCharacters` 时返回 `output_too_large` 协议错误（消息包含 `MaxOutputCharacters`）而不截断。可通过 `LiteOrmMcpOptions.Resources` / `AddResource` 注册自定义资源，同名 URI/模板覆盖内置资源。资源列表/模板暴露不按 `ToolFilter` 过滤，但内置资源通过网关读方法实现，因此读取时同样受对应工具名筛选约束（例如禁用 `liteorm_list_entities` 后读取 `liteorm://entities` 会返回 `tool_disabled` 错误）。
+内置资源共 8 个：`resources/list` 返回 4 个精确资源（`entities`、`services`、`skills`、`expr-format`），`resources/templates/list` 返回 4 个模板（`entities/{entity}`、`relations/{entity}`、`services/{service}`、`skills/{name}`）；`resources/read` 返回文本（`contents[0].text`），`expr-format` 为 `text/plain`，`skills/{name}` 为 `text/markdown`，其余为 `application/json`。资源读取失败（实体不存在、技能不存在等）按 `-32602` 参数错误返回；读取输出超过 `MaxOutputCharacters` 时返回 `output_too_large` 协议错误（消息包含 `MaxOutputCharacters`）而不截断。可通过 `LiteOrmMcpOptions.Resources` / `AddResource` 注册自定义资源，同名 URI/模板覆盖内置资源。资源列表/模板暴露不按 `ToolFilter` 过滤，但内置资源通过网关读方法实现，因此读取时同样受对应工具名筛选约束（例如禁用 `liteorm_list_entities` 后读取 `liteorm://entities` 会返回 `tool_disabled` 错误）。
 
 ## 五、配置项
 
@@ -340,7 +353,7 @@ var invocation = await client.CallToolAsync(new CallToolRequestParams
 | 选项 | 默认值 | 说明 |
 |-|-|-|
 | `ServerName` | `liteorm-mcp` | MCP `serverInfo.name` |
-| `ServerVersion` | 程序集版本（如 `8.2.8`） | MCP `serverInfo.version` |
+| `ServerVersion` | 程序集版本（如 `8.2.9`） | MCP `serverInfo.version` |
 | `Instructions` | 内置精简引导说明 | 返回给客户端的 `initialize.instructions`；可覆盖，设为 `null` 关闭 |
 | `Assemblies` | 调用方程序集 | 扫描 `[Table]` / `[Service]` 的程序集 |
 | `EntityTypes` | 无 | 显式指定实体类型，避免全程序集扫描 |
@@ -351,6 +364,7 @@ var invocation = await client.CallToolAsync(new CallToolRequestParams
 | `ToolFilter` | `null` | `Func<string, bool>?` 工具筛选委托：按工具名决定是否暴露与允许调用；`null` 时只读（放行内置只读工具与自定义工具，拒绝内置写工具和 `liteorm_service_invoke`）；工具暴露与所有网关方法（含读、写与服务调用）的调用守卫共用该判断；仅静态筛选，不提供按请求授权 |
 | `Tools` | 空集合 | 自定义 MCP 工具定义集合（`LiteOrmMcpToolDefinition`），可用 `AddTool` 添加；同名工具覆盖内置工具 |
 | `Resources` | 空集合 | 自定义 MCP 资源定义集合（`LiteOrmMcpResourceDefinition`），可用 `AddResource` 添加；同名资源覆盖内置资源 |
+| `Skills` | 空集合 | 自定义 MCP 技能定义集合（`LiteOrmMcpSkillDefinition`），可用 `AddSkill` 添加；同名技能覆盖内置技能 |
 | `MaxRows` | `200` | 单次查询最大返回行数上限；同时约束 `liteorm_query_dynamic`；必须为正整数，注册时校验 |
 | `MaxSelectItems` | `64` | 动态查询 `SelectExpr` 允许的最大投影项数量（含 `NextSelects`）；必须为正整数，注册时校验 |
 | `MaxOutputCharacters` | `1000000` | 所有数据工具（`liteorm_query` / `liteorm_query_dynamic` / `liteorm_count` / `liteorm_get`）与资源读取输出序列化后的最大字符数，超限返回 `output_too_large` 错误而不截断；必须为正整数，注册时校验 |
@@ -389,9 +403,9 @@ builder.Services.AddLiteOrmMcp(options =>
 - 工具暴露与所有网关方法（含元数据/查询/计数/单条读取等读方法、写方法、服务调用）守卫共用同一筛选；未通过筛选的工具不出现在 `tools/list`，直接调用对应网关方法也会抛出 `McpToolException`（`errorCode = tool_disabled`）。默认只读时所有读工具仍可正常调用。
 - CLI 的 `--allow-write` 等价于在本机 stdio 宿主中设置 `ToolFilter = _ => true`；没有单独的 `--allow-service-invoke`。
 
-### 5.1 自定义工具与资源
+### 5.1 自定义工具、资源与技能
 
-可通过 `LiteOrmMcpOptions.Tools` / `Resources`（或 `AddTool` / `AddResource`）注册自定义工具与资源，同名定义覆盖内置定义；自定义工具在 `ToolFilter = null` 时默认可用（配置 `ToolFilter` 后同样受其按名称约束）。处理器可通过 `LiteOrmMcpToolContext.Services` / `LiteOrmMcpResourceContext.Services` 解析宿主 DI 服务（需由 `AddLiteOrmMcp` 或 `RunStdioAsync` 宿主传入服务提供者）；每次工具调用/资源读取都会创建独立异步 DI 作用域，`Services` 为该作用域内的服务提供者（仅在处理器执行期间有效），可安全解析 scoped 服务，调用结束后自动释放：
+可通过 `LiteOrmMcpOptions.Tools` / `Resources` / `Skills`（或 `AddTool` / `AddResource` / `AddSkill`）注册自定义工具、资源与技能，同名定义覆盖内置定义；自定义工具在 `ToolFilter = null` 时默认可用（配置 `ToolFilter` 后同样受其按名称约束）。处理器可通过 `LiteOrmMcpToolContext.Services` / `LiteOrmMcpResourceContext.Services` / `LiteOrmMcpSkillContext.Services` 解析宿主 DI 服务（需由 `AddLiteOrmMcp` 或 `RunStdioAsync` 宿主传入服务提供者）；每次工具调用/资源读取/技能读取都会创建独立异步 DI 作用域，`Services` 为该作用域内的服务提供者（仅在处理器执行期间有效），可安全解析 scoped 服务，调用结束后自动释放：
 
 ```csharp
 using System.Text.Json.Nodes;
@@ -429,11 +443,19 @@ builder.Services.AddLiteOrmMcp(options =>
             return await orders.GetSummaryAsync(ctx.Variables["orderNo"], ct);
         },
     });
+    options.AddSkill(new LiteOrmMcpSkillDefinition
+    {
+        Name = "order-guide",
+        Title = "Order Guide",
+        Description = "Order data conventions for AI assistants",
+        Content = "# Order Guide\nUse liteorm_list_entities to find the Order entity before querying.",
+    });
 });
 ```
 
 - `LiteOrmMcpToolDefinition`：`Name`、`Description`、`InputSchema`（`JsonObject`）、`Handler`。
 - `LiteOrmMcpResourceDefinition`：`Uri`（支持 `{var}` 模板变量）、`Name`、`Title`、`Description`、`MimeType`、`Handler`。
+- `LiteOrmMcpSkillDefinition`：`Name`、`Title`、`Description`、`Content`、`MimeType`（默认 `text/markdown`）、`Handler`（可选动态内容委托，返回技能文本）；`LiteOrmMcpSkillContext`：`Name`、`Services`（当前读取作用域的服务提供者）。
 - `LiteOrmMcpToolContext`：`Arguments`、`Services`（`IServiceProvider?`，当前调用作用域的服务提供者）、`CancellationToken`；`LiteOrmMcpResourceContext`：`Uri`、`Variables`、`Services`（当前读取作用域的服务提供者）。作用域在处理器返回后释放，不要将 `Services` 或作用域内实例泄漏到处理器返回值之外。
 - 处理器返回值可为可 JSON 序列化对象、`JsonNode`、`JsonElement` 或文本；`ILiteOrmMcpGateway` 仍可在 DI 中替换或包装（如添加遥测/策略）。
 
@@ -531,8 +553,8 @@ builder.Services.AddLiteOrmMcp(options =>
 | 协议版本协商 | SDK `initialize` | 实现 `2026-07-28` 规范并兼容旧版 `initialize` 握手（如 `2025-06-18`） |
 | 服务端信息 | `serverInfo` / `instructions` | 由 `LiteOrmMcpOptions.ServerName` / `ServerVersion` / `Instructions` 映射到 SDK `McpServerOptions`；`Instructions` 默认提供精简引导，可覆盖或设为 `null` 关闭 |
 | 能力声明 | SDK `capabilities.tools`、`capabilities.resources` | 由 SDK 依据已注册的工具/资源处理器生成 |
-| 工具 | `tools/list`、`tools/call` | 内置 15 个工具与自定义工具合并（同名覆盖），按 `ToolFilter` 筛选暴露；保留手工编写的 JSON Schema；结果返回 `content[0].text`（格式化 JSON）、`structuredContent`（对象）与 `isError`，错误对象为 `McpToolError { errorCode, message, hint?, field? }` |
-| 资源 | `resources/list`、`resources/templates/list`、`resources/read` | 内置 6 个资源（3 个精确资源 + 3 个模板），与自定义资源合并（同名覆盖）：`liteorm://entities`、`liteorm://services`、`liteorm://expr-format` 及 `liteorm://entities/{entity}`、`liteorm://relations/{entity}`、`liteorm://services/{service}` |
+| 工具 | `tools/list`、`tools/call` | 内置 17 个工具与自定义工具合并（同名覆盖），按 `ToolFilter` 筛选暴露；保留手工编写的 JSON Schema；结果返回 `content[0].text`（格式化 JSON）、`structuredContent`（对象）与 `isError`，错误对象为 `McpToolError { errorCode, message, hint?, field? }` |
+| 资源 | `resources/list`、`resources/templates/list`、`resources/read` | 内置 8 个资源（4 个精确资源 + 4 个模板），与自定义资源合并（同名覆盖）：`liteorm://entities`、`liteorm://services`、`liteorm://skills`、`liteorm://expr-format` 及 `liteorm://entities/{entity}`、`liteorm://relations/{entity}`、`liteorm://services/{service}`、`liteorm://skills/{name}` |
 | 协议错误 | SDK `McpProtocolException` | 未知工具等参数错误按 SDK 标准 JSON-RPC 错误返回；工具业务执行错误仍以 `result.isError=true` 返回 |
 
 双传输语义：
@@ -546,13 +568,15 @@ builder.Services.AddLiteOrmMcp(options =>
 
 | 文件 | 职责 |
 |-|-|
-| `LiteOrmMcpOptions.cs` | 选项：`ServerName`、`ServerVersion`、`Instructions`、`Assemblies`、`EntityTypes`、`EntityFilter`、`ServiceFilter`、`MethodFilter`、`UseGlobalType`、`ToolFilter`、`Tools`、`Resources`、`MaxRows`、`MaxSelectItems`、`MaxOutputCharacters`、`JsonSerializerOptions`；`Clone` 复制 `UseGlobalType`、`ToolFilter`、`Tools`、`Resources` 等；`MaxRows`/`MaxSelectItems`/`MaxOutputCharacters` 注册时校验为正数 |
-| `LiteOrmMcpServerBuilder.cs` | 不依赖 DI 的装配辅助：`Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider? services = null)` 设置服务信息/指令并注册工具/资源处理器（传入宿主服务供自定义工具/资源解析 DI），供 Server 宿主与 CLI 共用 |
+| `LiteOrmMcpOptions.cs` | 选项：`ServerName`、`ServerVersion`、`Instructions`、`Assemblies`、`EntityTypes`、`EntityFilter`、`ServiceFilter`、`MethodFilter`、`UseGlobalType`、`ToolFilter`、`Tools`、`Resources`、`Skills`、`MaxRows`、`MaxSelectItems`、`MaxOutputCharacters`、`JsonSerializerOptions`；`Clone` 复制 `UseGlobalType`、`ToolFilter`、`Tools`、`Resources`、`Skills` 等；`MaxRows`/`MaxSelectItems`/`MaxOutputCharacters` 注册时校验为正数 |
+| `LiteOrmMcpServerBuilder.cs` | 不依赖 DI 的装配辅助：`Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider? services = null)` 设置服务信息/指令并注册工具/资源处理器（传入宿主服务供自定义工具/资源/技能解析 DI），供 Server 宿主与 CLI 共用 |
 | `Extensibility/LiteOrmMcpDefinitions.cs` | 可扩展契约（命名空间 `LiteOrm.Mcp`）：`LiteOrmMcpToolDefinition`、`LiteOrmMcpResourceDefinition`、`LiteOrmMcpToolContext`、`LiteOrmMcpResourceContext` |
+| `Extensibility/LiteOrmMcpSkillDefinitions.cs` | 技能可扩展契约与 DTO（命名空间 `LiteOrm.Mcp`）：`LiteOrmMcpSkillDefinition`、`LiteOrmMcpSkillContext`、`SkillSummaryDto`、`SkillListResponse`、`SkillContentResponse` |
 | `Gateway/McpContracts.cs` | `ILiteOrmMcpGateway` 契约与全部请求/响应 DTO（`[Service(Name = nameof(ILiteOrmMcpGateway))]`、`[ServicePermission(false)]`）；JSON 字段统一为 `JsonElement`/`JsonElement?`（无 `Json` 后缀）；含 `McpToolError` 错误 DTO |
-| `Serialization/LiteOrmMcpJsonContext.cs` | 契约 DTO 的源生成 `JsonSerializerContext`（覆盖全部请求/响应/嵌套 DTO），供工具、资源、CLI 远程调用与输出序列化在 NativeAOT 下使用 |
-| `Tools/LiteOrmMcpTools.cs` | 内置 15 个 MCP 工具与自定义工具合并注册（同名覆盖）、手工 JSON Schema、按 `ToolFilter` 过滤暴露、工具名字典查找、缓存工具列表、每次调用创建独立 `AsyncServiceScope`、`ListToolsHandler` / `CallToolHandler` 适配与结构化错误 `McpToolError` 构造（按 `JsonTypeInfo` 序列化） |
-| `Tools/LiteOrmMcpResources.cs` | 内置 6 个资源（`entities`、`services`、`expr-format` 及实体/关联关系/服务模板）与自定义资源合并注册（同名覆盖）、模板正则预编译缓存、每次读取创建独立 `AsyncServiceScope`、输出字符数限制及 `ListResourcesHandler` / `ListResourceTemplatesHandler` / `ReadResourceHandler` 适配（按 `JsonTypeInfo` 序列化） |
+| `Serialization/LiteOrmMcpJsonContext.cs` | 契约 DTO 的源生成 `JsonSerializerContext`（覆盖全部请求/响应/嵌套 DTO 及技能 DTO），供工具、资源、CLI 远程调用与输出序列化在 NativeAOT 下使用 |
+| `Tools/LiteOrmMcpSkills.cs` | 内置技能（`liteorm-basic`）与自定义技能合并目录（同名覆盖）、名称校验与查找、技能内容读取（支持静态 `Content` 或动态 `Handler`） |
+| `Tools/LiteOrmMcpTools.cs` | 内置 17 个 MCP 工具与自定义工具合并注册（同名覆盖）、手工 JSON Schema、按 `ToolFilter` 过滤暴露、工具名字典查找、缓存工具列表、每次调用创建独立 `AsyncServiceScope`、`ListToolsHandler` / `CallToolHandler` 适配与结构化错误 `McpToolError` 构造（按 `JsonTypeInfo` 序列化） |
+| `Tools/LiteOrmMcpResources.cs` | 内置 8 个资源（`entities`、`services`、`skills`、`expr-format` 及实体/关联关系/服务/技能模板）与自定义资源合并注册（同名覆盖）、模板正则预编译缓存、每次读取创建独立 `AsyncServiceScope`、输出字符数限制及 `ListResourcesHandler` / `ListResourceTemplatesHandler` / `ReadResourceHandler` 适配（按 `JsonTypeInfo` 序列化） |
 | `Tools/LiteOrmMcpArguments.cs` | 工具入参访问器（字符串/整数/布尔/数组/OrderBy/JSON 值，供内置与自定义工具使用）；参数校验异常携带 `field` |
 | `Tools/McpToolException.cs` | 结构化工具异常 `McpToolException`（`errorCode`/`hint`/`field`）与参数校验异常 `LiteOrmMcpValidationException`（`field`），映射到 `McpToolError` |
 
@@ -603,7 +627,7 @@ await provider.RunStdioAsync();
 `AddLiteOrmMcpGateway` 会额外执行 `TypeResolverHelper.Register(nameof(ILiteOrmMcpGateway), typeof(ILiteOrmMcpGateway))`，确保 `RemoteServiceDispatcher` 的 `ITypeNameResolver` 能按服务名解析网关接口；同时将 `LiteOrmMcpService` 注册为单例，每次网关调用内部通过 `IServiceScopeFactory.CreateAsyncScope()` 获取 `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>`，避免跨调用共享会话。
 
 - 扩展 API：`LiteOrmMcpServerBuilder.Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider? services = null)` 可传入宿主服务提供者，并校验 `MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` 为正数；自定义工具/资源通过 `ctx.Services` 解析业务服务，每次调用创建独立异步 DI 作用域并在结束后释放；`AddLiteOrmMcp` 与 `RunStdioAsync` 已自动传入宿主服务（非 DI 的自建 stdio 宿主可显式传入或让 `Services` 为 `null`）。
-- 自定义工具/资源：通过 `LiteOrmMcpOptions.Tools` / `Resources` 或 `AddTool` / `AddResource` 注册，同名覆盖内置定义；示例见 [5.1 自定义工具与资源](#51-自定义工具与资源)。
+- 自定义工具/资源/技能：通过 `LiteOrmMcpOptions.Tools` / `Resources` / `Skills` 或 `AddTool` / `AddResource` / `AddSkill` 注册，同名覆盖内置定义；示例见 [5.1 自定义工具、资源与技能](#51-自定义工具资源与技能)。
 - 网关替换：`ILiteOrmMcpGateway` 仍可在 DI 中替换或包装，例如 `services.AddSingleton<ILiteOrmMcpGateway>(sp => new WrappingGateway(sp.GetRequiredService<LiteOrmMcpService>()));`。
 
 ### 9.2 网关契约与远程传输
@@ -617,7 +641,7 @@ await provider.RunStdioAsync();
 
 ## 十、扩展与演进
 
-- **Prompts 能力**：SDK 已支持 prompts 原语，可通过 `McpServerOptions.PromptCollection` / `WithPrompts` 增加 `prompts/list` / `prompts/get`，预置如“根据实体结构生成 Expr 查询”“排查慢查询 SQL”等模板（当前 LiteOrm 业务侧保留现有 15 个内置工具与 6 个内置资源（3 个精确资源 + 3 个模板），不伪造业务 prompts；宿主可通过自定义工具/资源扩展，见 5.1）。
+- **Prompts 能力**：SDK 已支持 prompts 原语，可通过 `McpServerOptions.PromptCollection` / `WithPrompts` 增加 `prompts/list` / `prompts/get`，预置如“根据实体结构生成 Expr 查询”“排查慢查询 SQL”等模板（当前 LiteOrm 业务侧保留现有 17 个内置工具与 8 个内置资源（4 个精确资源 + 4 个模板），不伪造业务 prompts；宿主可通过自定义工具/资源/技能扩展，见 5.1）。
 - **聚合查询**：在 MCP 中增加聚合表达式（`GROUP BY`/`HAVING`/聚合函数）的便捷参数或独立的聚合查询工具。
 - **更多远程能力**：`RemoteLiteOrmMcpGateway` 直接基于 `HttpClient` 实现远程调用 JSON 协议，可扩展自定义传输（如 gRPC/命名管道）或增加流式推送；需要供多客户端复用时，可从 `LiteOrm.Cli` 抽离为独立包 `LiteOrm.Mcp.Remote`。
 - **HTTP 增强**：可按需在 `LiteOrm.Remote.Server` 的 `WithHttpTransport` 中切换有状态会话、SSE 与 SDK 认证/授权过滤器。

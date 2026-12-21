@@ -505,11 +505,17 @@ namespace LiteOrm.Remote.Server
 
             var maxRows = _options.MaxRows;
             var effectiveSelectExpr = (SelectExpr)selectExpr.Clone();
+            var hasNextSelects = effectiveSelectExpr.NextSelects is { Count: > 0 };
             var originalSection = FindSection(effectiveSelectExpr.Source);
             var requestedTake = originalSection?.Take ?? 0;
             var skip = Math.Max(0, originalSection?.Skip ?? 0);
             var take = requestedTake > 0 ? Math.Min(requestedTake, maxRows) : maxRows;
-            if (originalSection is null)
+            if (hasNextSelects)
+            {
+                // 集合查询分支前无法直接追加根查询的 LIMIT/Section，先移除根 Section，查询后按 skip/take 截断。
+                effectiveSelectExpr.Source = RemoveSection(effectiveSelectExpr.Source);
+            }
+            else if (originalSection is null)
             {
                 effectiveSelectExpr.Source = new SectionExpr(effectiveSelectExpr.Source, skip, take);
             }
@@ -528,6 +534,10 @@ namespace LiteOrm.Remote.Server
             else
             {
                 items = await InvokeSearchAsAsync(scope.ServiceProvider, queryType, resultType, effectiveSelectExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
+            }
+            if (hasNextSelects)
+            {
+                items = SliceItems(items, skip, take);
             }
 
             int? total = null;
@@ -550,6 +560,47 @@ namespace LiteOrm.Remote.Server
 
         private static int CountSelectItems(SelectExpr selectExpr)
             => (selectExpr.Selects?.Count ?? 0) + (selectExpr.NextSelects?.Sum(CountSelectItems) ?? 0);
+
+        private static SqlSegment? RemoveSection(SqlSegment? segment)
+        {
+            switch (segment)
+            {
+                case null:
+                    return null;
+                case SectionExpr section:
+                    return RemoveSection(section.Source);
+                case WhereExpr where:
+                    var whereClone = (WhereExpr)where.Clone();
+                    whereClone.Source = RemoveSection(where.Source);
+                    return whereClone;
+                case GroupByExpr group:
+                    var groupClone = (GroupByExpr)group.Clone();
+                    groupClone.Source = RemoveSection(group.Source);
+                    return groupClone;
+                case HavingExpr having:
+                    var havingClone = (HavingExpr)having.Clone();
+                    havingClone.Source = RemoveSection(having.Source);
+                    return havingClone;
+                case OrderByExpr order:
+                    var orderClone = (OrderByExpr)order.Clone();
+                    orderClone.Source = RemoveSection(order.Source);
+                    return orderClone;
+                default:
+                    return segment;
+            }
+        }
+
+        private static IList SliceItems(IList items, int skip, int take)
+        {
+            if (skip == 0 && items.Count <= take) return items;
+            var itemType = items.GetType().IsGenericType ? items.GetType().GetGenericArguments()[0] : typeof(object);
+            var sliced = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(itemType))!;
+            for (int i = skip; i < items.Count && sliced.Count < take; i++)
+            {
+                sliced.Add(items[i]);
+            }
+            return sliced;
+        }
 
         private static async Task<IList> InvokeSearchAsAsync(
             IServiceProvider serviceProvider,

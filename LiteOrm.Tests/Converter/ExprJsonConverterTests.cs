@@ -442,6 +442,50 @@ namespace LiteOrm.Common.UnitTests
         }
 
         [Fact]
+        public void SerializeAndDeserialize_SelectExpr_WithNextSelects_RoundTrips()
+        {
+            var expr = new SelectExpr(new FromExpr(typeof(string)), Expr.Prop("Name").As("Code"));
+            expr.NextSelects.Add(new SelectExpr(new FromExpr(typeof(string)), Expr.Prop("Age").As("Code"))
+            {
+                SetType = SelectSetType.UnionAll
+            });
+            expr.NextSelects.Add(new SelectExpr(new FromExpr(typeof(string)), Expr.Prop("Id").As("Code"))
+            {
+                SetType = SelectSetType.Except
+            });
+
+            var json = JsonSerializer.Serialize<Expr>(expr);
+            Assert.Contains("\"NextSelects\"", json);
+            Assert.Contains("\"SetType\":\"Except\"", json);
+
+            var result = Assert.IsType<SelectExpr>(JsonSerializer.Deserialize<Expr>(json));
+            Assert.Equal(2, result.NextSelects.Count);
+            Assert.Equal(SelectSetType.UnionAll, result.NextSelects[0].SetType);
+            Assert.Equal(SelectSetType.Except, result.NextSelects[1].SetType);
+            Assert.Equal(expr, result);
+        }
+
+        [Fact]
+        public void Deserialize_SelectExpr_WithNextSelects_FromJson()
+        {
+            const string json = """
+                {
+                  "$select": {"$from": {"$table": "System.String"}},
+                  "Selects": [{"Alias":"Code","Value":{"#":"Name"}}],
+                  "NextSelects": [
+                    {"$select":{"$from":{"$table":"System.String"}},"Selects":[{"Alias":"Code","Value":{"#":"Age"}}],"SetType":"Union"},
+                    {"$select":{"$from":{"$table":"System.String"}},"Selects":[{"Alias":"Code","Value":{"#":"Id"}}],"SetType":"Intersect"}
+                  ]
+                }
+                """;
+
+            var result = Assert.IsType<SelectExpr>(JsonSerializer.Deserialize<Expr>(json));
+            Assert.Equal(2, result.NextSelects.Count);
+            Assert.Equal(SelectSetType.Union, result.NextSelects[0].SetType);
+            Assert.Equal(SelectSetType.Intersect, result.NextSelects[1].SetType);
+        }
+
+        [Fact]
         public void SerializeAndDeserialize_SelectItemExpr_RoundTrips()
         {
             var expr = new SelectItemExpr(Expr.Prop("Name"), "UserName");

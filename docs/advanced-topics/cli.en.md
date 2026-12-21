@@ -292,7 +292,7 @@ Example client configuration:
 ```
 
 - stdout carries only MCP JSON-RPC; startup messages and logs go to stderr.
-- Without `--allow-write`, only the 10 read-only tools are exposed; with `--allow-write`, all 15 tools (data write tools and `liteorm_service_invoke`) are exposed, and actual calls remain subject to the server's `ToolFilter` (a custom `ToolFilter` also guards read tools; rejected errors contain the tool name and `tool_disabled`).
+- Without `--allow-write`, only the 12 read-only tools are exposed; with `--allow-write`, all 17 tools (data write tools and `liteorm_service_invoke`) are exposed, and actual calls remain subject to the server's `ToolFilter` (a custom `ToolFilter` also guards read tools; rejected errors contain the tool name and `tool_disabled`).
 - The protocol layer is provided by the SDK's `StdioServerTransport`; the server name is `liteorm-cli-mcp`.
 - For more MCP tool/resource configuration, see [MCP Service](./mcp.en.md).
 
@@ -355,7 +355,7 @@ liteorm-cli data get --entity User --id 1
 - The protocol layer comes from `ModelContextProtocol.Core` transitively via `LiteOrm.Mcp`: the CLI builds `McpServerOptions` through `LiteOrmMcpServerBuilder.Apply` and runs stdio using SDK `StdioServerTransport` and `McpServer.Create(...)`, without referencing `LiteOrm.Remote.Server`.
 - Remote calls and output use source-generated `LiteOrmMcpJsonContext` (`JsonSerializerIsReflectionEnabledByDefault=false`), so NativeAOT requires no reflection-based serialization.
 - Startup messages go to stderr; stdout carries only MCP JSON-RPC responses.
-- The tool list is determined by local `LiteOrmMcpOptions`: without `--allow-write`, only read-only tools are exposed; with `--allow-write`, all 15 tools (including `liteorm_service_invoke`) are exposed, and actual calls remain subject to the server's `ToolFilter` (a custom `ToolFilter` also guards read tools).
+- The tool list is determined by local `LiteOrmMcpOptions`: without `--allow-write`, only read-only tools are exposed; with `--allow-write`, all 17 tools (including `liteorm_service_invoke`) are exposed, and actual calls remain subject to the server's `ToolFilter` (a custom `ToolFilter` also guards read tools).
 
 ### 8.4 Tests and Verification
 

@@ -1,5 +1,15 @@
 # 变更日志 (Changelog)
 
+## v8.2.9 (2026-12-21)
+
+### 改进
+
+- **未匹配列不再自动补表别名**（`LiteOrm.Common`）：`PropertyExpr` 与计算列占位符未匹配到列时按原样输出列名，显式表别名仍保留。
+- **MCP 支持在线获取技能**（`LiteOrm.Mcp`）：新增 `liteorm_list_skills` / `liteorm_get_skill` 工具及 `liteorm://skills`、`liteorm://skills/{name}` 资源，内置基础技能 `liteorm-basic`（覆盖只读查询与 `NextSelects` 集合运算），并支持通过 `LiteOrmMcpOptions.AddSkill` 扩展或覆盖。
+- **Expr JSON 支持 `NextSelects` 集合运算**（`LiteOrm.Common`）：`SelectExpr` 的 `NextSelects` 与 `SetType` 支持极简 JSON 读写；MCP 动态查询支持集合运算并按整体结果分页截断。
+
+***
+
 ## v8.2.8 (2026-12-20)
 
 ### 破坏性变更

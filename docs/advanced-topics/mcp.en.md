@@ -217,7 +217,18 @@ Service method enumeration follows the same rules as `RemoteServiceDispatcher`: 
 
 The tool only deserializes and validates expression syntax/structure (plus optional entity existence) according to the mode; it does not generate or execute SQL and does not validate column names/property names—verify column names against `columns[].propertyName` from `liteorm_describe_entity`. Minimal Expr format examples are also available from the `liteorm://expr-format` resource.
 
-### 3.3 Data Access
+### 3.3 Skills (Read-only)
+
+Skills are online usage guides served by the MCP server. Clients can fetch them on demand through tools or resources so AI assistants can learn recommended workflows, Expr usage, and safety rules.
+
+| Tool | Required Parameters | Optional Parameters | Returns |
+|-|-|-|-|
+| `liteorm_list_skills` | none | none | `skills[]`: `name`, `title`, `description`, `mimeType` |
+| `liteorm_get_skill` | `name` | none | `name`, `title`, `description`, `mimeType`, `content` (skill text) |
+
+The built-in basic skill `liteorm-basic` covers schema discovery, Expr validation, querying, and safe usage of write tools and service invocation. Its Markdown content can also be read directly from the `liteorm://skills/{name}` resource. Skills support custom extension (see [5.1 Custom Tools, Resources, and Skills](#51-custom-tools-resources-and-skills)).
+
+### 3.4 Data Access
 
 | Tool | Writes | Parameters | Returns |
 |-|-|-|-|
@@ -243,7 +254,7 @@ Semantics:
 - **Entity JSON**: uses `JsonSerializerDefaults.Web` by default (camelCase output, case-insensitive input) matching entity property names; `liteorm_get` deserializes key values using the primary key properties' CLR types, and composite keys are passed as an array in primary key column order.
 - **Error results**: argument/business errors are returned as tool results with `isError = true`, where `content[0].text` is `message` and `structuredContent` is a `McpToolError` object (`{ errorCode, message, hint?, field? }`; `errorCode` values are `invalid_argument` (with `field` identifying the argument), `not_found`, `forbidden`, `tool_disabled`, `output_too_large`, `ambiguous`, `operation_not_allowed`, `internal_error`); protocol-level errors such as unknown tools follow SDK JSON-RPC error semantics.
 
-### 3.4 Tool Call Example (Read-only Query Flow)
+### 3.5 Tool Call Example (Read-only Query Flow)
 
 Using the MCP C# SDK to discover entities, inspect schema, validate Expr, and query:
 
@@ -329,9 +340,11 @@ The response shape is `{"result": <method return value>, "outArguments": [{"name
 | `liteorm://relations/{entity}` | Entity forward/reverse relationships (same as `liteorm_describe_entity_relations`) |
 | `liteorm://services` | Service catalog summary (same as `liteorm_list_services`) |
 | `liteorm://services/{service}` | Service schema (same as `liteorm_describe_service`) |
+| `liteorm://skills` | Skill catalog summary (same as `liteorm_list_skills`, `application/json`) |
+| `liteorm://skills/{name}` | Text content of the specified skill (same as `content` from `liteorm_get_skill`, `text/markdown`) |
 | `liteorm://expr-format` | Minimal Expr JSON format description and examples (`text/plain`, with minimal examples for properties/variables/logic/functions/`$select`/`$update`, etc.) |
 
-Built-in resources total 6: `resources/list` returns 3 exact resources (`entities`, `services`, `expr-format`) and `resources/templates/list` returns 3 templates (`entities/{entity}`, `relations/{entity}`, `services/{service}`). `resources/read` returns text (`contents[0].text`); `expr-format` is `text/plain` and the others are `application/json`. Resource read failures (such as a missing entity) return a `-32602` parameter error; reads exceeding `MaxOutputCharacters` return an `output_too_large` protocol error (with `MaxOutputCharacters` in the message) without truncating. Custom resources can be registered via `LiteOrmMcpOptions.Resources` / `AddResource`; a same-named URI/template overrides the built-in resource. Resource list/template exposure is not filtered by `ToolFilter`, but built-in resources call gateway read methods, so reads remain subject to the corresponding tool-name filter (for example, disabling `liteorm_list_entities` makes reading `liteorm://entities` return a `tool_disabled` error).
+Built-in resources total 8: `resources/list` returns 4 exact resources (`entities`, `services`, `skills`, `expr-format`) and `resources/templates/list` returns 4 templates (`entities/{entity}`, `relations/{entity}`, `services/{service}`, `skills/{name}`). `resources/read` returns text (`contents[0].text`); `expr-format` is `text/plain`, `skills/{name}` is `text/markdown`, and the others are `application/json`. Resource read failures (such as a missing entity or skill) return a `-32602` parameter error; reads exceeding `MaxOutputCharacters` return an `output_too_large` protocol error (with `MaxOutputCharacters` in the message) without truncating. Custom resources can be registered via `LiteOrmMcpOptions.Resources` / `AddResource`; a same-named URI/template overrides the built-in resource. Resource list/template exposure is not filtered by `ToolFilter`, but built-in resources call gateway read methods, so reads remain subject to the corresponding tool-name filter (for example, disabling `liteorm_list_entities` makes reading `liteorm://entities` return a `tool_disabled` error).
 
 ## 5. Options
 
@@ -340,7 +353,7 @@ Main `LiteOrmMcpOptions` settings:
 | Option | Default | Description |
 |-|-|-|
 | `ServerName` | `liteorm-mcp` | MCP `serverInfo.name` |
-| `ServerVersion` | Assembly version (e.g. `8.2.8`) | MCP `serverInfo.version` |
+| `ServerVersion` | Assembly version (e.g. `8.2.9`) | MCP `serverInfo.version` |
 | `Instructions` | Built-in concise guidance | `initialize.instructions` returned to clients; can be overridden or set to `null` to disable |
 | `Assemblies` | Caller assemblies | Assemblies scanned for `[Table]` / `[Service]` |
 | `EntityTypes` | none | Explicit entity types to avoid full assembly scanning |
@@ -351,6 +364,7 @@ Main `LiteOrmMcpOptions` settings:
 | `ToolFilter` | `null` | `Func<string, bool>?` tool filter: decides by tool name whether a tool is exposed and callable; `null` is read-only (allows built-in read-only tools and custom tools, denies built-in write tools and `liteorm_service_invoke`); tool exposure and all gateway method guards (reads, writes, and service invocation) share this filter; static filtering only, no per-request authorization |
 | `Tools` | empty | Custom MCP tool definitions (`LiteOrmMcpToolDefinition`); add via `AddTool`; same-named tools override built-in tools |
 | `Resources` | empty | Custom MCP resource definitions (`LiteOrmMcpResourceDefinition`); add via `AddResource`; same-named resources override built-in resources |
+| `Skills` | empty | Custom MCP skill definitions (`LiteOrmMcpSkillDefinition`); add via `AddSkill`; same-named skills override built-in skills |
 | `MaxRows` | `200` | Maximum rows returned per query; also caps `liteorm_query_dynamic`; must be a positive integer, validated at registration |
 | `MaxSelectItems` | `64` | Maximum number of select items allowed in a dynamic query `SelectExpr` (including `NextSelects`); must be a positive integer, validated at registration |
 | `MaxOutputCharacters` | `1000000` | Maximum serialized character count for all data tools (`liteorm_query` / `liteorm_query_dynamic` / `liteorm_count` / `liteorm_get`) and resource reads; exceeding returns `output_too_large` without truncating; must be a positive integer, validated at registration |
@@ -389,9 +403,9 @@ builder.Services.AddLiteOrmMcp(options =>
 - Tool exposure and all gateway method guards (metadata/query/count/get reads, writes, and service invocation) share the same filter; rejected tools do not appear in `tools/list`, and calling the corresponding gateway method directly throws `McpToolException` (`errorCode = tool_disabled`). In default read-only mode all read tools remain callable.
 - The CLI's `--allow-write` is equivalent to setting `ToolFilter = _ => true` in the local stdio host; there is no separate `--allow-service-invoke`.
 
-### 5.1 Custom Tools and Resources
+### 5.1 Custom Tools, Resources, and Skills
 
-Custom tools and resources can be registered via `LiteOrmMcpOptions.Tools` / `Resources` (or `AddTool` / `AddResource`); same-named definitions override built-in definitions. Custom tools are allowed by default when `ToolFilter = null` (and are still subject to `ToolFilter` once configured). Handlers can resolve host DI services through `LiteOrmMcpToolContext.Services` / `LiteOrmMcpResourceContext.Services` (host services are passed by `AddLiteOrmMcp` or `RunStdioAsync`); each tool call/resource read creates an independent async DI scope, and `Services` is the service provider for that scope (valid only during handler execution), so scoped services can be resolved safely and are disposed automatically afterwards:
+Custom tools, resources, and skills can be registered via `LiteOrmMcpOptions.Tools` / `Resources` / `Skills` (or `AddTool` / `AddResource` / `AddSkill`); same-named definitions override built-in definitions. Custom tools are allowed by default when `ToolFilter = null` (and are still subject to `ToolFilter` once configured). Handlers can resolve host DI services through `LiteOrmMcpToolContext.Services` / `LiteOrmMcpResourceContext.Services` / `LiteOrmMcpSkillContext.Services` (host services are passed by `AddLiteOrmMcp` or `RunStdioAsync`); each tool call/resource read/skill read creates an independent async DI scope, and `Services` is the service provider for that scope (valid only during handler execution), so scoped services can be resolved safely and are disposed automatically afterwards:
 
 ```csharp
 using System.Text.Json.Nodes;
@@ -429,11 +443,19 @@ builder.Services.AddLiteOrmMcp(options =>
             return await orders.GetSummaryAsync(ctx.Variables["orderNo"], ct);
         },
     });
+    options.AddSkill(new LiteOrmMcpSkillDefinition
+    {
+        Name = "order-guide",
+        Title = "Order Guide",
+        Description = "Order data conventions for AI assistants",
+        Content = "# Order Guide\nUse liteorm_list_entities to find the Order entity before querying.",
+    });
 });
 ```
 
 - `LiteOrmMcpToolDefinition`: `Name`, `Description`, `InputSchema` (`JsonObject`), `Handler`.
 - `LiteOrmMcpResourceDefinition`: `Uri` (supports `{var}` template variables), `Name`, `Title`, `Description`, `MimeType`, `Handler`.
+- `LiteOrmMcpSkillDefinition`: `Name`, `Title`, `Description`, `Content`, `MimeType` (default `text/markdown`), `Handler` (optional dynamic content delegate returning skill text); `LiteOrmMcpSkillContext`: `Name`, `Services` (scoped provider for the current read).
 - `LiteOrmMcpToolContext`: `Arguments`, `Services` (`IServiceProvider?`, scoped provider for the current call), `CancellationToken`; `LiteOrmMcpResourceContext`: `Uri`, `Variables`, `Services` (scoped provider for the current read). The scope is disposed after the handler returns; do not leak `Services` or scoped instances outside the handler invocation.
 - Handlers may return a JSON-serializable object, `JsonNode`, `JsonElement`, or text; `ILiteOrmMcpGateway` can still be replaced or wrapped in DI (e.g. for telemetry/policy).
 
@@ -531,8 +553,8 @@ The protocol layer is provided by the official Model Context Protocol SDK (`Mode
 | Protocol version negotiation | SDK `initialize` | Implements `2026-07-28` and remains compatible with legacy `initialize` handshakes (e.g. `2025-06-18`) |
 | Server info | `serverInfo` / `instructions` | Mapped from `LiteOrmMcpOptions.ServerName` / `ServerVersion` / `Instructions` to SDK `McpServerOptions`; `Instructions` provides concise guidance by default and can be overridden or set to `null` to disable |
 | Capabilities | SDK `capabilities.tools`, `capabilities.resources` | Generated by the SDK based on registered tool/resource handlers |
-| Tools | `tools/list`, `tools/call` | 15 built-in tools merged with custom tools (same-name override), filtered by `ToolFilter`; hand-authored JSON Schemas preserved; results return `content[0].text` (formatted JSON), `structuredContent` (object), and `isError`; error payload is `McpToolError { errorCode, message, hint?, field? }` |
-| Resources | `resources/list`, `resources/templates/list`, `resources/read` | 6 built-in resources (3 exact + 3 templates) merged with custom resources (same-name override): `liteorm://entities`, `liteorm://services`, `liteorm://expr-format` plus `liteorm://entities/{entity}`, `liteorm://relations/{entity}`, `liteorm://services/{service}` |
+| Tools | `tools/list`, `tools/call` | 17 built-in tools merged with custom tools (same-name override), filtered by `ToolFilter`; hand-authored JSON Schemas preserved; results return `content[0].text` (formatted JSON), `structuredContent` (object), and `isError`; error payload is `McpToolError { errorCode, message, hint?, field? }` |
+| Resources | `resources/list`, `resources/templates/list`, `resources/read` | 8 built-in resources (4 exact + 4 templates) merged with custom resources (same-name override): `liteorm://entities`, `liteorm://services`, `liteorm://skills`, `liteorm://expr-format` plus `liteorm://entities/{entity}`, `liteorm://relations/{entity}`, `liteorm://services/{service}`, `liteorm://skills/{name}` |
 | Protocol errors | SDK `McpProtocolException` | Unknown tools and similar argument errors follow SDK JSON-RPC errors; tool business errors still return `result.isError=true` |
 
 Dual transport semantics:
@@ -546,13 +568,15 @@ Dual transport semantics:
 
 | File | Responsibility |
 |-|-|
-| `LiteOrmMcpOptions.cs` | Options: `ServerName`, `ServerVersion`, `Instructions`, `Assemblies`, `EntityTypes`, `EntityFilter`, `ServiceFilter`, `MethodFilter`, `UseGlobalType`, `ToolFilter`, `Tools`, `Resources`, `MaxRows`, `MaxSelectItems`, `MaxOutputCharacters`, `JsonSerializerOptions`; `Clone` copies `UseGlobalType`, `ToolFilter`, `Tools`, `Resources`, etc.; `MaxRows`/`MaxSelectItems`/`MaxOutputCharacters` are validated positive at registration |
-| `LiteOrmMcpServerBuilder.cs` | DI-free assembly helper: `Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider? services = null)` sets server info/instructions and registers tool/resource handlers (passing host services for custom tools/resources to resolve DI), shared by Server host and CLI |
+| `LiteOrmMcpOptions.cs` | Options: `ServerName`, `ServerVersion`, `Instructions`, `Assemblies`, `EntityTypes`, `EntityFilter`, `ServiceFilter`, `MethodFilter`, `UseGlobalType`, `ToolFilter`, `Tools`, `Resources`, `Skills`, `MaxRows`, `MaxSelectItems`, `MaxOutputCharacters`, `JsonSerializerOptions`; `Clone` copies `UseGlobalType`, `ToolFilter`, `Tools`, `Resources`, `Skills`, etc.; `MaxRows`/`MaxSelectItems`/`MaxOutputCharacters` are validated positive at registration |
+| `LiteOrmMcpServerBuilder.cs` | DI-free assembly helper: `Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider? services = null)` sets server info/instructions and registers tool/resource handlers (passing host services for custom tools/resources/skills to resolve DI), shared by Server host and CLI |
 | `Extensibility/LiteOrmMcpDefinitions.cs` | Extensibility contracts (namespace `LiteOrm.Mcp`): `LiteOrmMcpToolDefinition`, `LiteOrmMcpResourceDefinition`, `LiteOrmMcpToolContext`, `LiteOrmMcpResourceContext` |
+| `Extensibility/LiteOrmMcpSkillDefinitions.cs` | Skill extensibility contracts and DTOs (namespace `LiteOrm.Mcp`): `LiteOrmMcpSkillDefinition`, `LiteOrmMcpSkillContext`, `SkillSummaryDto`, `SkillListResponse`, `SkillContentResponse` |
 | `Gateway/McpContracts.cs` | `ILiteOrmMcpGateway` contract and all request/response DTOs (`[Service(Name = nameof(ILiteOrmMcpGateway))]`, `[ServicePermission(false)]`); JSON fields are all `JsonElement`/`JsonElement?` (no `Json` suffix); includes the `McpToolError` error DTO |
-| `Serialization/LiteOrmMcpJsonContext.cs` | Source-generated `JsonSerializerContext` for contract DTOs (all request/response/nested DTOs), used by tools, resources, CLI remote calls, and output serialization under NativeAOT |
-| `Tools/LiteOrmMcpTools.cs` | Merged registry of the 15 built-in MCP tools and custom tools (same-name override), hand-written JSON Schemas, exposure filtering via `ToolFilter`, tool-name dictionary lookup, cached tool list, per-call `AsyncServiceScope` creation, `ListToolsHandler` / `CallToolHandler` adapters, and structured `McpToolError` construction (serialized via `JsonTypeInfo`) |
-| `Tools/LiteOrmMcpResources.cs` | Merged registry of the 6 built-in resources (`entities`, `services`, `expr-format` plus entity/relation/service templates) and custom resources (same-name override), precompiled template regex cache, per-read `AsyncServiceScope` creation, output character limit, and `ListResourcesHandler` / `ListResourceTemplatesHandler` / `ReadResourceHandler` adapters (serialized via `JsonTypeInfo`) |
+| `Serialization/LiteOrmMcpJsonContext.cs` | Source-generated `JsonSerializerContext` for contract DTOs (all request/response/nested DTOs and skill DTOs), used by tools, resources, CLI remote calls, and output serialization under NativeAOT |
+| `Tools/LiteOrmMcpSkills.cs` | Merged catalog of the built-in skill (`liteorm-basic`) and custom skills (same-name override), name validation and lookup, and skill content reading (static `Content` or dynamic `Handler`) |
+| `Tools/LiteOrmMcpTools.cs` | Merged registry of the 17 built-in MCP tools and custom tools (same-name override), hand-written JSON Schemas, exposure filtering via `ToolFilter`, tool-name dictionary lookup, cached tool list, per-call `AsyncServiceScope` creation, `ListToolsHandler` / `CallToolHandler` adapters, and structured `McpToolError` construction (serialized via `JsonTypeInfo`) |
+| `Tools/LiteOrmMcpResources.cs` | Merged registry of the 8 built-in resources (`entities`, `services`, `skills`, `expr-format` plus entity/relation/service/skill templates) and custom resources (same-name override), precompiled template regex cache, per-read `AsyncServiceScope` creation, output character limit, and `ListResourcesHandler` / `ListResourceTemplatesHandler` / `ReadResourceHandler` adapters (serialized via `JsonTypeInfo`) |
 | `Tools/LiteOrmMcpArguments.cs` | Tool argument accessors (string/int/bool/array/OrderBy/JSON values, shared by built-in and custom tools); validation exceptions carry `field` |
 | `Tools/McpToolException.cs` | Structured tool exception `McpToolException` (`errorCode`/`hint`/`field`) and argument validation exception `LiteOrmMcpValidationException` (`field`), mapped to `McpToolError` |
 
@@ -603,7 +627,7 @@ await provider.RunStdioAsync();
 `AddLiteOrmMcpGateway` additionally calls `TypeResolverHelper.Register(nameof(ILiteOrmMcpGateway), typeof(ILiteOrmMcpGateway))` so `RemoteServiceDispatcher`'s `ITypeNameResolver` can resolve the gateway interface by service name. It also registers `LiteOrmMcpService` as a singleton; each gateway call creates a scope via `IServiceScopeFactory.CreateAsyncScope()` to resolve `IEntityViewServiceAsync<T>` / `IEntityServiceAsync<T>`, avoiding shared sessions across calls.
 
 - Extension API: `LiteOrmMcpServerBuilder.Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider? services = null)` accepts a host service provider and validates `MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` as positive; custom tools/resources resolve business services via `ctx.Services` in an independent async DI scope created per call and disposed afterwards; `AddLiteOrmMcp` and `RunStdioAsync` pass host services automatically (non-DI custom stdio hosts may pass them explicitly or leave `Services` as `null`).
-- Custom tools/resources: register via `LiteOrmMcpOptions.Tools` / `Resources` or `AddTool` / `AddResource`; same-name definitions override built-ins; see [5.1 Custom Tools and Resources](#51-custom-tools-and-resources).
+- Custom tools/resources/skills: register via `LiteOrmMcpOptions.Tools` / `Resources` / `Skills` or `AddTool` / `AddResource` / `AddSkill`; same-name definitions override built-ins; see [5.1 Custom Tools, Resources, and Skills](#51-custom-tools-resources-and-skills).
 - Gateway replacement: `ILiteOrmMcpGateway` can still be replaced or wrapped in DI, e.g. `services.AddSingleton<ILiteOrmMcpGateway>(sp => new WrappingGateway(sp.GetRequiredService<LiteOrmMcpService>()));`.
 
 ### 9.2 Gateway Contract and Remote Transport
@@ -617,7 +641,7 @@ Each method on `ILiteOrmMcpGateway` maps to a tool capability with a unique name
 
 ## 10. Extension and Evolution
 
-- **Prompts**: the SDK supports prompts; add `prompts/list` / `prompts/get` via `McpServerOptions.PromptCollection` / `WithPrompts` with templates such as generating Expr queries from entity schemas or diagnosing slow SQL (LiteOrm currently exposes the 15 built-in tools and 6 built-in resources (3 exact resources + 3 templates) without fabricated business prompts; hosts can extend them with custom tools/resources, see 5.1).
+- **Prompts**: the SDK supports prompts; add `prompts/list` / `prompts/get` via `McpServerOptions.PromptCollection` / `WithPrompts` with templates such as generating Expr queries from entity schemas or diagnosing slow SQL (LiteOrm currently exposes the 17 built-in tools and 8 built-in resources (4 exact resources + 4 templates) without fabricated business prompts; hosts can extend them with custom tools/resources/skills, see 5.1).
 - **Aggregation queries**: add convenient parameters or a dedicated tool for aggregate expressions (`GROUP BY`/`HAVING`/aggregate functions).
 - **More remote capabilities**: `RemoteLiteOrmMcpGateway` implements the remote invocation JSON protocol directly over `HttpClient`; custom transports (e.g. gRPC/named pipes) or streaming can be added, and an optional `LiteOrm.Mcp.Remote` package can be extracted from the CLI for reuse.
 - **HTTP enhancements**: `WithHttpTransport` in `LiteOrm.Remote.Server` can be configured for stateful sessions, SSE, and SDK authentication/authorization filters.

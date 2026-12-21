@@ -296,11 +296,11 @@ namespace LiteOrm.Common
             }
             else
             {
-                // 无列定义时，直接使用 PropertyName 作为列名，并尝试使用 TableAlias 限定
-                string? tableAlias = expr.TableAlias ?? context.DefaultTableAliasName;
-                if (!string.IsNullOrEmpty(tableAlias))
+                // 无列定义时，直接使用 PropertyName 作为列名，仅按显式指定的表别名限定，
+                // 不再自动使用上下文默认表别名，避免给 SELECT 别名、CTE/派生表列或原生字段错误加限定
+                if (!string.IsNullOrEmpty(expr.TableAlias))
                 {
-                    sb.Append(context.SqlBuilder.ToSqlName(tableAlias!));
+                    sb.Append(context.SqlBuilder.ToSqlName(expr.TableAlias));
                     sb.Append(".");
                 }
                 sb.Append(context.SqlBuilder.ToSqlName(columnName!));

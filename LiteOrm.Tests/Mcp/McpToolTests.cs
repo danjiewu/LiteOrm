@@ -389,6 +389,63 @@ namespace LiteOrm.Tests.Mcp
         }
 
         [Fact]
+        public async Task QueryDynamic_WithNextSelects_ShouldExecuteSetOperations()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var host = await McpTestHost.CreateAsync(enableWrite: true, cancellationToken: ct);
+            await host.CallToolSuccessAsync("liteorm_insert", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["data"] = new JsonObject { ["name"] = "alice", ["age"] = 18, ["createTime"] = "2024-01-02T03:04:05" },
+            });
+            await host.CallToolSuccessAsync("liteorm_insert", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["data"] = new JsonObject { ["name"] = "bob", ["age"] = 30, ["createTime"] = "2024-02-03T04:05:06" },
+            });
+
+            var root = new SelectExpr(
+                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Age") < 25),
+                Expr.Prop("Name").As("Name"));
+            root.NextSelects.Add(new SelectExpr(
+                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Age") >= 25),
+                Expr.Prop("Name").As("Name"))
+            {
+                SetType = SelectSetType.UnionAll
+            });
+
+            var result = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["selectExpr"] = JsonSerializer.Serialize<Expr>(root),
+            });
+            Assert.Equal(2, result["count"]!.GetValue<int>());
+            var items = result["items"]!.AsArray();
+            Assert.Contains(items, i => i!["Name"]!.GetValue<string>() == "alice");
+            Assert.Contains(items, i => i!["Name"]!.GetValue<string>() == "bob");
+
+            // 根 Section 分页在集合查询中按结果截断，不生成位于 UNION 之前的 LIMIT
+            var pagedRoot = new SelectExpr(
+                new SectionExpr(new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Age") < 25), 0, 1),
+                Expr.Prop("Name").As("Name"));
+            pagedRoot.NextSelects.Add(new SelectExpr(
+                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Age") >= 25),
+                Expr.Prop("Name").As("Name"))
+            {
+                SetType = SelectSetType.UnionAll
+            });
+
+            var paged = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
+            {
+                ["entity"] = SqliteTestUser,
+                ["selectExpr"] = JsonSerializer.Serialize<Expr>(pagedRoot),
+            });
+            Assert.Equal(1, paged["count"]!.GetValue<int>());
+            Assert.Equal(1, paged["take"]!.GetValue<int>());
+            Assert.Equal("alice", paged["items"]![0]!["Name"]!.GetValue<string>());
+        }
+
+        [Fact]
         public async Task QueryDynamic_ResultType_ShouldOnlySupportScalarTypesAndFallbackToDictionary()
         {
             var ct = TestContext.Current.CancellationToken;

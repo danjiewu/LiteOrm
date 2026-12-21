@@ -396,6 +396,30 @@ namespace LiteOrm.Common
                     case SelectExpr sele when propName == "Selects":
                         ReadSelectItems(ref reader, sele, options);
                         break;
+                    case SelectExpr sele when propName == "NextSelects":
+                        sele.NextSelects.Clear();
+                        if (reader.TokenType == JsonTokenType.StartArray)
+                        {
+                            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                            {
+                                if (reader.TokenType != JsonTokenType.StartObject) { reader.Skip(); continue; }
+                                var next = JsonSerializer.Deserialize(ref reader, GetTypeInfo<SelectExpr>());
+                                if (next is not null) sele.NextSelects.Add(next);
+                            }
+                        }
+                        else
+                        {
+                            reader.Skip();
+                        }
+                        break;
+                    case SelectExpr sele when propName == "SetType":
+                        if (reader.TokenType == JsonTokenType.String && Enum.TryParse<SelectSetType>(reader.GetString(), true, out var setType))
+                            sele.SetType = setType;
+                        else if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var setTypeValue) && Enum.IsDefined(typeof(SelectSetType), setTypeValue))
+                            sele.SetType = (SelectSetType)setTypeValue;
+                        else if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+                            reader.Skip();
+                        break;
                     case SelectItemExpr sie when propName == "Value":
                         sie.Value = JsonSerializer.Deserialize(ref reader, GetTypeInfo<ValueTypeExpr>());
                         break;
@@ -903,6 +927,22 @@ namespace LiteOrm.Common
                                 writer.WriteEndObject();
                             }
                             writer.WriteEndArray();
+                        }
+                        if (sele.NextSelects?.Count > 0)
+                        {
+                            writer.WritePropertyName("NextSelects");
+                            writer.WriteStartArray();
+                            foreach (var next in sele.NextSelects)
+                            {
+                                if (next is null) continue;
+                                WriteExpr(writer, next, options);
+                            }
+                            writer.WriteEndArray();
+                        }
+                        if (sele.SetType != SelectSetType.UnionAll)
+                        {
+                            writer.WritePropertyName("SetType");
+                            writer.WriteStringValue(sele.SetType.ToString());
                         }
                         break;
                     case TableExpr te2:

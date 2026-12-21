@@ -21,6 +21,7 @@ namespace LiteOrm.Mcp
         /// </summary>
         public const string DefaultInstructions =
             "LiteOrm MCP server. Use liteorm_list_entities and liteorm_describe_entity to discover schemas, "
+            + "call liteorm_list_skills and liteorm_get_skill (or read liteorm://skills) for usage guides, "
             + "read liteorm://expr-format for Expr JSON syntax, and use liteorm_validate_expr before querying. "
             + "Write operations and custom service invocation are disabled unless allowed by the host ToolFilter.";
 
@@ -114,6 +115,11 @@ namespace LiteOrm.Mcp
         public IList<LiteOrmMcpResourceDefinition> Resources { get; } = new List<LiteOrmMcpResourceDefinition>();
 
         /// <summary>
+        /// 自定义 MCP 技能集合。同名定义覆盖内置技能。
+        /// </summary>
+        public IList<LiteOrmMcpSkillDefinition> Skills { get; } = new List<LiteOrmMcpSkillDefinition>();
+
+        /// <summary>
         /// 添加自定义 MCP 工具。
         /// </summary>
         public LiteOrmMcpOptions AddTool(LiteOrmMcpToolDefinition tool)
@@ -128,6 +134,15 @@ namespace LiteOrm.Mcp
         public LiteOrmMcpOptions AddResource(LiteOrmMcpResourceDefinition resource)
         {
             Resources.Add(resource ?? throw new ArgumentNullException(nameof(resource)));
+            return this;
+        }
+
+        /// <summary>
+        /// 添加自定义 MCP 技能。
+        /// </summary>
+        public LiteOrmMcpOptions AddSkill(LiteOrmMcpSkillDefinition skill)
+        {
+            Skills.Add(skill ?? throw new ArgumentNullException(nameof(skill)));
             return this;
         }
 
@@ -215,6 +230,7 @@ namespace LiteOrm.Mcp
             };
             foreach (var tool in Tools) clone.Tools.Add(tool);
             foreach (var resource in Resources) clone.Resources.Add(resource);
+            foreach (var skill in Skills) clone.Skills.Add(skill);
             return clone;
         }
     }

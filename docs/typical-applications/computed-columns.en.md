@@ -232,7 +232,7 @@ Points that tend to trip people up:
 
 - The entity needs `[Table("...")]`: `[TableJoin]` alone does not make a type a table, and `GetTableDefinition` returns null.
 - The association declaration must be complete: `[TableJoin]` (or `[ForeignType]`) builds the JOIN and `[ForeignColumn]` attaches the external column to a property; miss one and the name does not exist.
-- A mistyped placeholder raises nothing: it is emitted as a qualified column name as written (`"T0"."CustomerLable"`), and the database only complains at execution time.
+- A mistyped placeholder raises nothing: when no column matches, the name is emitted as written (`"CustomerLable"`) without automatically adding the default table alias, and the database only complains at execution time; in multi-table joins make sure the property name is correct, or use raw SQL for explicit qualification.
 - A `[ForeignColumn]` property must be writable to enter `SELECT`: a read-only property has no setter, so a read-back cannot fill it and the value comes from the property body instead.
 - A left join without a match yields nothing for the whole chain: wrap the expression in `COALESCE` for a fallback, for example `Expression = "COALESCE({CustomerName}, 'unknown') || '/' || {OrderNo}"`.
 

@@ -531,6 +531,94 @@ namespace LiteOrm.Tests.Mcp
         }
 
         [Fact]
+        public async Task Skills_ShouldBeAvailableViaToolsAndResources()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var host = await McpTestHost.CreateAsync(enableWrite: false, cancellationToken: ct);
+
+            var list = await host.CallToolSuccessAsync("liteorm_list_skills", new JsonObject());
+            var skills = list["skills"]!.AsArray();
+            var basicSummary = Assert.Single(skills, s => s!["name"]!.GetValue<string>() == "liteorm-basic");
+            Assert.NotNull(basicSummary!["title"]!.GetValue<string>());
+            Assert.NotNull(basicSummary["description"]!.GetValue<string>());
+            Assert.Equal("text/markdown", basicSummary["mimeType"]!.GetValue<string>());
+
+            var skill = await host.CallToolSuccessAsync("liteorm_get_skill", new JsonObject { ["name"] = "liteorm-basic" });
+            Assert.Equal("liteorm-basic", skill["name"]!.GetValue<string>());
+            var content = skill["content"]!.GetValue<string>();
+            Assert.Contains("liteorm_list_entities", content);
+            Assert.Contains("liteorm_validate_expr", content);
+            Assert.Contains("liteorm_get_skill", content);
+
+            var catalog = await host.Client.ReadResourceAsync(new ReadResourceRequestParams { Uri = "liteorm://skills" }, ct);
+            var catalogContent = Assert.IsType<TextResourceContents>(catalog.Contents[0]);
+            Assert.Equal("application/json", catalogContent.MimeType);
+            Assert.Contains("liteorm-basic", catalogContent.Text);
+
+            var resourceSkill = await host.Client.ReadResourceAsync(new ReadResourceRequestParams { Uri = "liteorm://skills/liteorm-basic" }, ct);
+            var resourceContent = Assert.IsType<TextResourceContents>(resourceSkill.Contents[0]);
+            Assert.Equal("text/markdown", resourceContent.MimeType);
+            Assert.Contains("liteorm_list_entities", resourceContent.Text);
+
+            var (isError, structured, text) = await host.CallToolAsync("liteorm_get_skill", new JsonObject { ["name"] = "missing-skill" });
+            Assert.True(isError);
+            Assert.Equal("not_found", structured!["errorCode"]!.GetValue<string>());
+            Assert.Contains("missing-skill", text);
+
+            var ex = await Assert.ThrowsAsync<McpProtocolException>(async () =>
+                await host.Client.ReadResourceAsync(new ReadResourceRequestParams { Uri = "liteorm://skills/missing-skill" }, ct));
+            Assert.Contains("missing-skill", ex.Message);
+        }
+
+        [Fact]
+        public async Task CustomSkills_ShouldExtendCatalogAndOverrideBuiltIn()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var host = await McpTestHost.CreateAsync(
+                enableWrite: false,
+                configure: options =>
+                {
+                    options.AddSkill(new LiteOrmMcpSkillDefinition
+                    {
+                        Name = "custom-guide",
+                        Title = "Custom Guide",
+                        Description = "Host-provided skill",
+                        Content = "# Custom Guide\nUse custom workflow.",
+                    });
+                    options.AddSkill(new LiteOrmMcpSkillDefinition
+                    {
+                        Name = "liteorm-basic",
+                        Title = "Overridden Basic",
+                        Description = "Overridden basic skill",
+                        Handler = (ctx, cancellationToken) =>
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            var customService = ctx.Services!.GetRequiredService<IMcpCustomService>();
+                            return ValueTask.FromResult($"# Overridden\n{customService.Greet(ctx.Name)}");
+                        },
+                    });
+                },
+                configureServices: services => services.AddSingleton<IMcpCustomService>(new McpCustomService()),
+                cancellationToken: ct);
+
+            var list = await host.CallToolSuccessAsync("liteorm_list_skills", new JsonObject());
+            var skills = list["skills"]!.AsArray();
+            Assert.Contains(skills, s => s!["name"]!.GetValue<string>() == "custom-guide");
+            Assert.Contains(skills, s => s!["name"]!.GetValue<string>() == "liteorm-basic" && s["title"]!.GetValue<string>() == "Overridden Basic");
+
+            var custom = await host.CallToolSuccessAsync("liteorm_get_skill", new JsonObject { ["name"] = "custom-guide" });
+            Assert.Equal("# Custom Guide\nUse custom workflow.", custom["content"]!.GetValue<string>());
+
+            var overridden = await host.CallToolSuccessAsync("liteorm_get_skill", new JsonObject { ["name"] = "liteorm-basic" });
+            Assert.Equal("Overridden Basic", overridden["title"]!.GetValue<string>());
+            Assert.Contains("Hello liteorm-basic", overridden["content"]!.GetValue<string>());
+
+            var resource = await host.Client.ReadResourceAsync(new ReadResourceRequestParams { Uri = "liteorm://skills/custom-guide" }, ct);
+            var resourceContent = Assert.IsType<TextResourceContents>(resource.Contents[0]);
+            Assert.Equal("# Custom Guide\nUse custom workflow.", resourceContent.Text);
+        }
+
+        [Fact]
         public async Task StructuredErrors_ShouldExposeErrorCodeHintAndMessage()
         {
             var ct = TestContext.Current.CancellationToken;

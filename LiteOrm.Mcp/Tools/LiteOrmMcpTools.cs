@@ -22,6 +22,7 @@ namespace LiteOrm.Mcp
         private readonly IReadOnlyList<LiteOrmMcpToolDefinition> _tools;
         private readonly Dictionary<string, LiteOrmMcpToolDefinition> _toolsByName;
         private readonly List<Tool> _sdkTools;
+        private readonly LiteOrmMcpSkills _skills;
 
         public LiteOrmMcpTools(
             ILiteOrmMcpGateway gateway,
@@ -38,7 +39,8 @@ namespace LiteOrm.Mcp
                 WriteIndented = true,
                 TypeInfoResolver = options.JsonSerializerOptions.TypeInfoResolver,
             };
-            _tools = BuildDefinitions(gateway, options);
+            _skills = new LiteOrmMcpSkills(options);
+            _tools = BuildDefinitions(gateway, options, _skills);
             _toolsByName = _tools.ToDictionary(t => t.Name, StringComparer.Ordinal);
             _sdkTools = _tools.Select(t => new Tool
             {
@@ -176,10 +178,11 @@ namespace LiteOrm.Mcp
 
         private static IReadOnlyList<LiteOrmMcpToolDefinition> BuildDefinitions(
             ILiteOrmMcpGateway gateway,
-            LiteOrmMcpOptions options)
+            LiteOrmMcpOptions options,
+            LiteOrmMcpSkills skills)
         {
             var merged = new Dictionary<string, LiteOrmMcpToolDefinition>(StringComparer.Ordinal);
-            foreach (var tool in CreateBuiltInTools(gateway))
+            foreach (var tool in CreateBuiltInTools(gateway, skills))
                 merged[tool.Name] = tool;
             foreach (var tool in options.Tools)
             {
@@ -193,12 +196,45 @@ namespace LiteOrm.Mcp
                 .ToList();
         }
 
-        private static IEnumerable<LiteOrmMcpToolDefinition> CreateBuiltInTools(ILiteOrmMcpGateway gateway)
+        private static IEnumerable<LiteOrmMcpToolDefinition> CreateBuiltInTools(ILiteOrmMcpGateway gateway, LiteOrmMcpSkills skills)
         {
             foreach (var tool in CreateMetadataTools(gateway)) yield return tool;
             foreach (var tool in CreateExprTools(gateway)) yield return tool;
+            foreach (var tool in CreateSkillTools(skills)) yield return tool;
             foreach (var tool in CreateDataTools(gateway)) yield return tool;
             yield return CreateServiceInvokeTool(gateway);
+        }
+
+        private static IEnumerable<LiteOrmMcpToolDefinition> CreateSkillTools(LiteOrmMcpSkills skills)
+        {
+            yield return new LiteOrmMcpToolDefinition
+            {
+                Name = "liteorm_list_skills",
+                Description = "List available LiteOrm MCP skills (online usage guides for this server). Each item includes name, title, description, and mimeType. Fetch a skill with liteorm_get_skill or read liteorm://skills/{name}.",
+                InputSchema = Schema(),
+                Handler = (_, _) => ValueTask.FromResult<object?>(skills.List()),
+            };
+
+            yield return new LiteOrmMcpToolDefinition
+            {
+                Name = "liteorm_get_skill",
+                Description = "Get the full content of a LiteOrm MCP skill by name (built-in skill 'liteorm-basic' covers schema discovery, Expr validation, querying, and safe write/service usage). Use liteorm_list_skills to discover available skills, or read liteorm://skills/{name}.",
+                InputSchema = Schema(("name", Str("Skill name from liteorm_list_skills"), true)),
+                Handler = async (ctx, ct) =>
+                {
+                    var name = ctx.Arguments.RequireString("name");
+                    var skill = skills.Get(name);
+                    var content = await skills.GetContentAsync(skill, ctx.Services, ct).ConfigureAwait(false);
+                    return new SkillContentResponse
+                    {
+                        Name = skill.Name,
+                        Title = skill.Title,
+                        Description = skill.Description,
+                        MimeType = skill.MimeType,
+                        Content = content,
+                    };
+                },
+            };
         }
 
         private static IEnumerable<LiteOrmMcpToolDefinition> CreateMetadataTools(ILiteOrmMcpGateway gateway)

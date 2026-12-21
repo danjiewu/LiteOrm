@@ -31,6 +31,7 @@ namespace LiteOrm.Mcp
         private readonly IReadOnlyList<LiteOrmMcpResourceDefinition> _resources;
         private readonly Dictionary<LiteOrmMcpResourceDefinition, Regex> _templateMatchers;
         private readonly int _maxOutputCharacters;
+        private readonly LiteOrmMcpSkills _skills;
 
         public LiteOrmMcpResources(
             ILiteOrmMcpGateway gateway,
@@ -43,7 +44,8 @@ namespace LiteOrm.Mcp
             _scopeFactory = services?.GetService(typeof(IServiceScopeFactory)) as IServiceScopeFactory;
             _jsonOptions = options.JsonSerializerOptions;
             _maxOutputCharacters = options.MaxOutputCharacters;
-            _resources = BuildDefinitions(gateway, options);
+            _skills = new LiteOrmMcpSkills(options);
+            _resources = BuildDefinitions(gateway, options, _skills);
             _templateMatchers = _resources
                 .Where(r => r.IsTemplate)
                 .ToDictionary(r => r, r => BuildTemplateRegex(r.Uri));
@@ -219,10 +221,11 @@ namespace LiteOrm.Mcp
 
         private static IReadOnlyList<LiteOrmMcpResourceDefinition> BuildDefinitions(
             ILiteOrmMcpGateway gateway,
-            LiteOrmMcpOptions options)
+            LiteOrmMcpOptions options,
+            LiteOrmMcpSkills skills)
         {
             var merged = new Dictionary<string, LiteOrmMcpResourceDefinition>(StringComparer.OrdinalIgnoreCase);
-            foreach (var resource in CreateBuiltInResources(gateway))
+            foreach (var resource in CreateBuiltInResources(gateway, skills))
                 merged[resource.Uri] = resource;
             foreach (var resource in options.Resources)
             {
@@ -233,7 +236,7 @@ namespace LiteOrm.Mcp
             return merged.Values.ToList();
         }
 
-        private static IEnumerable<LiteOrmMcpResourceDefinition> CreateBuiltInResources(ILiteOrmMcpGateway gateway)
+        private static IEnumerable<LiteOrmMcpResourceDefinition> CreateBuiltInResources(ILiteOrmMcpGateway gateway, LiteOrmMcpSkills skills)
         {
             yield return new LiteOrmMcpResourceDefinition
             {
@@ -242,6 +245,29 @@ namespace LiteOrm.Mcp
                 Title = "LiteOrm Entity Catalog",
                 Description = "Summary list of all scanned entities (tables/views)",
                 Handler = async (_, ct) => await gateway.ListEntitiesAsync(new EntityListRequest(), ct).ConfigureAwait(false),
+            };
+
+            yield return new LiteOrmMcpResourceDefinition
+            {
+                Uri = "liteorm://skills",
+                Name = "skills",
+                Title = "LiteOrm Skill Catalog",
+                Description = "Summary list of available LiteOrm MCP skills (usage guides)",
+                Handler = (_, _) => ValueTask.FromResult<object?>(skills.List()),
+            };
+
+            yield return new LiteOrmMcpResourceDefinition
+            {
+                Uri = "liteorm://skills/{name}",
+                Name = "skill-content",
+                Title = "LiteOrm Skill Content",
+                Description = "Full content of the specified LiteOrm MCP skill",
+                MimeType = "text/markdown",
+                Handler = async (ctx, ct) =>
+                {
+                    var skill = skills.Get(ctx.Variables["name"]);
+                    return await skills.GetContentAsync(skill, ctx.Services, ct).ConfigureAwait(false);
+                },
             };
 
             yield return new LiteOrmMcpResourceDefinition

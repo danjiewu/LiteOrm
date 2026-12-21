@@ -47,6 +47,8 @@ namespace LiteOrm.Tests.Mcp
             Assert.Contains("liteorm_describe_entity", names);
             Assert.Contains("liteorm_describe_entity_relations", names);
             Assert.Contains("liteorm_validate_expr", names);
+            Assert.Contains("liteorm_list_skills", names);
+            Assert.Contains("liteorm_get_skill", names);
             Assert.DoesNotContain("liteorm_list_dialects", names);
             Assert.DoesNotContain("liteorm_expr_to_sql", names);
             Assert.Contains("liteorm_query", names);
@@ -57,7 +59,7 @@ namespace LiteOrm.Tests.Mcp
             Assert.DoesNotContain("liteorm_delete", names);
             Assert.DoesNotContain("liteorm_update_where", names);
             Assert.DoesNotContain("liteorm_service_invoke", names);
-            Assert.Equal(10, names.Count);
+            Assert.Equal(12, names.Count);
         }
 
         [Fact]
@@ -71,7 +73,7 @@ namespace LiteOrm.Tests.Mcp
             Assert.Contains("liteorm_delete", names);
             Assert.Contains("liteorm_update_where", names);
             Assert.Contains("liteorm_service_invoke", names);
-            Assert.Equal(15, names.Count);
+            Assert.Equal(17, names.Count);
         }
 
         [Fact]
@@ -143,12 +145,14 @@ namespace LiteOrm.Tests.Mcp
             var uris = list.Resources.Select(r => r.Uri).ToList();
             Assert.Contains("liteorm://entities", uris);
             Assert.Contains("liteorm://services", uris);
+            Assert.Contains("liteorm://skills", uris);
 
             var templates = await host.Client.ListResourceTemplatesAsync(new ListResourceTemplatesRequestParams(), ct);
             var templateUris = templates.ResourceTemplates.Select(r => r.UriTemplate).ToList();
             Assert.Contains("liteorm://entities/{entity}", templateUris);
             Assert.Contains("liteorm://relations/{entity}", templateUris);
             Assert.Contains("liteorm://services/{service}", templateUris);
+            Assert.Contains("liteorm://skills/{name}", templateUris);
 
             var read = await host.Client.ReadResourceAsync(new ReadResourceRequestParams { Uri = "liteorm://entities/SqliteTestUser" }, ct);
             var schemaContent = Assert.IsType<TextResourceContents>(read.Contents[0]);

@@ -234,7 +234,7 @@ WHERE (("Customer"."Region" || '-' || "Customer"."Name" || '-' || "Customer"."Co
 
 - 实体上必须有 `[Table("...")]`：只标 `[TableJoin]` 不会让类型被当成表，`GetTableDefinition` 会返回 null。
 - 关联声明要齐全：`[TableJoin]`（或 `[ForeignType]`）负责建 JOIN，`[ForeignColumn]` 负责把外部列挂到本表属性上，缺一个名字就不存在。
-- 占位符写错不报错：它会原样输出限定列名（比如 `"T0"."CustomerLable"`），数据库执行到那一步才提示列不存在。
+- 占位符写错不报错：未匹配到列时会原样输出列名（比如 `"CustomerLable"`），不再自动补默认表别名，数据库执行到那一步才提示列不存在；多表关联场景下需确保属性名正确，或改用原生 SQL 显式限定。
 - `[ForeignColumn]` 的属性得可写才会进 `SELECT`：只读属性没有 setter，读回来也填不进去，值只能靠属性体自己算。
 - 左联接没命中时整条链都取不到值：要兜底就在表达式里套一层 `COALESCE`，比如 `Expression = "COALESCE({CustomerName}, '未知客户') || '/' || {OrderNo}"`。
 
