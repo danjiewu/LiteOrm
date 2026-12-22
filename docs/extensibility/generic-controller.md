@@ -117,7 +117,7 @@ public abstract class EntityControllerBase<T, TView> : ControllerBase
         {
             SectionExpr s => ExtractFilter(s.Source),
             OrderByExpr o => ExtractFilter(o.Source),
-            WhereExpr w => w.Where,
+            FromExpr f => f.Where,
             LogicExpr l => l,
             _ => null
         };
@@ -173,18 +173,18 @@ Content-Type: application/json
 
 {
   "$section": {
-    "$orderby": {
-      "$where": null,
-      "Where": {
+    "$orderBy": {
+      "$from": null,
+      "where": {
         "==": [{"#": "Name"}, {"@": "IT"}]
       }
     },
-    "OrderBys": [
-      {"Field": {"#": "Name"}, "Asc": true}
+    "orderBys": [
+      {"field": {"#": "Name"}, "asc": true}
     ]
   },
-  "Skip": 0,
-  "Take": 20
+  "skip": 0,
+  "take": 20
 }
 ```
 

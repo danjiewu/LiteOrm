@@ -7,14 +7,60 @@ namespace LiteOrm.Common.UnitTests
     public class FromExprTests
     {
         [Fact]
-        public void Constructor_Default_CreatesInstanceWithTableExpr()
+        public void Constructor_Default_LeavesSourceNull()
         {
             var expr = new FromExpr();
 
-            Assert.NotNull(expr.Source);
-            Assert.IsType<TableExpr>(expr.Source);
+            Assert.Null(expr.Source);
+            Assert.Null(expr.Where);
             Assert.Equal(ExprType.From, expr.ExprType);
             Assert.Empty(expr.Joins);
+        }
+
+        [Fact]
+        public void Where_DefaultsToNull()
+        {
+            var expr = new FromExpr(typeof(TestUser));
+
+            Assert.Null(expr.Where);
+        }
+
+        [Fact]
+        public void Equals_ComparesWhere()
+        {
+            var left = new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Id") == 1 };
+            var right = new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Id") == 1 };
+            var different = new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Id") == 2 };
+
+            Assert.True(left.Equals(right));
+            Assert.Equal(left.GetHashCode(), right.GetHashCode());
+            Assert.False(left.Equals(different));
+        }
+
+        [Fact]
+        public void Clone_ClonesWhere()
+        {
+            var expr = new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 };
+            var clone = (FromExpr)expr.Clone();
+
+            Assert.Equal(expr, clone);
+            Assert.NotSame(expr.Where, clone.Where);
+        }
+
+        [Fact]
+        public void ToString_WithWhere_AppendsWhereClause()
+        {
+            var expr = new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 };
+
+            Assert.Contains("WHERE", expr.ToString());
+        }
+
+        [Fact]
+        public void ToString_OnlyWhere_ReturnsWhereClause()
+        {
+            var expr = new FromExpr { Where = Expr.Prop("Age") > 18 };
+
+            Assert.StartsWith("WHERE", expr.ToString());
         }
 
         [Fact]

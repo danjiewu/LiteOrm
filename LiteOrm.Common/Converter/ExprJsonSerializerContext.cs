@@ -27,7 +27,6 @@ namespace LiteOrm.Common
     [JsonSerializable(typeof(TableExpr))]
     [JsonSerializable(typeof(TableJoinExpr))]
     [JsonSerializable(typeof(FromExpr))]
-    [JsonSerializable(typeof(WhereExpr))]
     [JsonSerializable(typeof(OrderByExpr))]
     [JsonSerializable(typeof(OrderByItemExpr))]
     [JsonSerializable(typeof(SectionExpr))]

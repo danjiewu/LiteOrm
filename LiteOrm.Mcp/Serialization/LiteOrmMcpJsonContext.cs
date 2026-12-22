@@ -52,7 +52,6 @@ namespace LiteOrm.Mcp
     [JsonSerializable(typeof(TableExpr))]
     [JsonSerializable(typeof(TableJoinExpr))]
     [JsonSerializable(typeof(FromExpr))]
-    [JsonSerializable(typeof(WhereExpr))]
     [JsonSerializable(typeof(OrderByExpr))]
     [JsonSerializable(typeof(OrderByItemExpr))]
     [JsonSerializable(typeof(SectionExpr))]

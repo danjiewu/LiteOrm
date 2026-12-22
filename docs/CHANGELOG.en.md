@@ -2,8 +2,13 @@
 
 ## v8.2.9 (2026-12-21)
 
+### Breaking Changes
+
+- **Removed `WhereExpr`** (`LiteOrm.Common`): `Where` is now `FromExpr.Where`; `WhereExpr` and `ExprType.Where` are removed; `FromExpr()` defaults `Source` to `null`; JSON drops `$where` and places `Where` beside `$from`.
+
 ### Improvements
 
+- **Expr JSON property names now default to camelCase** (`LiteOrm.Common`): deserialization ignores case for property names and markers, and `$orderby` is emitted as `$orderBy`.
 - **No auto table alias for unmatched columns** (`LiteOrm.Common`): `PropertyExpr` and computed column placeholders are emitted as written when no column matches; explicit table aliases are still preserved.
 - **Online skills for MCP** (`LiteOrm.Mcp`): added `liteorm_list_skills` / `liteorm_get_skill` tools and `liteorm://skills`, `liteorm://skills/{name}` resources, a built-in basic skill `liteorm-basic` (covering read-only queries and `NextSelects` set operations), and extensibility via `LiteOrmMcpOptions.AddSkill`.
 - **`NextSelects` set operations in Expr JSON** (`LiteOrm.Common`): `SelectExpr.NextSelects` and `SetType` now round-trip in compact JSON; MCP dynamic queries support set operations and apply paging to the combined result.

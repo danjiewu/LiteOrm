@@ -608,7 +608,7 @@ Additional notes:
 ```csharp
 using static LiteOrm.Common.Expr;
 var query = From(typeof(User))
-    .Where(Prop("Age") > 18)                         // WhereExpr
+    .Where(Prop("Age") > 18)                         // FromExpr.Where
     .SelectAll()                                     // SelectExpr, equivalent to SELECT *
     .Where(Prop("Status") == 1)
     .OrderBy(Prop("DeptId").Asc())                   // OrderByExpr
@@ -620,7 +620,7 @@ You can also explicitly project selected fields when needed:
 ```csharp
 using static LiteOrm.Common.Expr;
 var query = From(typeof(User))
-    .Where(Prop("Age") > 18)                         // WhereExpr
+    .Where(Prop("Age") > 18)                         // FromExpr.Where
     .GroupBy(Prop("DeptId"))                         // GroupByExpr
     .Having(Prop("Id").Count() > 5)                  // HavingExpr
     .Select(Prop("DeptId"),                          // SelectExpr
@@ -805,7 +805,7 @@ var sql = query.ToPreparedSql(context);
 using static LiteOrm.Common.Expr;
 
 var query = From(typeof(User))
-    .Where(Prop("Age") >= 18)                  // WhereExpr
+    .Where(Prop("Age") >= 18)                  // FromExpr.Where
     .GroupBy(Prop("DeptId"))                   // GroupByExpr
     .Having(Prop("Id").Count() > 5)            // HavingExpr
     .Select(Prop("DeptId"), Prop("Id").Count().As("Cnt"))
@@ -814,7 +814,7 @@ var query = From(typeof(User))
 ```
 
 - `.Section(skip, take)` is the only paging entry; repeated calls reuse the same `SectionExpr` and update `Skip` / `Take` in place.
-- In JSON, paging is the `Skip` / `Take` fields of the `$section` layer; sorting is the `OrderBys` array of the `$orderby` layer (`{ "Field": ..., "Asc": bool }`).
+- In JSON, paging is the `skip` / `take` fields of the `$section` layer; sorting is the `orderBys` array of the `$orderBy` layer (`{ "field": ..., "asc": bool }`).
 - `LIMIT/OFFSET`, `OFFSET ... FETCH`, Oracle `ROW_NUMBER`, MySQL `LIMIT a,b` are handled by the dialect `SqlBuilder`; business code never branches on the database.
 - Always add a unique tiebreaker when paging (for example another `Prop("Id").Desc()`), otherwise rows may repeat or be skipped.
 - Window functions use `FunctionExpr.Over(partitionExprs, orderExprs)`:
@@ -844,9 +844,9 @@ Minimal-format markers:
 | `<op>` | Binary operation: `{"==":[{"#":"Name"},{"@":"alice"}]}`, `{">=":[{"#":"Age"},{"@":18}]}`; value binary: `{"+":[{"#":"X"},{"@":1}]}` |
 | `&` / `\|` / `!` | Logical AND / OR / NOT: `{"&":[...]}`, `{"\|":[...]}`, `{"!":<expr>}` |
 | `$fn` / `$agg` | Regular function / aggregate function: `{"$fn":["SUM",{"#":"Price"}]}`, `{"$agg":["COUNT",{"#":"Id"}]}`, zero-argument `{"$fn":["NOW"]}` |
-| `$where` / `$select` / `$orderby` / `$section` / `$table` / `$join` / `$group` / `$having` | Query-structure segments (SqlSegment shape unchanged); `{"$":"sql",...}` is used for special expressions such as GenericSql |
+| `$from` / `$select` / `$orderBy` / `$section` / `$table` / `$join` / `$group` / `$having` | Query-structure segments (SqlSegment shape unchanged); `{"$":"sql",...}` is used for special expressions such as GenericSql |
 
-- Segments nest by layer: `$section` wraps `$orderby`, which wraps `$where`; each layer's own properties (`Skip`/`Take`, `OrderBys`, `Where`) sit next to the `$` marker.
+- Segments nest by layer: `$section` wraps `$orderBy`, which wraps `$from`; each layer's own properties (`skip`/`take`, `orderBys`, `joins`, and `FromExpr.where`) sit next to the `$` marker.
 - Comparison operators: `==`, `!=`, `>`, `>=`, `<`, `<=`; string/set operators: `in`, `notin`, `like`, `notlike`, `contains`, `notcontains`, `startswith`, `notstartswith`, `endswith`, `notendswith`, `regexp`, `notregexp`.
 - Full shapes: [Expr JSON serialization format](../extensibility/expr-serialization.en.md).
 

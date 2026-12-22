@@ -202,7 +202,7 @@ stdio 代理常用启动参数：
 }
 ```
 
-成功结果示例：`{"valid": true, "exprType": "And"}`（`exprType` 为 `ExprType` 枚举名，常见值有 `And`、`Or`、`Property`、`Table`、`Where`、`Select`、`Update`、`Delete`）。失败时 `valid=false` 且带 `error`。该工具只校验表达式语法/结构与实体存在性，不生成或执行 SQL，也不校验列名/属性名；列名需对照 `liteorm_describe_entity` 的 `columns[].propertyName`，格式不确定时可读取资源 `liteorm://expr-format`。
+成功结果示例：`{"valid": true, "exprType": "And"}`（`exprType` 为 `ExprType` 枚举名，常见值有 `And`、`Or`、`Property`、`Table`、`where`、`Select`、`Update`、`Delete`）。失败时 `valid=false` 且带 `error`。该工具只校验表达式语法/结构与实体存在性，不生成或执行 SQL，也不校验列名/属性名；列名需对照 `liteorm_describe_entity` 的 `columns[].propertyName`，格式不确定时可读取资源 `liteorm://expr-format`。
 - `entity` 可选参数支持 `entityType`、`viewType` 或类型全名；实体不存在时返回 `valid=false` 与 `error`。
 - `query` 模式仅允许 SELECT 查询相关节点，不能校验 `UpdateExpr`/`DeleteExpr`；校验这类完整语句请用 `any` 模式（仅验证可反序列化，不校验节点类型）。
 - `mode` 非法或 `entity` 不存在时同样返回 `valid=false` 与 `error`，不会抛出工具级错误。
@@ -219,7 +219,7 @@ stdio 代理常用启动参数：
 查询类工具（`liteorm_query` / `liteorm_query_dynamic` / `liteorm_count` / `liteorm_get`）解析 `entity` 后会自动优先使用对应 `viewType`，因此传基础实体 `entityType` 即可查询并读取视图关联列；写操作仍使用基础实体类型。
 
 `liteorm_query` 参数细节：
-- `filter`：LogicExpr JSON（条件本身，不要包 `$where`）；不传表示不加条件。
+- `filter`：LogicExpr JSON（条件本身，不要包 `$from`/`where`）；不传表示不加条件。
 - `orderBy`：两种形式任选：
   - 字符串：`"CreatedAt:desc,CustomerName"`（字段属性名，`:desc` 降序，默认升序）
   - 数组：`[{"field":"CreatedAt","descending":true},{"field":"CustomerName","descending":false}]`；数组元素也可用字符串，支持 `-CreatedAt` 前缀表示降序，对象项也接受 `desc`、`direction:"desc"`、`ascending:false`
@@ -272,19 +272,19 @@ stdio 代理常用启动参数：
 | 参数 | 必填 | 说明 |
 |------|------|------|
 | `entity` | 是 | 实体或视图名称；解析后优先使用对应视图类型 |
-| `selectExpr` | 是 | 完整 SelectExpr JSON（对象或 JSON 字符串），至少包含一个 `Selects` 投影项；结构见 4.5 |
-| `resultType` | 否 | 省略、空白或其他值（如自定义 DTO、实体类型名、未知类型等）时调用 `SearchAsDict` 返回字典行（键为列名/别名）；仅当填写内部基础标量类型时调用 `SearchAs<TResult>` 返回标量投影（`items` 为标量数组），支持 C# 别名（`string`、`int`、`decimal`、`bool`、`long` 等）、`System.*` 简单名（如 `Int32`、`DateTime`、`Guid`、`Decimal`，大小写不敏感）或 CLR 全名；标量投影要求 `Selects` 恰好一项（否则明确报错） |
+| `selectExpr` | 是 | 完整 SelectExpr JSON（对象或 JSON 字符串），至少包含一个 `selects` 投影项；结构见 4.5 |
+| `resultType` | 否 | 省略、空白或其他值（如自定义 DTO、实体类型名、未知类型等）时调用 `SearchAsDict` 返回字典行（键为列名/别名）；仅当填写内部基础标量类型时调用 `SearchAs<TResult>` 返回标量投影（`items` 为标量数组），支持 C# 别名（`string`、`int`、`decimal`、`bool`、`long` 等）、`System.*` 简单名（如 `Int32`、`DateTime`、`Guid`、`Decimal`，大小写不敏感）或 CLR 全名；标量投影要求 `selects` 恰好一项（否则明确报错） |
 | `tableArgs` | 否 | 分表表名参数数组 |
-| `includeTotal` | 否 | 为 `true` 时按 `selectExpr` 中的 `Where` 条件统计 `total` |
+| `includeTotal` | 否 | 为 `true` 时按 `selectExpr` 中的 `where` 条件统计 `total` |
 
 参数与返回约定：
 - `selectExpr` 必须是完整 `SelectExpr`（不要传 `filter` 的 LogicExpr）；列引用 `#` 使用实体属性名 `propertyName`。
-- `$table` 可以省略（例如 `$from: null`、`$where` 无来源或 `"$select": null`），省略时默认使用 `entity` 解析出的查询类型（存在 `viewType` 时优先视图类型）；显式指定时使用 `liteorm_list_entities` 返回的基础实体 `fullName`。查询的根表类型最终始终由 `entity` 解析出的查询类型决定（即使 `$table` 显式写了其他实体类型也会被替换），不要依赖 `$table` 切换查询实体。
+- `$table` 可以省略（例如 `$from: null` 或 `"$select": null`），省略时默认使用 `entity` 解析出的查询类型（存在 `viewType` 时优先视图类型）；显式指定时使用 `liteorm_list_entities` 返回的基础实体 `fullName`。查询的根表类型最终始终由 `entity` 解析出的查询类型决定（即使 `$table` 显式写了其他实体类型也会被替换），不要依赖 `$table` 切换查询实体。
 - `entity` 传基础实体短名时可查询并投影视图关联列（如 `DeptName`）；`$table` 显式指定为该基础实体 `fullName` 时同样会按对应视图类型解析。
-- `selectExpr` 顶层结构中 `$select` 的值是源片段，`Selects` 与 `$select` 同级；不要将 `Selects` 放进 `$select` 的值对象内部。
-- `Section` 提供分页；返回的 `skip` 默认 0，`take` 始终为实际生效值（无 `Section` 或未提供有效 `Take` 时取 `MaxRows` 上限，有 `Section` 时截断到上限）。`count` 为当页行数，`total` 仅在 `includeTotal=true` 时返回。
-- 字典结果键保持投影别名/列名大小写；`resultType` 为基础类型（如 `string`、`int`）时 `items` 为标量数组（如 `["alice","bob"]`），仅读取结果集第 0 列，因此必须只投影一列（`Selects` 多于一项会明确报错）；`resultType` 传入自定义类型、实体名或其他不支持的值不会报错，而是按字典行返回。
-- 动态查询同样受 `MaxRows` 限制：`selectExpr` 未带 `Section` 时自动附加 `Section(0, MaxRows)`，已有 `Section` 的 `take` 会截断到上限；投影项总数（含 `NextSelects`）不能超过 `MaxSelectItems`（默认 64）；所有数据工具（`liteorm_query`/`liteorm_query_dynamic`/`liteorm_count`/`liteorm_get`）与资源读取输出序列化后的字符数不能超过 `MaxOutputCharacters`（默认 1,000,000），超限返回 `output_too_large` 错误不截断（资源读取以 MCP 协议错误返回，消息包含 `output_too_large` 与 `MaxOutputCharacters`）。
+- `selectExpr` 顶层结构中 `$select` 的值是源片段，`selects` 与 `$select` 同级；不要将 `selects` 放进 `$select` 的值对象内部。
+- `Section` 提供分页；返回的 `skip` 默认 0，`take` 始终为实际生效值（无 `Section` 或未提供有效 `take` 时取 `MaxRows` 上限，有 `Section` 时截断到上限）。`count` 为当页行数，`total` 仅在 `includeTotal=true` 时返回。
+- 字典结果键保持投影别名/列名大小写；`resultType` 为基础类型（如 `string`、`int`）时 `items` 为标量数组（如 `["alice","bob"]`），仅读取结果集第 0 列，因此必须只投影一列（`selects` 多于一项会明确报错）；`resultType` 传入自定义类型、实体名或其他不支持的值不会报错，而是按字典行返回。
+- 动态查询同样受 `MaxRows` 限制：`selectExpr` 未带 `Section` 时自动附加 `Section(0, MaxRows)`，已有 `Section` 的 `take` 会截断到上限；投影项总数（含 `nextSelects`）不能超过 `MaxSelectItems`（默认 64）；所有数据工具（`liteorm_query`/`liteorm_query_dynamic`/`liteorm_count`/`liteorm_get`）与资源读取输出序列化后的字符数不能超过 `MaxOutputCharacters`（默认 1,000,000），超限返回 `output_too_large` 错误不截断（资源读取以 MCP 协议错误返回，消息包含 `output_too_large` 与 `MaxOutputCharacters`）。
 
 默认按字典读取（省略 `resultType`）：
 
@@ -296,23 +296,23 @@ stdio 代理常用启动参数：
     "selectExpr": {
       "$select": {
         "$section": {
-          "$orderby": {
-            "$where": null,
-            "Where": {
+          "$orderBy": {
+            "$from": null,
+            "where": {
               "&": [
                 {"==": [{"#": "Status"}, {"@": "Paid"}]},
                 {">=": [{"#": "Amount"}, {"@": 100}]}
               ]
             }
           },
-          "OrderBys": [{"Field": {"#": "Amount"}, "Asc": false}]
+          "orderBys": [{"field": {"#": "Amount"}, "asc": false}]
         },
-        "Skip": 0,
-        "Take": 20
+        "skip": 0,
+        "take": 20
       },
-      "Selects": [
-        {"Alias": "OrderNo", "Value": {"#": "OrderNo"}},
-        {"Alias": "Amount", "Value": {"#": "Amount"}}
+      "selects": [
+        {"alias": "OrderNo", "value": {"#": "OrderNo"}},
+        {"alias": "Amount", "value": {"#": "Amount"}}
       ]
     },
     "includeTotal": true
@@ -334,7 +334,7 @@ stdio 代理常用启动参数：
 }
 ```
 
-指定基础标量 `resultType` 按标量读取（仅支持基础标量类型且 `Selects` 必须恰好一项）：
+指定基础标量 `resultType` 按标量读取（仅支持基础标量类型且 `selects` 必须恰好一项）：
 
 ```json
 {
@@ -343,11 +343,11 @@ stdio 代理常用启动参数：
     "entity": "Order",
     "selectExpr": {
       "$select": {
-        "$where": {"$from": {"$table": "MyApp.Models.Order"}},
-        "Where": {"==": [{"#": "Status"}, {"@": "Paid"}]}
+        "$from": {"$table": "MyApp.Models.Order"},
+        "where": {"==": [{"#": "Status"}, {"@": "Paid"}]}
       },
-      "Selects": [
-        {"Alias": "OrderNo", "Value": {"#": "OrderNo"}}
+      "selects": [
+        {"alias": "OrderNo", "value": {"#": "OrderNo"}}
       ]
     },
     "resultType": "string"
@@ -464,17 +464,17 @@ stdio 代理常用启动参数：
     "entity": "Order",
     "updateExpr": {
       "$update": {},
-      "Sets": [
+      "sets": [
         {"Status": {"@": "Processed"}},
         {"Amount": {"+": [{"#": "Amount"}, {"@": 1}]}}
       ],
-      "Where": {"==": [{"#": "Status"}, {"@": "Pending"}]}
+      "where": {"==": [{"#": "Status"}, {"@": "Pending"}]}
     }
   }
 }
 ```
 
-返回：`{"affected": 3}`。`updateExpr` 必须是完整 UpdateExpr JSON，包含 `$update`（`$table` 可省略，如写作 `{"$update": {}}` 或 `"$update": null`；写操作始终强制以 `entity` 对应的基础实体为目标表）、`Sets`、`Where`；显式指定 `$table` 时仍建议使用 `liteorm_list_entities` 返回的基础实体 `fullName`。
+返回：`{"affected": 3}`。`updateExpr` 必须是完整 UpdateExpr JSON，包含 `$update`（`$table` 可省略，如写作 `{"$update": {}}` 或 `"$update": null`；写操作始终强制以 `entity` 对应的基础实体为目标表）、`sets`、`where`；显式指定 `$table` 时仍建议使用 `liteorm_list_entities` 返回的基础实体 `fullName`。
 
 ### 2.5 自定义服务方法调用（需服务端 ToolFilter 允许 + 用户确认）
 
@@ -553,7 +553,7 @@ stdio 代理常用启动参数：
 
 安全约束：
 - 默认只读；未获用户确认绝不写数据。
-- `delete` 必须提供 `id` 或 `filter`；避免无条件更新（`update_where` 的 `Where` 必须写明确条件）；不要为了“先跑通”执行全表删除/更新。
+- `delete` 必须提供 `id` 或 `filter`；避免无条件更新（`update_where` 的 `where` 必须写明确条件）；不要为了“先跑通”执行全表删除/更新。
 - 不执行原始 SQL（MCP 服务不提供 SQL 执行）；`filter` 与 `updateExpr` 只使用结构化表达式。
 - 运行期/用户输入值统一写成 `{"@": value}` 参数化变量；不要把外部输入拼成 SQL 或裸常量。
 - `$fn` / `$agg` 禁止使用 `DROP`、`TRUNCATE`、`DELETE`、`INSERT`、`UPDATE`、`UNION`、`SET` 等名称；未注册函数会透传为 SQL 函数名，目标数据库未必支持，服务端也可能拒绝。
@@ -565,8 +565,8 @@ stdio 代理常用启动参数：
 
 MCP 数据工具中：
 - `filter`（`liteorm_query` / `liteorm_count` / `liteorm_delete`）与 `liteorm_validate_expr` 的 `expr`：通常是 **LogicExpr JSON**。
-- `updateExpr`（`liteorm_update_where`）：完整的 **UpdateExpr JSON**（必须含 `$update`、`Sets`、`Where`）。
-- `liteorm_validate_expr` 的 `query` 模式还接受完整查询片段（`$from` / `$where` / `$select` 等，见 4.5）。
+- `updateExpr`（`liteorm_update_where`）：完整的 **UpdateExpr JSON**（必须含 `$update`、`sets`、`where`）。
+- `liteorm_validate_expr` 的 `query` 模式还接受完整查询片段（`$from` / `where` / `$select` 等，见 4.5）。
 
 ### 4.1 基本规则
 
@@ -578,7 +578,7 @@ MCP 数据工具中：
 - **对象即语法**：JSON 对象被解析为表达式节点；字典类型常量必须写成 `{"$const": {...}}`。
 - **类型化值**：`DateTime`、`DateTimeOffset`、`TimeSpan`、`Guid`、`byte[]` 用类型标记（见 4.2），否则可能只得到字符串。
 - **嵌套即优先级**：二元运算固定为 `{"<op>":[Left,Right]}`，复杂运算通过嵌套表达。
-- **`filter` 只写条件**：排序/分页由 `liteorm_query` 参数传入，不要把 `$section`/`$orderby` 塞进 `filter`。
+- **`filter` 只写条件**：排序/分页由 `liteorm_query` 参数传入，不要把 `$section`/`$orderBy` 塞进 `filter`。
 
 ### 4.2 标记与值表达式
 
@@ -592,8 +592,8 @@ MCP 数据工具中：
 | `<op>` | 二元运算 | `{"==":[{"#":"Age"},{"@":18}]}`、`{"+":[{"#":"X"},{"@":1}]}` |
 | `&` / `\|` / `!` | 逻辑与 / 或 / 非 | `{"&":[...]}`、`{"\|":[...]}`、`{"!":<expr>}` |
 | `$fn` / `$agg` | 普通函数 / 聚合函数 | `{"$fn":["ToUpper",{"#":"Name"}]}`、`{"$agg":["COUNT",{"#":"Id"}]}` |
-| `$table` / `$from` / `$join` / `$where` / `$group` / `$having` / `$select` / `$orderby` / `$section` / `$update` / `$delete` / `$cte` | SQL 片段/语句节点 | 见 4.5 |
-| `$` | 特殊表达式标记 | `{"$":"sql","Key":"...","Arg":...}`、`{"$":"unary","Distinct":...}`、`{"$":"set","List":[...]}` |
+| `$table` / `$from` / `$join` / `$group` / `$having` / `$select` / `$orderBy` / `$section` / `$update` / `$delete` / `$cte` | SQL 片段/语句节点 | 见 4.5 |
+| `$` | 特殊表达式标记 | `{"$":"sql","key":"...","arg":...}`、`{"$":"unary","Distinct":...}`、`{"$":"set","list":[...]}` |
 
 **常量值（`IsConst=true`）：**
 
@@ -702,7 +702,7 @@ null
   ```json
   {"in": [
     {"#": "DeptId"},
-    {"$select": {"$from": {"$table": "MyApp.Models.Department"}}, "Selects": [{"Value": {"#": "Id"}}]}
+    {"$select": {"$from": {"$table": "MyApp.Models.Department"}}, "selects": [{"value": {"#": "Id"}}]}
   ]}
   ```
 
@@ -780,8 +780,8 @@ null
 {"$fn": [
   "Over",
   {"$agg": ["SUM", {"#": "Amount"}]},
-  {"$": "set", "List": [{"#": "DeptId"}]},
-  {"$": "set", "List": [{"$": "orderbyitem", "Field": {"#": "CreatedTime"}, "Asc": true}]}
+  {"$": "set", "list": [{"#": "DeptId"}]},
+  {"$": "set", "list": [{"$": "orderbyitem", "field": {"#": "CreatedTime"}, "asc": true}]}
 ]}
 ```
 
@@ -794,38 +794,37 @@ null
 | 结构 | 极简 JSON 形状 | 说明 |
 |------|----------------|------|
 | 一元表达式 | `{"$":"unary","Distinct":<expr>}` | `DISTINCT`；其他一元运算不常用，建议用值运算替代 |
-| 值集合 | `{"$":"set","List":[...]}` 或 `{"$":"set","Concat":[...]}` | `List` 用于列表/分区；`Concat` 用于拼接 |
-| 动态 SQL 片段 | `{"$":"sql","Key":"ServerRegisteredKey","Arg":{...}}` | 必须由服务端预先注册 key；MCP 不提供任意 SQL；未注册时不要使用 |
+| 值集合 | `{"$":"set","list":[...]}` 或 `{"$":"set","concat":[...]}` | `List` 用于列表/分区；`Concat` 用于拼接 |
+| 动态 SQL 片段 | `{"$":"sql","key":"ServerRegisteredKey","arg":{...}}` | 必须由服务端预先注册 key；MCP 不提供任意 SQL；未注册时不要使用 |
 | 外键 EXISTS | `{"$":"foreign",...}` | 结构复杂，不建议手写；MCP 外部 agent 通常不需要使用 |
-| ORDER BY 项 | `{"Field":<expr>,"Asc":false}` | 内联到 `OrderBys`；省略 `Asc` 表示升序 |
-| SELECT 项 | `{"Alias":"Name","Value":<expr>}` | 内联到 `Selects`；`Alias` 可省略 |
-| CTE | `{"$cte":<SelectExpr>,"Alias":"ActiveUsers"}`；引用 `{"$cte":"ActiveUsers"}` | 同一别名首次完整定义、后续仅别名引用 |
+| ORDER BY 项 | `{"field":<expr>,"asc":false}` | 内联到 `orderBys`；省略 `asc` 表示升序 |
+| SELECT 项 | `{"alias":"Name","value":<expr>}` | 内联到 `selects`；`alias` 可省略 |
+| CTE | `{"$cte":<SelectExpr>,"alias":"ActiveUsers"}`；引用 `{"$cte":"ActiveUsers"}` | 同一别名首次完整定义、后续仅别名引用 |
 
 **查询片段节点**（用于 `liteorm_validate_expr` 的 `query` 模式、`liteorm_query_dynamic` 的 `selectExpr` 或接受完整查询 Expr 的接口；MCP 数据工具的 `filter` 只接受 LogicExpr）：
 
 | 节点 | 极简 JSON 形状（内层片段放在 `$标记` 的键值上，自身属性与 `$标记` 同级） |
 |------|---------------------------------------------------------------------------|
-| 表 TableExpr | `{"$table":"MyApp.Models.User","TableArgs":["202601"],"Alias":"u"}`，`TableArgs`/`Alias` 可省略 |
-| FROM | `{"$from": <TableExpr 或 null>, "Joins":[...]}` |
-| JOIN 项 | `{"$join": <TableExpr>, "On": <LogicExpr>, "JoinType":"Inner"}`，`JoinType` 可省略（默认 `Left`；可选 `Inner`/`Left`/`Right`/`Full`/`Cross`） |
-| WHERE | `{"$where": <源片段或 null>, "Where": <LogicExpr>}` |
-| GROUP BY | `{"$group": <源片段>, "GroupBys":[<ValueTypeExpr>, ...]}` |
-| HAVING | `{"$having": <源片段>, "Having": <LogicExpr>}` |
-| SELECT | `{"$select": <源片段>, "Selects":[{"Alias":"...","Value":<ValueTypeExpr>}, ...]}` |
-| ORDER BY | `{"$orderby": <源片段>, "OrderBys":[{"Field":<ValueTypeExpr>,"Asc":false}, ...]}` |
-| SECTION | `{"$section": <源片段>, "Skip":0, "Take":10}` |
-| DELETE | `{"$delete": <TableExpr>, "Where": <LogicExpr>}` |
-| UPDATE | `{"$update": <TableExpr>, "Sets":[{"属性名":<ValueTypeExpr>}, ...], "Where": <LogicExpr>}` |
-| CTE 定义 | `{"$cte": <SelectExpr>, "Alias":"AliasName"}` |
+| 表 TableExpr | `{"$table":"MyApp.Models.User","tableArgs":["202601"],"alias":"u"}`，`tableArgs`/`alias` 可省略 |
+| FROM | `{"$from": <TableExpr 或 null>, "joins":[...], "where": <LogicExpr>}`，`joins`/`where` 可省略 |
+| JOIN 项 | `{"$join": <TableExpr>, "on": <LogicExpr>, "joinType":"Inner"}`，`joinType` 可省略（默认 `Left`；可选 `Inner`/`Left`/`Right`/`Full`/`Cross`） |
+| GROUP BY | `{"$group": <源片段>, "groupBys":[<ValueTypeExpr>, ...]}` |
+| HAVING | `{"$having": <源片段>, "having": <LogicExpr>}` |
+| SELECT | `{"$select": <源片段>, "selects":[{"alias":"...","value":<ValueTypeExpr>}, ...]}` |
+| ORDER BY | `{"$orderBy": <源片段>, "orderBys":[{"field":<ValueTypeExpr>,"asc":false}, ...]}` |
+| SECTION | `{"$section": <源片段>, "skip":0, "take":10}` |
+| DELETE | `{"$delete": <TableExpr>, "where": <LogicExpr>}` |
+| UPDATE | `{"$update": <TableExpr>, "sets":[{"属性名":<ValueTypeExpr>}, ...], "where": <LogicExpr>}` |
+| CTE 定义 | `{"$cte": <SelectExpr>, "alias":"AliasName"}` |
 
 完整查询片段示例（条件 → 排序 → 分页，最外层为 `$section`）：
 
 ```json
 {
   "$section": {
-    "$orderby": {
-      "$where": null,
-      "Where": {
+    "$orderBy": {
+      "$from": null,
+      "where": {
         "&": [
           {"==": [{"#": "Status"}, {"@": 1}]},
           {">=": [{"#": "Amount"}, {"@": 100}]},
@@ -833,18 +832,18 @@ null
         ]
       }
     },
-    "OrderBys": [
-      {"Field": {"#": "Amount"}, "Asc": false},
-      {"Field": {"#": "Id"}, "Asc": false}
+    "orderBys": [
+      {"field": {"#": "Amount"}, "asc": false},
+      {"field": {"#": "Id"}, "asc": false}
     ]
   },
-  "Skip": 20,
-  "Take": 20
+  "skip": 20,
+  "take": 20
 }
 ```
 
 说明：
-- 不指定表时 `$where` / `$from` 的值写 `null`，或将 `$table` 省略；在 MCP 动态查询与 `update_where` 中省略 `$table` 时默认使用 `entity` 解析出的类型（查询类优先 `viewType`，写操作使用基础实体）。多层片段通过各层 `$标记` 的键值嵌套，外层自身属性与 `$标记` 同级。
+- 不指定表时 `$from` 的值写 `null`，或将 `$table` 省略；在 MCP 动态查询与 `update_where` 中省略 `$table` 时默认使用 `entity` 解析出的类型（查询类优先 `viewType`，写操作使用基础实体）。多层片段通过各层 `$标记` 的键值嵌套，外层自身属性与 `$标记` 同级；`where` 是 `FromExpr` 的属性，与 `$from`、`joins` 同级。
 - MCP 查询工具的 `filter` 只传条件 LogicExpr 本身；要在 MCP 中排序/分页请用 `orderBy`、`skip`、`take` 参数。
 
 **UpdateExpr JSON（`liteorm_update_where` 的 `updateExpr`，必须完整）：**
@@ -852,11 +851,11 @@ null
 ```json
 {
   "$update": {"$table": "MyApp.Models.User"},
-  "Sets": [
+  "sets": [
     {"Age": {"+": [{"#": "Age"}, {"@": 1}]}},
     {"UpdatedAt": {"$fn": ["Now"]}}
   ],
-  "Where": {
+  "where": {
     "&": [
       {"==": [{"#": "Status"}, {"@": "Pending"}]},
       {"<=": [{"#": "Age"}, {"@": 18}]}
@@ -866,24 +865,24 @@ null
 ```
 
 - `$table` 可省略；写操作始终强制以 `liteorm_update_where` 的 `entity` 对应基础实体为目标表。显式指定时仍建议使用 `liteorm_list_entities` 返回的基础实体 `fullName`（如 `MyApp.Models.User`），不要使用视图 schema 的 `fullName`。
-- `Sets` 数组每个元素是单属性对象：键为属性名（不是列名），值为值表达式；`Where` 为 LogicExpr，必须写明确条件。
+- `sets` 数组每个元素是单属性对象：键为属性名（不是列名），值为值表达式；`where` 为 LogicExpr，必须写明确条件。
 
 **DeleteExpr JSON**（仅当接口接受完整 Expr / `validate` `any` 模式时使用；MCP `liteorm_delete` 直接用 `id` 或 LogicExpr `filter`）：
 
 ```json
 {
   "$delete": {"$table": "MyApp.Models.User"},
-  "Where": {"==": [{"#": "Id"}, {"@": 123}]}
+  "where": {"==": [{"#": "Id"}, {"@": 123}]}
 }
 ```
 
 **NextSelects 集合运算（完整 `SelectExpr`，用于 `liteorm_query_dynamic` 或 `validate` 的 `query` 模式）：**
 
-- 根 `SelectExpr` 使用 `$select` + `Selects`，并可通过 `NextSelects` 数组追加集合运算分支。
-- `NextSelects` 每个元素都是完整的 `SelectExpr`（包含自己的 `$select` 源片段和 `Selects`），并带 `SetType` 属性。
-- `SetType` 取值（字符串，大小写不敏感）：`UnionAll`（默认，省略时即 `UnionAll`）、`Union`、`Intersect`、`Except`；表示当前分支与前一个查询之间的集合运算符（Oracle 的 `Except` 映射为 `MINUS`）。
+- 根 `SelectExpr` 使用 `$select` + `selects`，并可通过 `nextSelects` 数组追加集合运算分支。
+- `nextSelects` 每个元素都是完整的 `SelectExpr`（包含自己的 `$select` 源片段和 `selects`），并带 `setType` 属性。
+- `setType` 取值（字符串，大小写不敏感）：`UnionAll`（默认，省略时即 `UnionAll`）、`Union`、`Intersect`、`Except`；表示当前分支与前一个查询之间的集合运算符（Oracle 的 `Except` 映射为 `MINUS`）。
 - 各分支的投影列数量、顺序和类型必须兼容；分支 `$table` 使用完整实体类型名，并显式指定 `$from`。
-- 分页 `Section` 放在根查询源片段中；所有分支的 `Selects` 投影项总数计入 `MaxSelectItems`；`includeTotal` 按根查询 `Where` 统计。
+- 分页 `Section` 放在根查询源片段中；所有分支的 `selects` 投影项总数计入 `MaxSelectItems`；`includeTotal` 按根查询 `where` 统计。
 
 ```json
 {
@@ -894,23 +893,23 @@ null
       "$select": {
         "$section": {
           "$from": {"$table": "MyApp.Models.Order"},
-          "Skip": 0,
-          "Take": 50
+          "skip": 0,
+          "take": 50
         }
       },
-      "Selects": [
-        {"Alias": "Code", "Value": {"#": "OrderNo"}}
+      "selects": [
+        {"alias": "Code", "value": {"#": "OrderNo"}}
       ],
-      "NextSelects": [
+      "nextSelects": [
         {
           "$select": {"$from": {"$table": "MyApp.Models.Refund"}},
-          "Selects": [{"Alias": "Code", "Value": {"#": "RefundNo"}}],
-          "SetType": "UnionAll"
+          "selects": [{"alias": "Code", "value": {"#": "RefundNo"}}],
+          "setType": "UnionAll"
         },
         {
           "$select": {"$from": {"$table": "MyApp.Models.Adjustment"}},
-          "Selects": [{"Alias": "Code", "Value": {"#": "AdjustmentNo"}}],
-          "SetType": "Except"
+          "selects": [{"alias": "Code", "value": {"#": "AdjustmentNo"}}],
+          "setType": "Except"
         }
       ]
     }
@@ -1012,8 +1011,8 @@ LiteOrm 为各数据库注册了常用函数处理器；未注册函数走默认
 {"$fn": [
   "Over",
   {"$agg": ["SUM", {"#": "Amount"}]},
-  {"$": "set", "List": [{"#": "DeptId"}]},
-  {"$": "set", "List": [{"$": "orderbyitem", "Field": {"#": "CreatedTime"}, "Asc": true}]}
+  {"$": "set", "list": [{"#": "DeptId"}]},
+  {"$": "set", "list": [{"$": "orderbyitem", "field": {"#": "CreatedTime"}, "asc": true}]}
 ]}
 ```
 
@@ -1024,20 +1023,20 @@ LiteOrm 为各数据库注册了常用函数处理器；未注册函数走默认
 | `ROW_NUMBER` / `RANK` / `DENSE_RANK` / `LAG` / `LEAD` / `NTILE` / `FIRST_VALUE` / `LAST_VALUE` 等 | 按函数定义 | 作为普通 `$fn` 透传，配合外层 `Over` 使用（各数据库支持程度不同） |
 
 说明：
-- `Over` 外层的 `$fn` 中的内层聚合使用 `$agg`；分区/排序参数为 `{"$":"set","List":[...]}`。
+- `Over` 外层的 `$fn` 中的内层聚合使用 `$agg`；分区/排序参数为 `{"$":"set","list":[...]}`。
 - 窗口/聚合函数通常用于 `$select` 投影或 HAVING；`liteorm_query.filter` 是 WHERE 行级条件，不能直接放聚合函数。
 
 ## 5. 常见错误与排查
 
 - **工具返回实体不存在错误**：先 `liteorm_list_entities` / `liteorm_describe_entity` 确认实体短名/全名；`entity` 参数用 `entityType`（或 `viewType`）；若目录中也没有，可能该实体未在服务端开放（`EntityFilter`/`Assemblies` 配置），或元数据读取失败被跳过（检查 `skipped[]` 与服务端 warning 日志）。
 - **字段非法或查询报列不存在**：确认使用 `propertyName` 而不是 `columnName`，且大小写与元数据一致（匹配通常忽略大小写）；别名引用写成 `{"#":"u.Name"}`。
-- **Expr 解析失败**：确认是极简格式：`{"<op>":[Left,Right]}`、`{"&":[...]}`、`{"$fn":[...]}`、`{"$agg":[...]}`；`filter` 是 LogicExpr 本身，不要包 `$where`；先调用 `liteorm_validate_expr`。
+- **Expr 解析失败**：确认是极简格式：`{"<op>":[Left,Right]}`、`{"&":[...]}`、`{"$fn":[...]}`、`{"$agg":[...]}`；`filter` 是 LogicExpr 本身，不要包 `$from`/`where`；先调用 `liteorm_validate_expr`。
 - **函数调用失败**：仅使用 4.6 节列出的内置函数；禁止 `DROP`、`TRUNCATE`、`DELETE`、`INSERT`、`UPDATE`、`UNION`、`SET` 等名称；未注册函数数据库未必支持。
-- **`update_where` 报无效 UpdateExpr**：必须提供完整 `{"$update":{"$table":"<fullName>"},"Sets":[...],"Where":{...}}` 或省略 `$table` 的 `{"$update":{},"Sets":[...],"Where":{...}}`；`Sets` 是单属性对象数组；写操作始终强制以 `entity` 对应实体为目标表，显式 `$table` 建议使用 `liteorm_list_entities` 返回的基础实体 `fullName` 而非短名。
+- **`update_where` 报无效 UpdateExpr**：必须提供完整 `{"$update":{"$table":"<fullName>"},"sets":[...],"where":{...}}` 或省略 `$table` 的 `{"$update":{},"sets":[...],"where":{...}}`；`sets` 是单属性对象数组；写操作始终强制以 `entity` 对应实体为目标表，显式 `$table` 建议使用 `liteorm_list_entities` 返回的基础实体 `fullName` 而非短名。
 - **日期/Guid/字节数组比较失败**：使用 `{"@":{"$datetime":"..."}}`、`{"@":{"$guid":"..."}}`、`{"@":{"$bytes":"..."}}` 等类型标记。
 - **`LIKE` 与 `CONTAINS` 混淆**：`contains`/`startswith`/`endswith` 自动加通配符并转义；`like` 需自行提供 `%`/`_` 模式。
 - **`Substring`/`IndexOf` 索引偏移错误**：按 0 基书写，引擎/方言处理器负责转换，不要手动 +1/-1。
-- **`liteorm_query_dynamic` 报 SelectExpr 错误**：`selectExpr` 必须是完整 SelectExpr（含至少一个 `Selects`），不能传 LogicExpr/filter；`resultType` 仅支持基础标量类型（别名如 `string`/`int`、`System.*` 简单名如 `Int32`/`DateTime`；标量只取第 0 列且 `Selects` 必须恰好一项）；省略 `resultType` 或传入自定义 DTO、实体名、未知类型等其他值时按字典方式返回（`SearchAsDict`），需要字典结果时直接省略 `resultType`；$table 可省略并默认使用 `entity` 对应类型，显式指定时用 `liteorm_list_entities` 返回的基础实体 `fullName`。
+- **`liteorm_query_dynamic` 报 SelectExpr 错误**：`selectExpr` 必须是完整 SelectExpr（含至少一个 `selects`），不能传 LogicExpr/filter；`resultType` 仅支持基础标量类型（别名如 `string`/`int`、`System.*` 简单名如 `Int32`/`DateTime`；标量只取第 0 列且 `selects` 必须恰好一项）；省略 `resultType` 或传入自定义 DTO、实体名、未知类型等其他值时按字典方式返回（`SearchAsDict`），需要字典结果时直接省略 `resultType`；$table 可省略并默认使用 `entity` 对应类型，显式指定时用 `liteorm_list_entities` 返回的基础实体 `fullName`。
 - **`liteorm_query_dynamic` 报投影项超限**：`SelectExpr` 投影项总数超过 `MaxSelectItems`；减少投影列或收窄投影范围。
 - **数据工具或资源读取报 `output_too_large`**：结果序列化后超过 `MaxOutputCharacters`（覆盖所有数据工具与资源读取，不截断）；减少投影列、收窄列类型、降低 `MaxRows` 或缩减资源读取范围；动态查询未带 `Section` 时默认只返回 `MaxRows` 行。
 - **`id` 找不到记录**：单主键传标量；复合主键按 `primaryKeyColumns` 顺序传数组；数字主键不要传成带空格的字符串。

@@ -146,7 +146,7 @@ namespace LiteOrm.Common.UnitTests
         [InlineData(ExprType.And, true)]
         [InlineData(ExprType.Or, true)]
         [InlineData(ExprType.Not, true)]
-        [InlineData(ExprType.Where, true)]
+        [InlineData(ExprType.From, true)]
         [InlineData(ExprType.OrderBy, true)]
         [InlineData(ExprType.OrderByItem, true)]
         [InlineData(ExprType.Section, true)]
@@ -174,7 +174,6 @@ namespace LiteOrm.Common.UnitTests
         [InlineData(ExprType.Function, true)]
         [InlineData(ExprType.Select, true)]
         [InlineData(ExprType.From, true)]
-        [InlineData(ExprType.Where, true)]
         [InlineData(ExprType.GroupBy, true)]
         [InlineData(ExprType.OrderBy, true)]
         [InlineData(ExprType.Table, true)]
@@ -319,7 +318,7 @@ namespace LiteOrm.Common.UnitTests
             Assert.Contains(ExprType.And, allowedTypes);
             Assert.Contains(ExprType.Or, allowedTypes);
             Assert.Contains(ExprType.Not, allowedTypes);
-            Assert.Contains(ExprType.Where, allowedTypes);
+            Assert.Contains(ExprType.From, allowedTypes);
             Assert.Contains(ExprType.OrderBy, allowedTypes);
             Assert.Contains(ExprType.OrderByItem, allowedTypes);
             Assert.Contains(ExprType.Section, allowedTypes);
@@ -336,7 +335,6 @@ namespace LiteOrm.Common.UnitTests
 
             // Assert
             Assert.DoesNotContain(ExprType.Select, allowedTypes);
-            Assert.DoesNotContain(ExprType.From, allowedTypes);
             Assert.DoesNotContain(ExprType.Table, allowedTypes);
             Assert.DoesNotContain(ExprType.Function, allowedTypes);
         }
@@ -352,7 +350,7 @@ namespace LiteOrm.Common.UnitTests
 
             // Assert
             Assert.NotNull(allowedTypes);
-            Assert.Equal(21, allowedTypes.Count);
+            Assert.Equal(20, allowedTypes.Count);
             Assert.Contains(ExprType.Value, allowedTypes);
             Assert.Contains(ExprType.Property, allowedTypes);
             Assert.Contains(ExprType.Unary, allowedTypes);
@@ -362,7 +360,6 @@ namespace LiteOrm.Common.UnitTests
             Assert.Contains(ExprType.Or, allowedTypes);
             Assert.Contains(ExprType.Not, allowedTypes);
             Assert.Contains(ExprType.From, allowedTypes);
-            Assert.Contains(ExprType.Where, allowedTypes);
             Assert.Contains(ExprType.GroupBy, allowedTypes);
             Assert.Contains(ExprType.OrderBy, allowedTypes);
             Assert.Contains(ExprType.OrderByItem, allowedTypes);
@@ -537,7 +534,7 @@ namespace LiteOrm.Common.UnitTests
                 ExprType.Lambda, ExprType.LogicBinary, ExprType.And, ExprType.Or,
                 ExprType.Not, ExprType.ValueBinary, ExprType.ValueSet, ExprType.Unary,
                 ExprType.Property, ExprType.Value, ExprType.GenericSql, ExprType.Update,
-                ExprType.Delete, ExprType.Where, ExprType.GroupBy, ExprType.OrderBy,
+                ExprType.Delete, ExprType.GroupBy, ExprType.OrderBy,
                 ExprType.Having, ExprType.Section
             };
 
@@ -562,16 +559,14 @@ namespace LiteOrm.Common.UnitTests
             var validator = new ExprTypeValidator(
                 ExprType.Select,
                 ExprType.From,
-                ExprType.Where,
                 ExprType.Select,
                 ExprType.OrderBy,
                 ExprType.From);
 
             // Assert
-            Assert.Equal(4, validator.AllowedTypes.Count);
+            Assert.Equal(3, validator.AllowedTypes.Count);
             Assert.Contains(ExprType.Select, validator.AllowedTypes);
             Assert.Contains(ExprType.From, validator.AllowedTypes);
-            Assert.Contains(ExprType.Where, validator.AllowedTypes);
             Assert.Contains(ExprType.OrderBy, validator.AllowedTypes);
         }
 
@@ -588,8 +583,8 @@ namespace LiteOrm.Common.UnitTests
 
             yield return new object[]
             {
-                new[] { ExprType.Select, ExprType.From, ExprType.Where, ExprType.OrderBy },
-                4
+                new[] { ExprType.Select, ExprType.From, ExprType.OrderBy },
+                3
             };
 
             yield return new object[]

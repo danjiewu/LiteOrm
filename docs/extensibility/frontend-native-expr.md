@@ -10,8 +10,8 @@
 |------|----------|------|
 | 动态多条件查询 | 原生 Expr | 字段、操作符和值都可以在运行时组合 |
 | AND / OR 可切换 | 原生 Expr | 更容易表达复合逻辑 |
-| 多列排序 | 原生 Expr | `OrderBys` 直接支持多列 |
-| 自定义分页 | 原生 Expr | `Skip` / `Take` 原生可用 |
+| 多列排序 | 原生 Expr | `orderBys` 直接支持多列 |
+| 自定义分页 | 原生 Expr | `skip` / `take` 原生可用 |
 
 ## 1. 接入原则
 
@@ -23,40 +23,40 @@
 
 ## 2. 当前实际 JSON 形状
 
-LiteOrm 在序列化 `SectionExpr -> OrderByExpr -> WhereExpr` 时，输出形状大致如下：
+LiteOrm 在序列化 `SectionExpr -> OrderByExpr -> FromExpr` 时，输出形状大致如下：
 
 ```json
 {
   "$section": {
-    "$orderby": {
-      "$where": null,
-      "Where": {
+    "$orderBy": {
+      "$from": null,
+      "where": {
         "&": [
           { "==": [{ "#": "Status" }, { "@": "Pending" }] },
           { ">=": [{ "#": "TotalAmount" }, { "@": 300 }] }
         ]
       }
     },
-    "OrderBys": [
+    "orderBys": [
       {
-        "Field": { "#": "CreatedTime" },
-        "Asc": false
+        "field": { "#": "CreatedTime" },
+        "asc": false
       }
     ]
   },
-  "Skip": 0,
-  "Take": 5
+  "skip": 0,
+  "take": 5
 }
 ```
 
 关键点：
 
 1. `$section` 的值表示它的 `Source`
-2. `Skip` / `Take` 写在同层
-3. `$orderby` 的值表示它的 `Source`
-4. `OrderBys` 写在同层
-5. `$where` 的值表示它的 `Source`；如果没有上游片段，可以是 `null`
-6. `Where` 写在同层
+2. `skip` / `take` 写在同层
+3. `$orderBy` 的值表示它的 `Source`
+4. `orderBys` 写在同层
+5. `$from` 的值表示 `FromExpr.Source`；如果没有指定表，可以是 `null`
+6. `where` 是 `FromExpr` 的属性，与 `$from` 同层
 
 ## 3. 前端构造步骤
 
@@ -71,12 +71,12 @@ const logicExpr = {
 };
 ```
 
-### 3.2 构造 `WhereExpr` 的序列化结果
+### 3.2 构造 `FromExpr` 的序列化结果
 
 ```javascript
 let expr = {
-    "$where": null,
-    "Where": logicExpr
+    "$from": null,
+    "where": logicExpr
 };
 ```
 
@@ -84,10 +84,10 @@ let expr = {
 
 ```javascript
 expr = {
-    "$orderby": expr,
-    "OrderBys": [
-        { "Field": { "#": "CreatedTime" }, "Asc": false },
-        { "Field": { "#": "TotalAmount" }, "Asc": true }
+    "$orderBy": expr,
+    "orderBys": [
+        { "field": { "#": "CreatedTime" }, "asc": false },
+        { "field": { "#": "TotalAmount" }, "asc": true }
     ]
 };
 ```
@@ -97,8 +97,8 @@ expr = {
 ```javascript
 expr = {
     "$section": expr,
-    "Skip": 0,
-    "Take": 5
+    "skip": 0,
+    "take": 5
 };
 ```
 
@@ -107,18 +107,18 @@ expr = {
 ```javascript
 const payload = {
     "$section": {
-        "$orderby": {
-            "$where": null,
-            "Where": {
+        "$orderBy": {
+            "$from": null,
+            "where": {
                 "contains": [{ "#": "CustomerName" }, { "@": "Contoso" }]
             }
         },
-        "OrderBys": [
-            { "Field": { "#": "CreatedTime" }, "Asc": false }
+        "orderBys": [
+            { "field": { "#": "CreatedTime" }, "asc": false }
         ]
     },
-    "Skip": 0,
-    "Take": 5
+    "skip": 0,
+    "take": 5
 };
 
 const result = await demoApp.apiFetch("/api/orders/query/expr", {
@@ -169,13 +169,13 @@ LiteOrm 的 `Expr` 已经实现了结构化 `Equals/GetHashCode`，因此相同�
 
 推荐直接和 LiteOrm 当前序列化结果保持一致，使用 `$section` 等片段标记，而不是再包装一层自定义结构。
 
-### 6.2 把 `Skip` / `Take` 塞进 `$section` 对象内部
+### 6.2 把 `skip` / `take` 塞进 `$section` 对象内部
 
 它们应该和 `$section` 平级，而不是写进 `$section` 的值里面。
 
-### 6.3 把 `OrderBys` 塞进 `$orderby` 的值里面
+### 6.3 把 `orderBys` 塞进 `$orderBy` 的值里面
 
-`OrderBys` 应该和 `$orderby` 平级；`$orderby` 的值只表示它的 `Source`。
+`orderBys` 应该和 `$orderBy` 平级；`$orderBy` 的值只表示它的 `Source`。
 
 ## 7. 相关链接
 

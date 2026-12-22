@@ -11,7 +11,7 @@ namespace LiteOrm.Common
         /// <summary>
         /// 根据条件查询数据
         /// </summary>
-        /// <param name="expr">查询条件，可以是SelectExpr指定字段，或WhereExpr指定条件</param>
+        /// <param name="expr">查询条件，可以是SelectExpr指定字段，或FromExpr指定条件</param>
         /// <returns>查询结果数据表</returns>
         DataTableResult Search(Expr expr);
 

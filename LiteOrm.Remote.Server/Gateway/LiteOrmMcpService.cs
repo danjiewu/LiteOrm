@@ -450,15 +450,15 @@ namespace LiteOrm.Remote.Server
             ValidateOrderByFields(type, request.OrderBy);
 
             ISourceAnchor source = Expr.From(type);
-            WhereExpr whereExpr = source.Where(filter);
-            IOrderByAnchor ordered = whereExpr;
+            FromExpr fromExpr = source.Where(filter);
+            IOrderByAnchor ordered = fromExpr;
             if (request.OrderBy is { Count: > 0 })
             {
                 var orderByItems = request.OrderBy
                     .Where(o => !string.IsNullOrWhiteSpace(o.Field))
                     .Select(o => new OrderByItemExpr(Expr.Prop(o.Field.Trim()), !o.Descending))
                     .ToArray();
-                if (orderByItems.Length > 0) ordered = whereExpr.OrderBy(orderByItems);
+                if (orderByItems.Length > 0) ordered = fromExpr.OrderBy(orderByItems);
             }
             ISectionAnchor sectionAnchor = ordered;
             Expr expr = sectionAnchor.Section(skip, take);
@@ -569,10 +569,6 @@ namespace LiteOrm.Remote.Server
                     return null;
                 case SectionExpr section:
                     return RemoveSection(section.Source);
-                case WhereExpr where:
-                    var whereClone = (WhereExpr)where.Clone();
-                    whereClone.Source = RemoveSection(where.Source);
-                    return whereClone;
                 case GroupByExpr group:
                     var groupClone = (GroupByExpr)group.Clone();
                     groupClone.Source = RemoveSection(group.Source);
@@ -640,7 +636,7 @@ namespace LiteOrm.Remote.Server
         {
             while (segment is not null)
             {
-                if (segment is WhereExpr where) return where.Where;
+                if (segment is FromExpr from) return from.Where;
                 segment = segment.Source;
             }
             return null;

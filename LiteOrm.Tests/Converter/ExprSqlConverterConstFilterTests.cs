@@ -145,9 +145,8 @@ namespace LiteOrm.Common.UnitTests
             {
                 var expr = new SelectExpr
                 {
-                    Source = new WhereExpr
+                    Source = new FromExpr(typeof(PlainJoinOrder))
                     {
-                        Source = new FromExpr(typeof(PlainJoinOrder)),
                         Where = Expr.Exists(typeof(ConstFilterDepartment), Expr.Prop("Id") > 0)
                     }
                 };
@@ -171,9 +170,8 @@ namespace LiteOrm.Common.UnitTests
             {
                 var expr = new SelectExpr
                 {
-                    Source = new WhereExpr
+                    Source = new FromExpr(typeof(ConstFilterJoinOrder))
                     {
-                        Source = new FromExpr(typeof(ConstFilterJoinOrder)),
                         Where = Expr.ExistsRelated(typeof(ConstFilterDepartment), Expr.Prop("Id") > 0)
                     }
                 };
@@ -194,9 +192,8 @@ namespace LiteOrm.Common.UnitTests
         {
             var expr = new SelectExpr
             {
-                Source = new WhereExpr
+                Source = new FromExpr(typeof(TestUser))
                 {
-                    Source = new FromExpr(typeof(TestUser)),
                     Where = Expr.ExistsRelated(typeof(TestDepartment), Expr.Prop("Name") == "X")
                 }
             };

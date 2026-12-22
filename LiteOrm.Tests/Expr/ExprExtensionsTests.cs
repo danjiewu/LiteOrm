@@ -664,15 +664,16 @@ namespace LiteOrm.Common.UnitTests
         }
 
         [Fact]
-        public void Where_OnSourceAnchor_CreatesWhereExpr()
+        public void Where_OnSourceAnchor_CreatesFromExprWithWhere()
         {
             var source = new FromExpr(typeof(TestEntity));
             var condition = Expr.Prop("Id") == 1;
 
             var result = source.Where(condition);
 
-            Assert.IsType<WhereExpr>(result);
-            Assert.Same(source, result.Source);
+            Assert.Same(source, result);
+            Assert.IsAssignableFrom<ISourceAnchor>(result);
+            Assert.Same(condition, result.Where);
         }
 
         [Fact]
@@ -723,15 +724,15 @@ namespace LiteOrm.Common.UnitTests
         }
 
         [Fact]
-        public void Where_Repeated_MergesIntoExistingWhereExpr()
+        public void Where_Repeated_MergesIntoExistingFromExpr()
         {
             var source = new FromExpr(typeof(TestEntity));
             var first = source.Where(Expr.Prop("Id") > 1);
             var result = first.Where(Expr.Prop("Name") == "a");
 
             Assert.Same(first, result);
-            var where = Assert.IsType<WhereExpr>(result);
-            Assert.IsType<AndExpr>(where.Where);
+            var from = Assert.IsType<FromExpr>(result);
+            Assert.IsType<AndExpr>(from.Where);
         }
 
         [Fact]

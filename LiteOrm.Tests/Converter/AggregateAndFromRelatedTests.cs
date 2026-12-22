@@ -76,11 +76,11 @@ namespace LiteOrm.Common.UnitTests
             var expr = converter.ToValueExpr();
 
             var value = Assert.IsType<ValueExpr>(expr);
-            var where = Assert.IsType<WhereExpr>(value.Value);
-            Assert.IsType<TableExpr>(where.Source);
-            Assert.Equal(typeof(AggCustomer), ((TableExpr)where.Source!).Type);
+            var from = Assert.IsType<FromExpr>(value.Value);
+            Assert.IsType<TableExpr>(from.Source);
+            Assert.Equal(typeof(AggCustomer), ((TableExpr)from.Source!).Type);
             // 自动关联条件落在子查询自身的 WHERE 上
-            Assert.NotNull(where.Where);
+            Assert.NotNull(from.Where);
         }
 
         #endregion

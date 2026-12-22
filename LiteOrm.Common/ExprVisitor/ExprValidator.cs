@@ -93,7 +93,7 @@ namespace LiteOrm.Common
             ExprType.And,
             ExprType.Or,
             ExprType.Not,
-            ExprType.Where,
+            ExprType.From,
             ExprType.OrderBy,
             ExprType.OrderByItem,
             ExprType.Section};
@@ -112,7 +112,6 @@ namespace LiteOrm.Common
             ExprType.Or,
             ExprType.Not,
             ExprType.From,
-            ExprType.Where,
             ExprType.GroupBy,
             ExprType.OrderBy,
             ExprType.OrderByItem,

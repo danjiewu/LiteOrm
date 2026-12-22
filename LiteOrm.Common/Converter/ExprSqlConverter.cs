@@ -390,9 +390,6 @@ namespace LiteOrm.Common
                 case SelectExpr select:
                     AddSqlSegment(ref sql, select, context);
                     break;
-                case WhereExpr where:
-                    AddSqlSegment(ref sql, where, context);
-                    break;
                 case GroupByExpr groupBy:
                     AddSqlSegment(ref sql, groupBy, context);
                     break;

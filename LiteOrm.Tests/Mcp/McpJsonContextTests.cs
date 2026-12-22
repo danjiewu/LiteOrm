@@ -15,7 +15,7 @@ namespace LiteOrm.Tests.Mcp
             {
                 typeof(Expr), typeof(LogicExpr), typeof(ValueTypeExpr), typeof(SqlSegment), typeof(SourceExpr),
                 typeof(SelectExpr), typeof(SelectItemExpr), typeof(UpdateExpr), typeof(DeleteExpr), typeof(TableExpr),
-                typeof(TableJoinExpr), typeof(FromExpr), typeof(WhereExpr), typeof(OrderByExpr), typeof(OrderByItemExpr),
+                typeof(TableJoinExpr), typeof(FromExpr), typeof(OrderByExpr), typeof(OrderByItemExpr),
                 typeof(SectionExpr), typeof(GroupByExpr), typeof(HavingExpr), typeof(CommonTableExpr), typeof(AndExpr),
                 typeof(OrExpr), typeof(NotExpr), typeof(LogicBinaryExpr), typeof(GenericSqlExpr), typeof(ForeignExpr),
                 typeof(LambdaExpr), typeof(ValueExpr), typeof(ValueBinaryExpr), typeof(UnaryExpr), typeof(PropertyExpr),
@@ -68,7 +68,7 @@ namespace LiteOrm.Tests.Mcp
             var selectExpr = new SelectExpr(
                 new SectionExpr(
                     new OrderByExpr(
-                        new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Age") >= 18),
+                        new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Age") >= 18 },
                         new OrderByItemExpr(Expr.Prop("Age"), false)),
                     0, 10),
                 Expr.Prop("Name").As("UserName"),

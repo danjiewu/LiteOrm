@@ -320,7 +320,7 @@ namespace LiteOrm.Tests.Mcp
 
             // 动态查询默认（未指定 resultType）：按字典读取（SearchAsDict）
             var dictSelect = new SelectExpr(
-                new SectionExpr(new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Age") >= 18), 0, 10),
+                new SectionExpr(new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Age") >= 18 }, 0, 10),
                 Expr.Prop("Name").As("UserName"),
                 Expr.Prop("Age").As("UserAge"));
             var dictResult = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
@@ -341,11 +341,11 @@ namespace LiteOrm.Tests.Mcp
 
             // resultType 支持 C# 基础类型别名与 System.* 简单名（标量按单列投影读取）
             var typedSelect = new SelectExpr(
-                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Name") == "bob"),
+                new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Name") == "bob" },
                 Expr.Prop("Name").As("Name"),
                 Expr.Prop("Age").As("Age"));
             var scalarNameSelect = new SelectExpr(
-                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Name") == "bob"),
+                new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Name") == "bob" },
                 Expr.Prop("Name").As("Name"));
             var aliasResult = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
             {
@@ -357,7 +357,7 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal("bob", aliasResult["items"]![0]!.GetValue<string>());
 
             var scalarAgeSelect = new SelectExpr(
-                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Name") == "bob"),
+                new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Name") == "bob" },
                 Expr.Prop("Age").As("Age"));
             var simpleNameResult = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
             {
@@ -405,10 +405,10 @@ namespace LiteOrm.Tests.Mcp
             });
 
             var root = new SelectExpr(
-                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Age") < 25),
+                new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Age") < 25 },
                 Expr.Prop("Name").As("Name"));
             root.NextSelects.Add(new SelectExpr(
-                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Age") >= 25),
+                new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Age") >= 25 },
                 Expr.Prop("Name").As("Name"))
             {
                 SetType = SelectSetType.UnionAll
@@ -426,10 +426,10 @@ namespace LiteOrm.Tests.Mcp
 
             // 根 Section 分页在集合查询中按结果截断，不生成位于 UNION 之前的 LIMIT
             var pagedRoot = new SelectExpr(
-                new SectionExpr(new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Age") < 25), 0, 1),
+                new SectionExpr(new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Age") < 25 }, 0, 1),
                 Expr.Prop("Name").As("Name"));
             pagedRoot.NextSelects.Add(new SelectExpr(
-                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Age") >= 25),
+                new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Age") >= 25 },
                 Expr.Prop("Name").As("Name"))
             {
                 SetType = SelectSetType.UnionAll
@@ -450,7 +450,7 @@ namespace LiteOrm.Tests.Mcp
         {
             var ct = TestContext.Current.CancellationToken;
             var typedSelect = new SelectExpr(
-                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Name") == "bob"),
+                new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Name") == "bob" },
                 Expr.Prop("Name").As("Name"),
                 Expr.Prop("Age").As("Age"));
 
@@ -521,7 +521,7 @@ namespace LiteOrm.Tests.Mcp
 
                 // 动态查询同样应用 MaxRows：显式 Section Take 超过上限时截断
                 var sectionSelect = new SelectExpr(
-                    new SectionExpr(new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), null), 0, 10),
+                    new SectionExpr(new FromExpr(typeof(Models.SqliteTestUser)), 0, 10),
                     Expr.Prop("Name").As("Name"));
                 var cappedResult = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
                 {
@@ -533,7 +533,7 @@ namespace LiteOrm.Tests.Mcp
 
                 // 未提供 Section 时也限制在 MaxRows 内
                 var noSectionSelect = new SelectExpr(
-                    new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), null),
+                    new FromExpr(typeof(Models.SqliteTestUser)),
                     Expr.Prop("Name").As("Name"));
                 var defaultResult = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
                 {
@@ -545,7 +545,7 @@ namespace LiteOrm.Tests.Mcp
 
                 // 投影项数量超过 MaxSelectItems 时拒绝
                 var tooManySelects = new SelectExpr(
-                    new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), null),
+                    new FromExpr(typeof(Models.SqliteTestUser)),
                     Expr.Prop("Id").As("Id"),
                     Expr.Prop("Name").As("Name"),
                     Expr.Prop("Age").As("Age"));
@@ -570,7 +570,7 @@ namespace LiteOrm.Tests.Mcp
                     ["data"] = new JsonObject { ["name"] = "bob", ["age"] = 30, ["createTime"] = "2024-01-02T03:04:05" },
                 });
                 var outputSelect = new SelectExpr(
-                    new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), null),
+                    new FromExpr(typeof(Models.SqliteTestUser)),
                     Expr.Prop("Name").As("Name"),
                     Expr.Prop("Age").As("Age"));
                 var (outputError, outputStructured, outputText) = await smallOutputHost.CallToolAsync("liteorm_query_dynamic", new JsonObject
@@ -777,7 +777,7 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal(1, count["count"]!.GetValue<int>());
 
             var selectExpr = new SelectExpr(
-                new WhereExpr(new FromExpr(typeof(Models.TestUser)), Expr.Prop("Name") == "view-user"),
+                new FromExpr(typeof(Models.TestUser)) { Where = Expr.Prop("Name") == "view-user" },
                 Expr.Prop("Name").As("UserName"),
                 Expr.Prop("DeptName").As("DeptName"));
             var dynamic = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
@@ -794,7 +794,7 @@ namespace LiteOrm.Tests.Mcp
             {
                 ["entity"] = "TestUser",
                 ["selectExpr"] = JsonNode.Parse(
-                    "{\"$select\":{\"$where\":null,\"Where\":{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"view-user\"}}},\"Selects\":[{\"Alias\":\"DeptName\",\"Value\":{\"#\":\"DeptName\"}}]}"),
+                    "{\"$select\":{\"$from\":null,\"Where\":{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"view-user\"}}},\"Selects\":[{\"Alias\":\"DeptName\",\"Value\":{\"#\":\"DeptName\"}}]}"),
             });
             Assert.Equal("Dept A", Assert.Single(dynamicWithoutTable["items"]!.AsArray())!["DeptName"]!.GetValue<string>());
         }
@@ -810,12 +810,12 @@ namespace LiteOrm.Tests.Mcp
                 ["data"] = new JsonObject { ["name"] = "alice", ["age"] = 18, ["createTime"] = "2024-01-02T03:04:05" },
             });
 
-            // 动态查询：省略 $table（$where 无来源），默认使用 entity 对应类型
+            // 动态查询：省略 $table（$from 无来源），默认使用 entity 对应类型
             var dynamic = await host.CallToolSuccessAsync("liteorm_query_dynamic", new JsonObject
             {
                 ["entity"] = SqliteTestUser,
                 ["selectExpr"] = JsonNode.Parse(
-                    "{\"$select\":{\"$where\":null,\"Where\":{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"alice\"}}},\"Selects\":[{\"Alias\":\"UserName\",\"Value\":{\"#\":\"Name\"}},{\"Alias\":\"UserAge\",\"Value\":{\"#\":\"Age\"}}]}"),
+                    "{\"$select\":{\"$from\":null,\"Where\":{\"$\":\"==\",\"Left\":{\"#\":\"Name\"},\"Right\":{\"@\":\"alice\"}}},\"Selects\":[{\"Alias\":\"UserName\",\"Value\":{\"#\":\"Name\"}},{\"Alias\":\"UserAge\",\"Value\":{\"#\":\"Age\"}}]}"),
             });
             var row = Assert.Single(dynamic["items"]!.AsArray());
             Assert.Equal("alice", row!["UserName"]!.GetValue<string>());

@@ -53,7 +53,7 @@ namespace LiteOrm.Mcp
 
             `liteorm_query` 参数：
             - `entity`：实体或视图名；解析后优先使用对应 `viewType`。
-            - `filter`：LogicExpr JSON（条件本身，不要包 `$where`）；不传表示无过滤。
+            - `filter`：LogicExpr JSON（条件本身，不要包 `$from`/`Where`）；不传表示无过滤。
             - `orderBy`：字符串 `"CreatedAt:desc,CustomerName"`，或数组 `[{"field":"CreatedAt","descending":true}]`；字段名按实体/视图属性校验，未知字段报错并列出可用字段。
             - `skip`：默认 0。
             - `take`：默认并截断到服务端 `MaxRows`（默认 200）；返回的 `take` 为实际生效值。
@@ -120,18 +120,18 @@ namespace LiteOrm.Mcp
                 "selectExpr": {
                   "$select": {
                     "$section": {
-                      "$orderby": {
-                        "$where": null,
-                        "Where": {"==": [{"#": "Status"}, {"@": "Paid"}]}
+                      "$orderBy": {
+                        "$from": null,
+                        "where": {"==": [{"#": "Status"}, {"@": "Paid"}]}
                       },
-                      "OrderBys": [{"Field": {"#": "Amount"}, "Asc": false}],
-                      "Skip": 0,
-                      "Take": 20
+                      "orderBys": [{"field": {"#": "Amount"}, "asc": false}],
+                      "skip": 0,
+                      "take": 20
                     }
                   },
-                  "Selects": [
-                    {"Alias": "OrderNo", "Value": {"#": "OrderNo"}},
-                    {"Alias": "Amount", "Value": {"#": "Amount"}}
+                  "selects": [
+                    {"alias": "OrderNo", "value": {"#": "OrderNo"}},
+                    {"alias": "Amount", "value": {"#": "Amount"}}
                   ]
                 },
                 "includeTotal": true
@@ -166,7 +166,7 @@ namespace LiteOrm.Mcp
             | `$timespan` / `$guid` / `$bytes` | 时长/GUID/Base64 字节常量 | `{"$guid":"6f9619ff-8b86-d011-b42d-00c04fc964ff"}` |
             | `&` / `\|` / `!` | 逻辑与/或/非 | `{"&":[...]}`、`{"\|":[...]}`、`{"!":<expr>}` |
             | `$fn` / `$agg` | 普通函数/聚合函数 | `{"$fn":["ToUpper",{"#":"Name"}]}`、`{"$agg":["COUNT",{"#":"Id"}]}` |
-            | `$` | 特殊表达式标记 | `{"$":"unary","Distinct":...}`、`{"$":"set","List":[...]}`、`{"$":"orderbyitem",...}` |
+            | `$` | 特殊表达式标记 | `{"$":"unary","Distinct":...}`、`{"$":"set","list":[...]}`、`{"$":"orderbyitem",...}` |
 
             类型化值也可包裹在变量中：`{"@":{"$datetime":"2024-01-15T10:30:45Z"}}`、`{"@":{"$guid":"..."}}`、`{"@":{"$bytes":"AQID/w=="}}`。
 
@@ -188,7 +188,7 @@ namespace LiteOrm.Mcp
             特殊写法：
             - `IS NULL` / `IS NOT NULL`：与 `null` 比较，如 `{"==":[{"#":"DeletedAt"},null]}`、`{"!=":[{"#":"DeletedAt"},null]}`。
             - `BETWEEN`：用 `>=` 和 `<=` 通过 `&` 组合。
-            - `IN` 子查询：右侧可放完整 `$select` 片段，如 `{"in":[{"#":"DeptId"},{"$select":{"$from":{"$table":"MyApp.Models.Department"}},"Selects":[{"Value":{"#":"Id"}}]}]}`。
+            - `IN` 子查询：右侧可放完整 `$select` 片段，如 `{"in":[{"#":"DeptId"},{"$select":{"$from":{"$table":"MyApp.Models.Department"}},"selects":[{"value":{"#":"Id"}}]}]}`。
 
             值运算操作符（`ValueBinaryExpr`）：
 
@@ -204,10 +204,10 @@ namespace LiteOrm.Mcp
             - 逻辑与：`{"&":[cond1, cond2, ...]}`；逻辑或：`{"|":[cond1, cond2, ...]}`；逻辑非：`{"!":cond}`。
             - 普通函数：`{"$fn":["函数名", arg1, arg2, ...]}`；聚合函数：`{"$agg":["函数名", arg1, ...]}`。
             - `DISTINCT` 参数：`{"$":"unary","Distinct":<expr>}`，如 `{"$agg":["COUNT",{"$":"unary","Distinct":{"#":"Id"}}]}`。
-            - 集合/列表参数：`{"$":"set","List":[...]}` 或 `{"$":"set","Concat":[...]}`。
-            - 排序项：`{"Field":<expr>,"Asc":false}`（省略 `Asc` 表示升序）；窗口排序项可写 `{"$":"orderbyitem","Field":<expr>,"Asc":true}`。
+            - 集合/列表参数：`{"$":"set","list":[...]}` 或 `{"$":"set","concat":[...]}`。
+            - 排序项：`{"field":<expr>,"asc":false}`（省略 `Asc` 表示升序）；窗口排序项可写 `{"$":"orderbyitem","field":<expr>,"asc":true}`。
             - 标量 `Max` / `Min` 用 `$fn`（生成 GREATEST/LEAST，SQLite 为 max/min）；聚合 `MAX` / `MIN` 用 `$agg`。
-            - 动态 SQL 片段 `{"$":"sql","Key":"...","Arg":{...}}` 需服务端预先注册 key，MCP 不提供任意 SQL，未注册时不要使用。
+            - 动态 SQL 片段 `{"$":"sql","key":"...","arg":{...}}` 需服务端预先注册 key，MCP 不提供任意 SQL，未注册时不要使用。
             - 外键 EXISTS `{"$":"foreign",...}` 结构复杂，不建议手写。
 
             ### 5.5 查询片段
@@ -216,20 +216,20 @@ namespace LiteOrm.Mcp
 
             | 节点 | 极简 JSON 形状 |
             |-|-|
-            | 表 `TableExpr` | `{"$table":"MyApp.Models.User","TableArgs":["202601"],"Alias":"u"}`（`TableArgs`/`Alias` 可省略） |
-            | FROM | `{"$from": <TableExpr 或 null>, "Joins":[...]}` |
-            | JOIN 项 | `{"$join": <TableExpr>, "On": <LogicExpr>, "JoinType":"Inner"}`；`JoinType` 默认 `Left`，可选 `Inner`/`Left`/`Right`/`Full`/`Cross` |
-            | WHERE | `{"$where": <源片段或 null>, "Where": <LogicExpr>}` |
-            | GROUP BY | `{"$group": <源片段>, "GroupBys":[<ValueTypeExpr>, ...]}` |
-            | HAVING | `{"$having": <源片段>, "Having": <LogicExpr>}` |
-            | SELECT | `{"$select": <源片段>, "Selects":[{"Alias":"...","Value":<ValueTypeExpr>}, ...]}` |
-            | ORDER BY | `{"$orderby": <源片段>, "OrderBys":[{"Field":<ValueTypeExpr>,"Asc":false}, ...]}` |
-            | SECTION | `{"$section": <源片段>, "Skip":0, "Take":10}` |
-            | CTE 定义 | `{"$cte": <SelectExpr>, "Alias":"ActiveUsers"}`；后续引用写作 `{"$cte":"ActiveUsers"}` |
+            | 表 `TableExpr` | `{"$table":"MyApp.Models.User","tableArgs":["202601"],"alias":"u"}`（`TableArgs`/`Alias` 可省略） |
+            | FROM | `{"$from": <TableExpr 或 null>, "joins":[...], "where": <LogicExpr>}`（`Joins`、`Where` 可省略） |
+            | JOIN 项 | `{"$join": <TableExpr>, "on": <LogicExpr>, "joinType":"Inner"}`；`JoinType` 默认 `Left`，可选 `Inner`/`Left`/`Right`/`Full`/`Cross` |
+            | GROUP BY | `{"$group": <源片段>, "groupBys":[<ValueTypeExpr>, ...]}` |
+            | HAVING | `{"$having": <源片段>, "having": <LogicExpr>}` |
+            | SELECT | `{"$select": <源片段>, "selects":[{"alias":"...","value":<ValueTypeExpr>}, ...]}` |
+            | ORDER BY | `{"$orderBy": <源片段>, "orderBys":[{"field":<ValueTypeExpr>,"asc":false}, ...]}` |
+            | SECTION | `{"$section": <源片段>, "skip":0, "take":10}` |
+            | CTE 定义 | `{"$cte": <SelectExpr>, "alias":"ActiveUsers"}`；后续引用写作 `{"$cte":"ActiveUsers"}` |
 
             约定：
             - `$select` 的值是源片段，`Selects` 与 `$select` 同级，不要把 `Selects` 放进 `$select` 内部。
-            - 不指定表时 `$where` / `$from` 的值写 `null`，或将 `$table` 省略；MCP 动态查询省略 `$table` 时默认使用 `entity` 解析出的查询类型（优先 `viewType`）。显式指定 `$table` 时使用 `liteorm_list_entities` 返回的基础实体 `fullName`。
+            - 不指定表时 `$from` 的值写 `null`，或将 `$table` 省略；MCP 动态查询省略 `$table` 时默认使用 `entity` 解析出的查询类型（优先 `viewType`）。显式指定 `$table` 时使用 `liteorm_list_entities` 返回的基础实体 `fullName`。
+            - `Where` 属于 `FromExpr`，与 `$from`、`Joins` 同级；不存在独立的 `$where` 节点。
             - 多层片段通过各层 `$标记` 的键值嵌套，外层自身属性与 `$标记` 同级。
 
             JOIN 示例（条件 → 排序 → 分页 + 关联表投影）：
@@ -238,28 +238,28 @@ namespace LiteOrm.Mcp
             {
               "$select": {
                 "$section": {
-                  "$orderby": {
+                  "$orderBy": {
                     "$from": {
                       "$table": "MyApp.Models.Order",
-                      "Alias": "o",
-                      "Joins": [
-                        {
-                          "$join": {"$table": "MyApp.Models.Customer", "Alias": "c"},
-                          "On": {"==": [{"#":"o.CustomerId"}, {"#":"c.Id"}]},
-                          "JoinType": "Left"
-                        }
-                      ]
+                      "alias": "o"
                     },
-                    "Where": {"==": [{"#":"o.Status"}, {"@":"Paid"}]}
+                    "joins": [
+                      {
+                        "$join": {"$table": "MyApp.Models.Customer", "alias": "c"},
+                        "on": {"==": [{"#":"o.CustomerId"}, {"#":"c.Id"}]},
+                        "joinType": "Left"
+                      }
+                    ],
+                    "where": {"==": [{"#":"o.Status"}, {"@":"Paid"}]}
                   },
-                  "OrderBys": [{"Field": {"#":"o.CreatedAt"}, "Asc": false}],
-                  "Skip": 0,
-                  "Take": 20
+                  "orderBys": [{"field": {"#":"o.CreatedAt"}, "asc": false}],
+                  "skip": 0,
+                  "take": 20
                 }
               },
-              "Selects": [
-                {"Alias": "OrderNo", "Value": {"#":"o.OrderNo"}},
-                {"Alias": "CustomerName", "Value": {"#":"c.Name"}}
+              "selects": [
+                {"alias": "OrderNo", "value": {"#":"o.OrderNo"}},
+                {"alias": "CustomerName", "value": {"#":"c.Name"}}
               ]
             }
             ```
@@ -268,19 +268,19 @@ namespace LiteOrm.Mcp
 
             ```json
             {
-              "$select": {
-                "$having": {
-                  "$group": {
-                    "$where": null,
-                    "Where": {"==": [{"#":"Status"}, {"@":"Paid"}]}
+                "$select": {
+                  "$having": {
+                    "$group": {
+                      "$from": null,
+                      "where": {"==": [{"#":"Status"}, {"@":"Paid"}]}
+                    },
+                    "groupBys": [{"#":"CustomerId"}]
                   },
-                  "GroupBys": [{"#":"CustomerId"}]
+                  "having": {">": [{"$agg": ["COUNT", {"#":"Id"}]}, {"@": 1}]}
                 },
-                "Having": {">": [{"$agg": ["COUNT", {"#":"Id"}]}, {"@": 1}]}
-              },
-              "Selects": [
-                {"Alias": "CustomerId", "Value": {"#":"CustomerId"}},
-                {"Alias": "OrderCount", "Value": {"$agg": ["COUNT", {"#":"Id"}]}}
+              "selects": [
+                {"alias": "CustomerId", "value": {"#":"CustomerId"}},
+                {"alias": "OrderCount", "value": {"$agg": ["COUNT", {"#":"Id"}]}}
               ]
             }
             ```
@@ -289,17 +289,17 @@ namespace LiteOrm.Mcp
 
             ```json
             {
-              "$select": {"$where": null, "Where": {"==": [{"#":"Status"}, {"@":"Paid"}]}},
-              "Selects": [
-                {"Alias": "OrderNo", "Value": {"#":"OrderNo"}},
+              "$select": {"$from": null, "where": {"==": [{"#":"Status"}, {"@":"Paid"}]}},
+              "selects": [
+                {"alias": "OrderNo", "value": {"#":"OrderNo"}},
                 {
-                  "Alias": "RunningAmount",
-                  "Value": {
+                  "alias": "RunningAmount",
+                  "value": {
                     "$fn": [
                       "Over",
                       {"$agg": ["SUM", {"#":"Amount"}]},
-                      {"$": "set", "List": [{"#":"CustomerId"}]},
-                      {"$": "set", "List": [{"$":"orderbyitem","Field":{"#":"CreatedAt"},"Asc":true}]}
+                      {"$": "set", "list": [{"#":"CustomerId"}]},
+                      {"$": "set", "list": [{"$":"orderbyitem","field":{"#":"CreatedAt"},"asc":true}]}
                     ]
                   }
                 }
@@ -315,18 +315,18 @@ namespace LiteOrm.Mcp
                 "$from": {
                   "$cte": {
                     "$select": {
-                      "$where": null,
-                      "Where": {"==": [{"#":"Status"}, {"@":1}]}
+                      "$from": null,
+                      "where": {"==": [{"#":"Status"}, {"@":1}]}
                     },
-                    "Selects": [
-                      {"Alias":"Id", "Value":{"#":"Id"}},
-                      {"Alias":"Name", "Value":{"#":"Name"}}
+                    "selects": [
+                      {"alias":"Id", "value":{"#":"Id"}},
+                      {"alias":"Name", "value":{"#":"Name"}}
                     ]
                   },
-                  "Alias": "ActiveUsers"
+                  "alias": "ActiveUsers"
                 }
               },
-              "Selects": [{"Alias":"Name", "Value":{"#":"Name"}}]
+              "selects": [{"alias":"Name", "value":{"#":"Name"}}]
             }
             ```
             CTE 完整定义可放在 `$from` 或 `$join` 的源片段位置；后续引用写 `{"$from":{"$cte":"ActiveUsers"}}` 或在子查询/`$join` 中使用 `{"$cte":"ActiveUsers"}`。同别名且定义相等时自动去重，同别名但定义不同会报错。
@@ -355,31 +355,31 @@ namespace LiteOrm.Mcp
                   "$select": {
                     "$section": {
                       "$from": {"$table": "MyApp.Models.Order"},
-                      "Skip": 0,
-                      "Take": 50
+                      "skip": 0,
+                      "take": 50
                     }
                   },
-                  "Selects": [
-                    {"Alias": "Code", "Value": {"#": "OrderNo"}}
+                  "selects": [
+                    {"alias": "Code", "value": {"#": "OrderNo"}}
                   ],
-                  "NextSelects": [
+                  "nextSelects": [
                     {
                       "$select": {
                         "$from": {"$table": "MyApp.Models.Refund"}
                       },
-                      "Selects": [
-                        {"Alias": "Code", "Value": {"#": "RefundNo"}}
+                      "selects": [
+                        {"alias": "Code", "value": {"#": "RefundNo"}}
                       ],
-                      "SetType": "UnionAll"
+                      "setType": "UnionAll"
                     },
                     {
                       "$select": {
                         "$from": {"$table": "MyApp.Models.Adjustment"}
                       },
-                      "Selects": [
-                        {"Alias": "Code", "Value": {"#": "AdjustmentNo"}}
+                      "selects": [
+                        {"alias": "Code", "value": {"#": "AdjustmentNo"}}
                       ],
-                      "SetType": "Except"
+                      "setType": "Except"
                     }
                   ]
                 }
@@ -437,7 +437,7 @@ namespace LiteOrm.Mcp
 
             窗口函数（`$fn` + `Over`）：
 
-            - 统一格式：`{"$fn":["Over", 窗口函数, 分区列表, 排序列表?, frame?]}`；分区/排序列表使用 `{"$":"set","List":[...]}`。
+            - 统一格式：`{"$fn":["Over", 窗口函数, 分区列表, 排序列表?, frame?]}`；分区/排序列表使用 `{"$":"set","list":[...]}`。
             - `RowsBetween` / `RangeBetween`：`begin [, end]`；`null` 为无边界，负数 `-n` 为 `n PRECEDING`，`0` 为 `CURRENT ROW`，正数 `n` 为 `n FOLLOWING`；两参数生成 `BETWEEN begin AND end`。
             - `ROW_NUMBER` / `RANK` / `DENSE_RANK` / `LAG` / `LEAD` / `NTILE` / `FIRST_VALUE` / `LAST_VALUE` 等作为普通 `$fn` 配合 `Over` 使用。
             - 窗口/聚合函数通常用于 `$select` 投影或 `HAVING`；`liteorm_query.filter` 是 WHERE 行级条件，不能直接放聚合函数。

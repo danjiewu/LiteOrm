@@ -44,7 +44,6 @@ namespace LiteOrm.Common
             [typeof(TableExpr)] = new ExprJsonConverter<TableExpr>(),
             [typeof(TableJoinExpr)] = new ExprJsonConverter<TableJoinExpr>(),
             [typeof(FromExpr)] = new ExprJsonConverter<FromExpr>(),
-            [typeof(WhereExpr)] = new ExprJsonConverter<WhereExpr>(),
             [typeof(OrderByExpr)] = new ExprJsonConverter<OrderByExpr>(),
             [typeof(OrderByItemExpr)] = new ExprJsonConverter<OrderByItemExpr>(),
             [typeof(SectionExpr)] = new ExprJsonConverter<SectionExpr>(),
@@ -124,6 +123,16 @@ namespace LiteOrm.Common
                     ?? throw new InvalidOperationException(
                         $"Type '{type}' is not registered in ExprJsonSerializerContext.");
             }
+
+            private static string ToCamelCase(string name)
+            {
+                if (string.IsNullOrEmpty(name) || char.IsLower(name[0])) return name;
+                return char.ToLowerInvariant(name[0]) + name.Substring(1);
+            }
+
+            private static void WriteProp(Utf8JsonWriter writer, string name) => writer.WritePropertyName(ToCamelCase(name));
+
+            private static bool NameEquals(string? name, string expected) => string.Equals(name, expected, StringComparison.OrdinalIgnoreCase);
 
             // 维护 C# 操作符与 JSON 短标识的映射
             private static readonly Dictionary<LogicOperator, string> _logicOperatorToJson = new()
@@ -219,7 +228,7 @@ namespace LiteOrm.Common
                             reader.Read();
                             result = new NotExpr(JsonSerializer.Deserialize(ref reader, GetTypeInfo<LogicExpr>()));
                         }
-                        else if (propName == "$const")
+                        else if (NameEquals(propName, "$const"))
                         {
                             if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
                             {
@@ -227,14 +236,14 @@ namespace LiteOrm.Common
                             }
                             result = new ValueExpr(ReadNative(ref reader, options)) { IsConst = true };
                         }
-                        else if (propName == "$fn" || propName == "$agg")
+                        else if (NameEquals(propName, "$fn") || NameEquals(propName, "$agg"))
                         {
-                            result = ReadCompactFunction(ref reader, options, propName == "$agg");
+                            result = ReadCompactFunction(ref reader, options, NameEquals(propName, "$agg"));
                         }
                         else if (propName.StartsWith("$"))
                         {
                             // 读取标识（可能是 "$": "like" 或 "$like": {...}）
-                            string? mark = propName == "$" ? null : propName.Substring(1);
+                            string? mark = propName == "$" ? null : propName.Substring(1).ToLowerInvariant();
                             if (mark is not null && TryResolveNativeType(mark, out var nativeType))
                             {
                                 reader.Read();
@@ -245,7 +254,7 @@ namespace LiteOrm.Common
                             if (mark == null)
                             {
                                 reader.Read();
-                                mark = reader.GetString()?.ToLower();
+                                mark = reader.GetString()?.ToLowerInvariant();
                             }
 
                             if (mark is not null && _jsonToLogicOperator.TryGetValue(mark, out var lbop))
@@ -289,7 +298,6 @@ namespace LiteOrm.Common
                                 if (mark == "from") { result = new FromExpr(); }
                                 if (mark == "table") { result = new TableExpr(); }
                                 if (mark == "join") { result = new TableJoinExpr(); }
-                                if (mark == "where") { result = new WhereExpr(); }
                                 if (mark == "orderby") { result = new OrderByExpr(); }
                                 if (mark == "orderbyitem") { result = new OrderByItemExpr(); }
                                 if (mark == "group") { result = new GroupByExpr(); }
@@ -346,15 +354,16 @@ namespace LiteOrm.Common
             private void ReadResultProperty(ref Utf8JsonReader reader, Expr result, string propName, JsonSerializerOptions options)
             {
                 reader.Read();
+                string prop = propName.ToLowerInvariant();
                 switch (result)
                 {
-                    case SqlSegment ss when propName == "Source":
+                    case SqlSegment ss when prop == "source":
                         ss.Source = JsonSerializer.Deserialize(ref reader, GetTypeInfo<SqlSegment>());
                         break;
-                    case WhereExpr we when propName == "Where":
-                        we.Where = JsonSerializer.Deserialize(ref reader, GetTypeInfo<LogicExpr>());
+                    case FromExpr fe when prop == "where":
+                        fe.Where = JsonSerializer.Deserialize(ref reader, GetTypeInfo<LogicExpr>());
                         break;
-                    case OrderByExpr obe when propName == "OrderBys":
+                    case OrderByExpr obe when prop == "orderbys":
                         obe.OrderBys.Clear();
                         if (reader.TokenType == JsonTokenType.StartArray)
                         {
@@ -365,38 +374,39 @@ namespace LiteOrm.Common
                                 while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
                                 {
                                     if (reader.TokenType != JsonTokenType.PropertyName) continue;
-                                    if (reader.ValueTextEquals("Field")) { reader.Read(); expr = JsonSerializer.Deserialize(ref reader, GetTypeInfo<ValueTypeExpr>()); }
-                                    else if (reader.ValueTextEquals("Asc")) { reader.Read(); asc = reader.GetBoolean(); }
+                                    string itemProp = reader.GetString() ?? string.Empty;
+                                    if (NameEquals(itemProp, "Field")) { reader.Read(); expr = JsonSerializer.Deserialize(ref reader, GetTypeInfo<ValueTypeExpr>()); }
+                                    else if (NameEquals(itemProp, "Asc")) { reader.Read(); asc = reader.GetBoolean(); }
                                     else { reader.Read(); reader.Skip(); }
                                 }
                                 if (expr is not null) obe.OrderBys.Add(new OrderByItemExpr(expr, asc));
                             }
                         }
                         break;
-                    case OrderByItemExpr obi when propName == "Field":
+                    case OrderByItemExpr obi when prop == "field":
                         obi.Field = JsonSerializer.Deserialize(ref reader, GetTypeInfo<ValueTypeExpr>());
                         break;
-                    case OrderByItemExpr obi when propName == "Asc":
+                    case OrderByItemExpr obi when prop == "asc":
                         obi.Ascending = reader.GetBoolean();
                         break;
-                    case GroupByExpr gbe when propName == "GroupBys":
+                    case GroupByExpr gbe when prop == "groupbys":
                         gbe.GroupBys.Clear();
                         var gList = JsonSerializer.Deserialize(ref reader, GetTypeInfo<List<ValueTypeExpr>>());
                         if (gList != null) gbe.GroupBys.AddRange(gList);
                         break;
-                    case HavingExpr he when propName == "Having":
+                    case HavingExpr he when prop == "having":
                         he.Having = JsonSerializer.Deserialize(ref reader, GetTypeInfo<LogicExpr>());
                         break;
-                    case SectionExpr se when propName == "Skip":
+                    case SectionExpr se when prop == "skip":
                         se.Skip = reader.GetInt32();
                         break;
-                    case SectionExpr se when propName == "Take":
+                    case SectionExpr se when prop == "take":
                         se.Take = reader.GetInt32();
                         break;
-                    case SelectExpr sele when propName == "Selects":
+                    case SelectExpr sele when prop == "selects":
                         ReadSelectItems(ref reader, sele, options);
                         break;
-                    case SelectExpr sele when propName == "NextSelects":
+                    case SelectExpr sele when prop == "nextselects":
                         sele.NextSelects.Clear();
                         if (reader.TokenType == JsonTokenType.StartArray)
                         {
@@ -412,7 +422,7 @@ namespace LiteOrm.Common
                             reader.Skip();
                         }
                         break;
-                    case SelectExpr sele when propName == "SetType":
+                    case SelectExpr sele when prop == "settype":
                         if (reader.TokenType == JsonTokenType.String && Enum.TryParse<SelectSetType>(reader.GetString(), true, out var setType))
                             sele.SetType = setType;
                         else if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var setTypeValue) && Enum.IsDefined(typeof(SelectSetType), setTypeValue))
@@ -420,25 +430,25 @@ namespace LiteOrm.Common
                         else if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
                             reader.Skip();
                         break;
-                    case SelectItemExpr sie when propName == "Value":
+                    case SelectItemExpr sie when prop == "value":
                         sie.Value = JsonSerializer.Deserialize(ref reader, GetTypeInfo<ValueTypeExpr>());
                         break;
-                    case SelectItemExpr sie when propName == "Alias":
+                    case SelectItemExpr sie when prop == "alias":
                         sie.Alias = reader.GetString();
                         break;
-                    case UpdateExpr ue when propName == "Sets":
+                    case UpdateExpr ue when prop == "sets":
                         ReadUpdateSets(ref reader, ue, options);
                         break;
-                    case UpdateExpr ue when propName == "Where":
+                    case UpdateExpr ue when prop == "where":
                         ue.Where = JsonSerializer.Deserialize(ref reader, GetTypeInfo<LogicExpr>());
                         break;
-                    case DeleteExpr de when propName == "Where":
+                    case DeleteExpr de when prop == "where":
                         de.Where = JsonSerializer.Deserialize(ref reader, GetTypeInfo<LogicExpr>());
                         break;
-                    case CommonTableExpr cte when propName == "Alias":
+                    case CommonTableExpr cte when prop == "alias":
                         cte.Alias = reader.GetString();
                         break;
-                    case FromExpr fe when propName == "Joins":
+                    case FromExpr fe when prop == "joins":
                         if (reader.TokenType == JsonTokenType.StartArray)
                         {
                             fe.Joins.Clear();
@@ -450,23 +460,23 @@ namespace LiteOrm.Common
                             }
                         }
                         break;
-                    case TableExpr te when propName == "Type":
+                    case TableExpr te when prop == "type":
                         te.Type = ExprJsonConverterFactory.TypeNameResolver.GetType(reader.GetString()!);
                         break;
-                    case TableExpr te when propName == "Alias":
+                    case TableExpr te when prop == "alias":
                         te.Alias = reader.GetString();
                         break;
-                    case TableExpr te when propName == "TableArgs":
+                    case TableExpr te when prop == "tableargs":
                         te.TableArgs = JsonSerializer.Deserialize(ref reader, GetTypeInfo<string[]>());
                         break;
-                    case TableJoinExpr tje when propName == "Source":
+                    case TableJoinExpr tje when prop == "source":
                         tje.Source = JsonSerializer.Deserialize(ref reader, GetTypeInfo<SourceExpr>());
                         break;
-                    case TableJoinExpr tje when propName == "JoinType":
+                    case TableJoinExpr tje when prop == "jointype":
                         if (reader.TokenType == JsonTokenType.String && Enum.TryParse<TableJoinType>(reader.GetString(), true, out var jt))
                             tje.JoinType = jt;
                         break;
-                    case TableJoinExpr tje when propName == "On":
+                    case TableJoinExpr tje when prop == "on":
                         tje.On = JsonSerializer.Deserialize(ref reader, GetTypeInfo<LogicExpr>());
                         break;
                     default:
@@ -494,11 +504,11 @@ namespace LiteOrm.Common
                                 if (reader.TokenType != JsonTokenType.PropertyName) continue;
                                 string prop = reader.GetString() ?? string.Empty;
                                 reader.Read();
-                                if (prop == "Alias")
+                                if (NameEquals(prop, "Alias"))
                                 {
                                     name = reader.GetString();
                                 }
-                                else if (prop == "Value")
+                                else if (NameEquals(prop, "Value"))
                                 {
                                     value = JsonSerializer.Deserialize(ref reader, GetTypeInfo<Expr>()).AsValue();
                                 }
@@ -549,7 +559,7 @@ namespace LiteOrm.Common
             private void ReadSqlSegmentProperty(ref Utf8JsonReader reader, SqlSegment ss, string propName, JsonSerializerOptions options)
             {
                 // reader 已经在属性值的位置，直接处理
-                if (ss is TableExpr te && propName == "$table")
+                if (ss is TableExpr te && NameEquals(propName, "$table"))
                 {
                     string? typeName = reader.GetString();
                     if (!string.IsNullOrEmpty(typeName))
@@ -560,7 +570,7 @@ namespace LiteOrm.Common
                 }
                 else if (ss is SqlSegment segment)
                 {
-                    if (ss is CommonTableExpr cte && propName == "$cte")
+                    if (ss is CommonTableExpr cte && NameEquals(propName, "$cte"))
                     {
                         if (reader.TokenType == JsonTokenType.String)
                         {
@@ -709,7 +719,7 @@ namespace LiteOrm.Common
                         WriteExpr(writer, ue.Table, options);
                         if (ue.Sets?.Count > 0)
                         {
-                            writer.WritePropertyName("Sets");
+                            WriteProp(writer, "Sets");
                             writer.WriteStartArray();
                             foreach (var set in ue.Sets)
                             {
@@ -720,14 +730,14 @@ namespace LiteOrm.Common
                             }
                             writer.WriteEndArray();
                         }
-                        if (ue.Where is not null) { writer.WritePropertyName("Where"); WriteExpr(writer, ue.Where, options); }
+                        if (ue.Where is not null) { WriteProp(writer, "Where"); WriteExpr(writer, ue.Where, options); }
                         writer.WriteEndObject();
                         return;
                     case DeleteExpr de:
                         writer.WriteStartObject();
                         writer.WritePropertyName("$delete");
                         WriteExpr(writer, de.Table, options);
-                        if (de.Where is not null) { writer.WritePropertyName("Where"); WriteExpr(writer, de.Where, options); }
+                        if (de.Where is not null) { WriteProp(writer, "Where"); WriteExpr(writer, de.Where, options); }
                         writer.WriteEndObject();
                         return;
                 }
@@ -746,9 +756,8 @@ namespace LiteOrm.Common
                     TableExpr => "table",
                     TableJoinExpr => "join",
                     FromExpr => "from",
-                    WhereExpr => "where",
-                    OrderByExpr => "orderby",
-                    OrderByItemExpr => "orderbyitem",
+                    OrderByExpr => "orderBy",
+                    OrderByItemExpr => "orderByItem",
                     GroupByExpr => "group",
                     HavingExpr => "having",
                     SectionExpr => "section",
@@ -756,7 +765,7 @@ namespace LiteOrm.Common
                     SelectItemExpr => "selectitem",
                     DeleteExpr => "delete",
                     UpdateExpr => "update",
-                    _ => value.GetType().Name.Replace("Expr", "").ToLower()
+                    _ => ToCamelCase(value.GetType().Name.Replace("Expr", ""))
                 };
                 writer.WritePropertyName("$");
                 writer.WriteStringValue(mark);
@@ -764,23 +773,23 @@ namespace LiteOrm.Common
                 switch (value)
                 {
                     case LogicBinaryExpr be:
-                        writer.WritePropertyName("Operator");
+                        WriteProp(writer, "Operator");
                         writer.WriteStringValue(be.Operator.ToString());
-                        writer.WritePropertyName("Left");
+                        WriteProp(writer, "Left");
                         WriteExpr(writer, be.Left, options);
-                        writer.WritePropertyName("Right");
+                        WriteProp(writer, "Right");
                         WriteExpr(writer, be.Right, options);
                         break;
                     case ValueBinaryExpr be:
-                        writer.WritePropertyName("Operator");
+                        WriteProp(writer, "Operator");
                         writer.WriteStringValue(be.Operator.ToString());
-                        writer.WritePropertyName("Left");
+                        WriteProp(writer, "Left");
                         WriteExpr(writer, be.Left, options);
-                        writer.WritePropertyName("Right");
+                        WriteProp(writer, "Right");
                         WriteExpr(writer, be.Right, options);
                         break;
                     case ValueSet set:
-                        writer.WritePropertyName(set.JoinType.ToString());
+                        WriteProp(writer, set.JoinType.ToString());
                         writer.WriteStartArray();
                         foreach (var item in set.Items) WriteExpr(writer, item, options);
                         writer.WriteEndArray();
@@ -788,19 +797,23 @@ namespace LiteOrm.Common
                     case NotExpr ne2:
                         if (ne2.Operand is not null)
                         {
-                            writer.WritePropertyName("Operand");
+                            WriteProp(writer, "Operand");
                             WriteExpr(writer, ne2.Operand, options);
                         }
                         break;
                     case UnaryExpr ue:
-                        writer.WritePropertyName(ue.Operator.ToString());
+                        WriteProp(writer, ue.Operator.ToString());
                         WriteExpr(writer, ue.Operand, options);
                         break;
                     case GenericSqlExpr ge:
-                        if (ge.Key is not null) writer.WriteString("Key", ge.Key);
+                        if (ge.Key is not null)
+                        {
+                            WriteProp(writer, "Key");
+                            writer.WriteStringValue(ge.Key);
+                        }
                         if (ge.Arg is not null)
                         {
-                            writer.WritePropertyName("Arg");
+                            WriteProp(writer, "Arg");
                             WriteExpr(writer, ge.Arg, options);
                         }
                         break;
@@ -812,52 +825,54 @@ namespace LiteOrm.Common
                         }
                         if (!string.IsNullOrEmpty(fe.Alias))
                         {
-                            writer.WritePropertyName("Alias");
+                            WriteProp(writer, "Alias");
                             writer.WriteStringValue(fe.Alias);
                         }
                         if (fe.AutoRelated)
                         {
-                            writer.WriteBoolean("AutoRelated", true);
+                            WriteProp(writer, "AutoRelated");
+                            writer.WriteBooleanValue(true);
                         }
                         if (fe.InnerExpr is not null)
                         {
-                            writer.WritePropertyName("InnerExpr");
+                            WriteProp(writer, "InnerExpr");
                             WriteExpr(writer, fe.InnerExpr, options);
                         }
                         if (fe.TableArgs != null && fe.TableArgs.Length > 0)
                         {
-                            writer.WritePropertyName("TableArgs");
+                            WriteProp(writer, "TableArgs");
                             JsonSerializer.Serialize(writer, fe.TableArgs, GetTypeInfo<string[]>());
                         }
                         break;
                     case OrderByItemExpr oie:
-                        writer.WritePropertyName("Field");
+                        WriteProp(writer, "Field");
                         JsonSerializer.Serialize(writer, oie.Field, GetTypeInfo<ValueTypeExpr?>());
-                        writer.WriteBoolean("Asc", oie.Ascending);
+                        WriteProp(writer, "Asc");
+                        writer.WriteBooleanValue(oie.Ascending);
                         break;
                     case SelectItemExpr sie:
                         if (!string.IsNullOrEmpty(sie.Alias))
                         {
-                            writer.WritePropertyName("Alias");
+                            WriteProp(writer, "Alias");
                             writer.WriteStringValue(sie.Alias);
                         }
-                        writer.WritePropertyName("Value");
+                        WriteProp(writer, "Value");
                         WriteExpr(writer, sie.Value, options);
                         break;
                     case TableJoinExpr tje:
                         if (tje.Source != null)
                         {
-                            writer.WritePropertyName("Source");
+                            WriteProp(writer, "Source");
                             WriteExpr(writer, tje.Source, options);
                         }
                         if (tje.On != null)
                         {
-                            writer.WritePropertyName("On");
+                            WriteProp(writer, "On");
                             WriteExpr(writer, tje.On, options);
                         }
                         if (tje.JoinType != TableJoinType.Left)
                         {
-                            writer.WritePropertyName("JoinType");
+                            WriteProp(writer, "JoinType");
                             writer.WriteStringValue(tje.JoinType.ToString());
                         }
                         break;
@@ -870,8 +885,7 @@ namespace LiteOrm.Common
                 { typeof(FromExpr), "from" },
                 { typeof(TableExpr), "table" },
                 { typeof(TableJoinExpr), "join" },
-                { typeof(WhereExpr), "where" },
-                { typeof(OrderByExpr), "orderby" },
+                { typeof(OrderByExpr), "orderBy" },
                 { typeof(GroupByExpr), "group" },
                 { typeof(HavingExpr), "having" },
                 { typeof(SectionExpr), "section" },
@@ -895,7 +909,7 @@ namespace LiteOrm.Common
 
                 writer.WriteStartObject();
 
-                string mark = _typeToMark.TryGetValue(value.GetType(), out string? m) ? (m ?? string.Empty) : value.GetType().Name.Replace("Expr", "").ToLower();
+                string mark = _typeToMark.TryGetValue(value.GetType(), out string? m) ? (m ?? string.Empty) : ToCamelCase(value.GetType().Name.Replace("Expr", ""));
                 writer.WritePropertyName("$" + mark);
                 if (value is TableExpr te)
                 {
@@ -911,7 +925,7 @@ namespace LiteOrm.Common
                     case SelectExpr sele:
                         if (sele.Selects?.Count > 0)
                         {
-                            writer.WritePropertyName("Selects");
+                            WriteProp(writer, "Selects");
                             writer.WriteStartArray();
                             foreach (var item in sele.Selects)
                             {
@@ -919,10 +933,10 @@ namespace LiteOrm.Common
                                 writer.WriteStartObject();
                                 if (!string.IsNullOrEmpty(item.Alias))
                                 {
-                                    writer.WritePropertyName("Alias");
+                                    WriteProp(writer, "Alias");
                                     writer.WriteStringValue(item.Alias);
                                 }
-                                writer.WritePropertyName("Value");
+                                WriteProp(writer, "Value");
                                 WriteExpr(writer, item.Value, options);
                                 writer.WriteEndObject();
                             }
@@ -930,7 +944,7 @@ namespace LiteOrm.Common
                         }
                         if (sele.NextSelects?.Count > 0)
                         {
-                            writer.WritePropertyName("NextSelects");
+                            WriteProp(writer, "NextSelects");
                             writer.WriteStartArray();
                             foreach (var next in sele.NextSelects)
                             {
@@ -941,50 +955,47 @@ namespace LiteOrm.Common
                         }
                         if (sele.SetType != SelectSetType.UnionAll)
                         {
-                            writer.WritePropertyName("SetType");
+                            WriteProp(writer, "SetType");
                             writer.WriteStringValue(sele.SetType.ToString());
                         }
                         break;
                     case TableExpr te2:
                         if (te2.TableArgs != null && te2.TableArgs.Length > 0)
                         {
-                            writer.WritePropertyName("TableArgs");
+                            WriteProp(writer, "TableArgs");
                             JsonSerializer.Serialize(writer, te2.TableArgs, GetTypeInfo<string[]>());
                         }
                         if (!String.IsNullOrEmpty(te2.Alias))
                         {
-                            writer.WritePropertyName("Alias");
+                            WriteProp(writer, "Alias");
                             writer.WriteStringValue(te2.Alias);
                         }
                         break;
                     case TableJoinExpr tje:
                         if (tje.On != null)
                         {
-                            writer.WritePropertyName("On");
+                            WriteProp(writer, "On");
                             WriteExpr(writer, tje.On, options);
                         }
                         if (tje.JoinType != TableJoinType.Left)
                         {
-                            writer.WritePropertyName("JoinType");
+                            WriteProp(writer, "JoinType");
                             writer.WriteStringValue(tje.JoinType.ToString());
                         }
-                        break;
-                    case WhereExpr we:
-                        if (we.Where is not null) { writer.WritePropertyName("Where"); WriteExpr(writer, we.Where, options); }
                         break;
                     case OrderByExpr obe:
                         if (obe.OrderBys?.Count > 0)
                         {
-                            writer.WritePropertyName("OrderBys");
+                            WriteProp(writer, "OrderBys");
                             writer.WriteStartArray();
                             foreach (var ob in obe.OrderBys)
                             {
                                 writer.WriteStartObject();
-                                writer.WritePropertyName("Field");
+                                WriteProp(writer, "Field");
                                 WriteExpr(writer, ob.Field, options);
                                 if (ob.Ascending != true)
                                 {
-                                    writer.WritePropertyName("Asc");
+                                    WriteProp(writer, "Asc");
                                     writer.WriteBooleanValue(ob.Ascending);
                                 }
                                 writer.WriteEndObject();
@@ -995,7 +1006,7 @@ namespace LiteOrm.Common
                     case GroupByExpr gbe:
                         if (gbe.GroupBys?.Count > 0)
                         {
-                            writer.WritePropertyName("GroupBys");
+                            WriteProp(writer, "GroupBys");
                             writer.WriteStartArray();
                             foreach (var gb in gbe.GroupBys)
                             {
@@ -1005,25 +1016,30 @@ namespace LiteOrm.Common
                         }
                         break;
                     case HavingExpr he:
-                        if (he.Having is not null) { writer.WritePropertyName("Having"); WriteExpr(writer, he.Having, options); }
+                        if (he.Having is not null) { WriteProp(writer, "Having"); WriteExpr(writer, he.Having, options); }
                         break;
                     case SectionExpr se:
-                        if (se.Skip != 0) writer.WriteNumber("Skip", se.Skip);
-                        if (se.Take != 0) writer.WriteNumber("Take", se.Take);
+                        if (se.Skip != 0) { WriteProp(writer, "Skip"); writer.WriteNumberValue(se.Skip); }
+                        if (se.Take != 0) { WriteProp(writer, "Take"); writer.WriteNumberValue(se.Take); }
                         break;
                     case FromExpr fe:
                         if (fe.Joins?.Count > 0)
                         {
-                            writer.WritePropertyName("Joins");
+                            WriteProp(writer, "Joins");
                             writer.WriteStartArray();
                             foreach (var join in fe.Joins) JsonSerializer.Serialize(writer, join, GetTypeInfo<TableJoinExpr>());
                             writer.WriteEndArray();
+                        }
+                        if (fe.Where is not null)
+                        {
+                            WriteProp(writer, "Where");
+                            WriteExpr(writer, fe.Where, options);
                         }
                         break;
                     case CommonTableExpr commonTable:
                         if (!string.IsNullOrEmpty(commonTable.Alias))
                         {
-                            writer.WritePropertyName("Alias");
+                            WriteProp(writer, "Alias");
                             writer.WriteStringValue(commonTable.Alias);
                         }
                         break;

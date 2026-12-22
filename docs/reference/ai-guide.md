@@ -608,7 +608,7 @@ services.AddScoped<IEntityServiceEvent<User>, UserAuditEvent>();
 ```csharp
 using static LiteOrm.Common.Expr;
 var query = From(typeof(User))
-    .Where(Prop("Age") > 18)                         // WhereExpr
+    .Where(Prop("Age") > 18)                         // FromExpr.Where
     .SelectAll()                                     // SelectExpr，等价于 SELECT *
     .Where(Prop("Status") == 1)
     .OrderBy(Prop("DeptId").Asc())                   // OrderByExpr
@@ -620,7 +620,7 @@ var query = From(typeof(User))
 ```csharp
 using static LiteOrm.Common.Expr;
 var query = From(typeof(User))
-    .Where(Prop("Age") > 18)                         // WhereExpr
+    .Where(Prop("Age") > 18)                         // FromExpr.Where
     .GroupBy(Prop("DeptId"))                         // GroupByExpr
     .Having(Prop("Id").Count() > 5)                  // HavingExpr
     .Select(Prop("DeptId"),                          // SelectExpr
@@ -805,7 +805,7 @@ var sql = query.ToPreparedSql(context);
 using static LiteOrm.Common.Expr;
 
 var query = From(typeof(User))
-    .Where(Prop("Age") >= 18)                  // WhereExpr
+    .Where(Prop("Age") >= 18)                  // FromExpr.Where
     .GroupBy(Prop("DeptId"))                   // GroupByExpr
     .Having(Prop("Id").Count() > 5)            // HavingExpr
     .Select(Prop("DeptId"), Prop("Id").Count().As("Cnt"))
@@ -814,7 +814,7 @@ var query = From(typeof(User))
 ```
 
 - `.Section(skip, take)` 是唯一的分页入口；重复调用复用同一个 `SectionExpr`，直接更新 `Skip` / `Take`。
-- JSON 中分页是 `$section` 层上的 `Skip` / `Take` 字段；排序在 `$orderby` 层的 `OrderBys`（元素 `{ "Field": ..., "Asc": bool }`）。
+- JSON 中分页是 `$section` 层上的 `skip` / `take` 字段；排序在 `$orderBy` 层的 `orderBys`（元素 `{ "field": ..., "asc": bool }`）。
 - `LIMIT/OFFSET`、`OFFSET ... FETCH`、Oracle `ROW_NUMBER`、MySQL `LIMIT a,b` 等差异由方言 `SqlBuilder` 处理，业务代码不区分数据库。
 - 翻页必须用唯一列兜底（如再追加 `Prop("Id").Desc()`），否则可能重复或漏行。
 - 窗口函数通过 `FunctionExpr.Over(partitionExprs, orderExprs)` 使用：
@@ -844,9 +844,9 @@ Expr reloaded = JsonSerializer.Deserialize<Expr>(json)!;
 | `<op>` | 二元运算：`{"==":[{"#":"Name"},{"@":"alice"}]}`、`{">=":[{"#":"Age"},{"@":18}]}`；值二元：`{"+":[{"#":"X"},{"@":1}]}` |
 | `&` / `\|` / `!` | 逻辑与 / 或 / 非：`{"&":[...]}`、`{"\|":[...]}`、`{"!":<expr>}` |
 | `$fn` / `$agg` | 普通函数 / 聚合函数：`{"$fn":["SUM",{"#":"Price"}]}`、`{"$agg":["COUNT",{"#":"Id"}]}`、零参数 `{"$fn":["NOW"]}` |
-| `$where` / `$select` / `$orderby` / `$section` / `$table` / `$join` / `$group` / `$having` | 查询结构片段（SqlSegment 格式未变）；`{"$":"sql",...}` 用于 GenericSql 等特殊表达式 |
+| `$from` / `$select` / `$orderBy` / `$section` / `$table` / `$join` / `$group` / `$having` | 查询结构片段（SqlSegment 格式未变）；`{"$":"sql",...}` 用于 GenericSql 等特殊表达式 |
 
-- 片段按层嵌套：`$section` 包 `$orderby`，`$orderby` 包 `$where`；每层自身属性（`Skip`/`Take`、`OrderBys`、`Where`）与 `$标记` 同级。
+- 片段按层嵌套：`$section` 包 `$orderBy`，`$orderBy` 包 `$from`；每层自身属性（`skip`/`take`、`orderBys`、`joins`，以及 `FromExpr` 的 `where`）与 `$标记` 同级。
 - 比较操作符：`==`、`!=`、`>`、`>=`、`<`、`<=`；字符串/集合操作符：`in`、`notin`、`like`、`notlike`、`contains`、`notcontains`、`startswith`、`notstartswith`、`endswith`、`notendswith`、`regexp`、`notregexp`。
 - 完整形状见 [Expr JSON 序列化格式](../extensibility/expr-serialization.md)。
 

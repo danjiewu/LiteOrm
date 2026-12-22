@@ -10,8 +10,8 @@ The recommended approach is: **the frontend constructs JSON according to the act
 |----------|---------------------|--------|
 | Dynamic multi-condition query | Native Expr | Fields, operators, and values can all be combined at runtime |
 | Switchable AND / OR | Native Expr | Easier to express complex logic |
-| Multi-column sorting | Native Expr | `OrderBys` directly supports multiple columns |
-| Custom pagination | Native Expr | `Skip` / `Take` natively available |
+| Multi-column sorting | Native Expr | `orderBys` directly supports multiple columns |
+| Custom pagination | Native Expr | `skip` / `take` natively available |
 
 ## 1. Integration Principles
 
@@ -23,40 +23,40 @@ When submitting Expr directly from the frontend, it is recommended to establish 
 
 ## 2. Current Actual JSON Shape
 
-When LiteOrm serializes `SectionExpr -> OrderByExpr -> WhereExpr`, the output shape is approximately:
+When LiteOrm serializes `SectionExpr -> OrderByExpr -> FromExpr`, the output shape is approximately:
 
 ```json
 {
   "$section": {
-    "$orderby": {
-      "$where": null,
-      "Where": {
+    "$orderBy": {
+      "$from": null,
+      "where": {
         "&": [
           { "==": [{ "#": "Status" }, { "@": "Pending" }] },
           { ">=": [{ "#": "TotalAmount" }, { "@": 300 }] }
         ]
       }
     },
-    "OrderBys": [
+    "orderBys": [
       {
-        "Field": { "#": "CreatedTime" },
-        "Asc": false
+        "field": { "#": "CreatedTime" },
+        "asc": false
       }
     ]
   },
-  "Skip": 0,
-  "Take": 5
+  "skip": 0,
+  "take": 5
 }
 ```
 
 Key points:
 
 1. The value of `$section` represents its `Source`
-2. `Skip` / `Take` are at the same level
-3. The value of `$orderby` represents its `Source`
-4. `OrderBys` are at the same level
-5. The value of `$where` represents its `Source`; can be `null` if no upstream segment
-6. `Where` is at the same level
+2. `skip` / `take` are at the same level
+3. The value of `$orderBy` represents its `Source`
+4. `orderBys` are at the same level
+5. The value of `$from` represents `FromExpr.Source`; can be `null` if no table is specified
+6. `where` is a property of `FromExpr`, at the same level as `$from`
 
 ## 3. Frontend Construction Steps
 
@@ -71,12 +71,12 @@ const logicExpr = {
 };
 ```
 
-### 3.2 Construct `WhereExpr` Serialization Result
+### 3.2 Construct `FromExpr` Serialization Result
 
 ```javascript
 let expr = {
-    "$where": null,
-    "Where": logicExpr
+    "$from": null,
+    "where": logicExpr
 };
 ```
 
@@ -84,10 +84,10 @@ let expr = {
 
 ```javascript
 expr = {
-    "$orderby": expr,
-    "OrderBys": [
-        { "Field": { "#": "CreatedTime" }, "Asc": false },
-        { "Field": { "#": "TotalAmount" }, "Asc": true }
+    "$orderBy": expr,
+    "orderBys": [
+        { "field": { "#": "CreatedTime" }, "asc": false },
+        { "field": { "#": "TotalAmount" }, "asc": true }
     ]
 };
 ```
@@ -97,8 +97,8 @@ expr = {
 ```javascript
 expr = {
     "$section": expr,
-    "Skip": 0,
-    "Take": 5
+    "skip": 0,
+    "take": 5
 };
 ```
 
@@ -107,18 +107,18 @@ expr = {
 ```javascript
 const payload = {
     "$section": {
-        "$orderby": {
-            "$where": null,
-            "Where": {
+        "$orderBy": {
+            "$from": null,
+            "where": {
                 "contains": [{ "#": "CustomerName" }, { "@": "Contoso" }]
             }
         },
-        "OrderBys": [
-            { "Field": { "#": "CreatedTime" }, "Asc": false }
+        "orderBys": [
+            { "field": { "#": "CreatedTime" }, "asc": false }
         ]
     },
-    "Skip": 0,
-    "Take": 5
+    "skip": 0,
+    "take": 5
 };
 
 const result = await demoApp.apiFetch("/api/orders/query/expr", {
@@ -169,13 +169,13 @@ LiteOrm's `Expr` already implements structured `Equals/GetHashCode`, so native E
 
 Stay consistent with LiteOrm's current serialization output and use segment markers such as `$section`, rather than wrapping in an extra custom structure.
 
-### 6.2 Putting `Skip` / `Take` Inside the `$section` Object
+### 6.2 Putting `skip` / `take` Inside the `$section` Object
 
 They should be at the same level as `$section`, not inside `$section`'s value.
 
-### 6.3 Putting `OrderBys` Inside `$orderby`'s Value
+### 6.3 Putting `orderBys` Inside `$orderBy`'s Value
 
-`OrderBys` should be at the same level as `$orderby`; `$orderby`'s value only represents its `Source`.
+`orderBys` should be at the same level as `$orderBy`; `$orderBy`'s value only represents its `Source`.
 
 ## 7. Related Links
 

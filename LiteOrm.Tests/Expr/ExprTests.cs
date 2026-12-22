@@ -312,7 +312,7 @@ namespace LiteOrm.Tests
 
             string json = JsonSerializer.Serialize<Expr>(selectExpr, _jsonOptions);
             // 验证格式包含 Alias 属性
-            Assert.Contains("\"Alias\"", json);
+            Assert.Contains("\"alias\"", json);
             Assert.Contains("\"Department\"", json);
             Assert.Contains("\"Count\"", json);
 
@@ -373,10 +373,9 @@ namespace LiteOrm.Tests
             var select = (SelectExpr)orderBy.Source!;
             Assert.Equal(2, select.Selects.Count);
 
-            var where = (WhereExpr)select.Source!;
-            Assert.Equal(Expr.Prop("Age") > 18, where.Where);
-
-            Assert.Equal(table, where.Source);
+            var from = (FromExpr)select.Source!;
+            Assert.Equal(Expr.Prop("Age") > 18, from.Where);
+            Assert.Equal(table, from);
         }
 
         [Fact]

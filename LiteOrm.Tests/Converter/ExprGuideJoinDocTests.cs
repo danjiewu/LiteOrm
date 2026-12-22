@@ -30,9 +30,9 @@ namespace LiteOrm.Common.UnitTests
                     .Join<TestDepartment>((x, d) => x.DeptId == d.Id)
                     .Where(t => t.Item1.Age > 100 && t.Item2.Name != null));
 
-            var where = Assert.IsType<WhereExpr>(query);
-            var from = Assert.IsType<FromExpr>(where.Source);
+            var from = Assert.IsType<FromExpr>(query);
             Assert.IsType<TableExpr>(from.Source);
+            Assert.NotNull(from.Where);
             Assert.Single(from.Joins);
             Assert.NotNull(from.Joins[0].On);
 
@@ -41,7 +41,7 @@ namespace LiteOrm.Common.UnitTests
             string joinAlias = from.Joins[0].Source!.Alias!;
             Assert.NotEqual(mainAlias, joinAlias);
 
-            var select = where.Select(
+            var select = from.Select(
                 Expr.Prop(mainAlias, nameof(TestUser.Id)).As("UserId"),
                 Expr.Prop(joinAlias, nameof(TestDepartment.Name)).As("DeptName"));
 

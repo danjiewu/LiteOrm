@@ -119,7 +119,7 @@ namespace LiteOrm.Tests.Mcp
 
             // data query-dynamic（未指定 resultType 时按字典读取）
             var projectionSelect = new SelectExpr(
-                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Age") >= 18),
+                new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Age") >= 18 },
                 Expr.Prop("Name").As("UserName"),
                 Expr.Prop("Age").As("UserAge"));
             var projectionJson = System.Text.Json.JsonSerializer.Serialize<Expr>(projectionSelect);
@@ -136,7 +136,7 @@ namespace LiteOrm.Tests.Mcp
 
             // data query-dynamic --result-type（非基础类型回退字典读取）
             var typedSelect = new SelectExpr(
-                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Name") == "cli"),
+                new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Name") == "cli" },
                 Expr.Prop("Name").As("Name"),
                 Expr.Prop("Age").As("Age"));
             var typedJson = System.Text.Json.JsonSerializer.Serialize<Expr>(typedSelect);

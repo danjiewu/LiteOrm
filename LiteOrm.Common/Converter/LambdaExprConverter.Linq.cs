@@ -15,7 +15,7 @@ namespace LiteOrm.Common
 
         // LINQ 扩展方法处理器
         /// <summary>
-        /// 处理 Where 调用，将条件转换并合并到已有的 WhereExpr 或创建新的 WhereExpr。
+        /// 处理 Where 调用，将条件转换并合并到已有的 FromExpr，或创建新的 FromExpr。
         /// </summary>
         /// <param name="node">方法调用表达式节点</param>
         /// <returns>处理后的 Expr</returns>
@@ -87,11 +87,11 @@ namespace LiteOrm.Common
             if (newCondition is null)
                 return src;
 
-            // 如果源已经是 WhereExpr，将新条件与现有条件用 AND 合并
-            if (source is WhereExpr existingWhere)
+            // 如果源已经是 FromExpr，将新条件与现有条件用 AND 合并
+            if (source is FromExpr existingFrom)
             {
-                existingWhere.Where &= newCondition;
-                return existingWhere;
+                existingFrom.Where &= newCondition;
+                return existingFrom;
             }
 
             // OrderBy 之后的 Where：把条件下推到排序源，保持 SQL 中 WHERE 在 ORDER BY 之前
@@ -105,7 +105,7 @@ namespace LiteOrm.Common
                 throw new NotSupportedException("Where after OrderBy requires the OrderBy source to support Where.");
             }
 
-            // 否则创建新的 WhereExpr，需要转换为 ISourceAnchor
+            // 否则包装为带 Where 的 FromExpr
             if (source is ISourceAnchor sourceAnchor)
                 return sourceAnchor.Where(newCondition);
 
@@ -113,7 +113,7 @@ namespace LiteOrm.Common
         }
 
         /// <summary>
-        /// 从查询源链中取出唯一的表表达式（跳过 Where / OrderBy 等包装）。
+        /// 从查询源链中取出唯一的表表达式（跳过 From / OrderBy 等包装）。
         /// 用于把 Where 谓词参数映射到对应的表，从而支持 TableArgs 分表条件。
         /// </summary>
         /// <param name="source">查询源。</param>
@@ -127,8 +127,8 @@ namespace LiteOrm.Common
                 {
                     case TableExpr tableExpr:
                         return tableExpr;
-                    case WhereExpr whereExpr:
-                        current = whereExpr.Source;
+                    case FromExpr fromExpr:
+                        current = fromExpr.Source;
                         break;
                     case OrderByExpr orderByExpr:
                         current = orderByExpr.Source;
@@ -552,7 +552,7 @@ namespace LiteOrm.Common
 
         /// <summary>
         /// From / FromRelated 方法处理器：将 <c>Expr.From&lt;T&gt;()</c> 转换为 <see cref="TableExpr"/>，
-        /// <c>Expr.FromRelated&lt;T&gt;()</c> 在此基础上按关联元数据推断关联条件并包一层 <see cref="WhereExpr"/>。
+        /// <c>Expr.FromRelated&lt;T&gt;()</c> 在此基础上按关联元数据推断关联条件并包一层带 Where 的 <see cref="FromExpr"/>。
         /// </summary>
         /// <param name="node">方法调用表达式节点</param>
         /// <returns>表表达式，或带关联条件的筛选表达式</returns>
@@ -580,7 +580,7 @@ namespace LiteOrm.Common
             if (rootType == null || rootAlias == null) return tableExpr;
 
             LogicExpr? related = Expr.BuildRelatedLogic(rootType, rootAlias, entityType, alias);
-            return related is null ? tableExpr : new WhereExpr(tableExpr, related);
+            return related is null ? tableExpr : new FromExpr(tableExpr) { Where = related };
         }
 
         /// <summary>
@@ -601,14 +601,6 @@ namespace LiteOrm.Common
             Expression sourceExpression = node.Object
                 ?? (node.Arguments.Count > 0 ? node.Arguments[0] : throw new ArgumentException($"Join source is missing on {node.Method.Name}.", nameof(node)));
             Expr left = ConvertInternal(sourceExpression);
-
-            // Where 先于 Join 时源已变成 WhereExpr，沿 Source 回溯到表/连接链，连接完成后再把筛选包回外层
-            var filters = new List<WhereExpr>();
-            while (left is WhereExpr { Source: not null } where)
-            {
-                filters.Add(where);
-                left = where.Source;
-            }
 
             // 左源统一收敛到 FromExpr：TableExpr 作为主表新建，FromExpr 直接复用以便追加后续连接
             FromExpr from;
@@ -640,15 +632,7 @@ namespace LiteOrm.Common
                 };
                 from.Joins.Add(joinExpr);
             }
-
-            // 把 Join 之前累积的筛选重新包回连接结果之上
-            Expr result = from;
-            for (int i = filters.Count - 1; i >= 0; i--)
-            {
-                filters[i].Source = (SqlSegment)result;
-                result = filters[i];
-            }
-            return result;
+            return from;
         }
 
         /// <summary>

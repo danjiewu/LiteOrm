@@ -2,8 +2,13 @@
 
 ## v8.2.9 (2026-12-21)
 
+### 破坏性变更
+
+- **移除 `WhereExpr`**（`LiteOrm.Common`）：`Where` 改为 `FromExpr.Where`，`WhereExpr` 与 `ExprType.Where` 删除；`FromExpr()` 默认 `Source` 为 `null`；JSON 移除 `$where`，条件写入 `$from` 同级的 `Where`。
+
 ### 改进
 
+- **Expr JSON 属性名默认为 camelCase**（`LiteOrm.Common`）：反序列化忽略属性名与标记大小写，`$orderby` 输出为 `$orderBy`。
 - **未匹配列不再自动补表别名**（`LiteOrm.Common`）：`PropertyExpr` 与计算列占位符未匹配到列时按原样输出列名，显式表别名仍保留。
 - **MCP 支持在线获取技能**（`LiteOrm.Mcp`）：新增 `liteorm_list_skills` / `liteorm_get_skill` 工具及 `liteorm://skills`、`liteorm://skills/{name}` 资源，内置基础技能 `liteorm-basic`（覆盖只读查询与 `NextSelects` 集合运算），并支持通过 `LiteOrmMcpOptions.AddSkill` 扩展或覆盖。
 - **Expr JSON 支持 `NextSelects` 集合运算**（`LiteOrm.Common`）：`SelectExpr` 的 `NextSelects` 与 `SetType` 支持极简 JSON 读写；MCP 动态查询支持集合运算并按整体结果分页截断。

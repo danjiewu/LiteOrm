@@ -114,26 +114,23 @@ namespace LiteOrm.Common.UnitTests
         [Fact]
         public void HasCycle_SelfReferencingSource_ReturnsTrue()
         {
-            // WhereExpr 的 Source 指向自身
-            var where = new WhereExpr();
-            where.Source = where; // self-reference
-            where.Where = Expr.Prop("Age") > 18;
+            // Source 指向自身
+            var select = new SelectExpr();
+            select.Source = select; // self-reference
 
-            Assert.True(CycleDetector.HasCycle(where));
+            Assert.True(CycleDetector.HasCycle(select));
         }
 
         [Fact]
         public void HasCycle_TwoNodeSourceCycle_ReturnsTrue()
         {
             // A.Source = B, B.Source = A
-            var whereA = new WhereExpr();
-            var whereB = new WhereExpr();
-            whereA.Source = whereB;
-            whereB.Source = whereA;
-            whereA.Where = Expr.Prop("Age") > 18;
-            whereB.Where = Expr.Prop("Name") == "John";
+            var selectA = new SelectExpr();
+            var selectB = new SelectExpr();
+            selectA.Source = selectB;
+            selectB.Source = selectA;
 
-            Assert.True(CycleDetector.HasCycle(whereA));
+            Assert.True(CycleDetector.HasCycle(selectA));
         }
 
         [Fact]
@@ -165,17 +162,15 @@ namespace LiteOrm.Common.UnitTests
         [Fact]
         public void HasCycle_CycleInMiddleOfChain_ReturnsTrue()
         {
-            // From → Where(A) → GroupBy(B) → Where(A)  (B.Source = A 形成回环)
-            var from = new FromExpr { Source = new TableExpr(typeof(TestUser)) };
-            var where = new WhereExpr { Source = from, Where = Expr.Prop("Age") > 18 };
-            var groupBy = new GroupByExpr { Source = where };
+            // From -> Select -> GroupBy -> From 形成回环
+            var from = new FromExpr { Source = new SelectExpr(), Where = Expr.Prop("Age") > 18 };
+            var select = (SelectExpr)from.Source!;
+            select.Source = from;
+            var groupBy = new GroupByExpr { Source = select };
             groupBy.GroupBys.Add(Expr.Prop("DeptId"));
-            // 制造回环：where.Source 改为指向 groupBy（而 groupBy.Source 已指向 where）
-            where.Source = groupBy;
+            select.Source = groupBy;
 
-            // 循环在 where ↔ groupBy 之间，from 无法到达该循环
-            // 应从循环内的节点开始检测
-            Assert.True(CycleDetector.HasCycle(where));
+            Assert.True(CycleDetector.HasCycle(from));
         }
 
         #endregion
@@ -199,22 +194,15 @@ namespace LiteOrm.Common.UnitTests
         }
 
         [Fact]
-        public void HasCycle_WhereExprWhereReferencesSelf_ReturnsTrue()
+        public void HasCycle_FromExprWithWhere_ReturnsFalse()
         {
-            // WhereExpr.Where 间接引用了 WhereExpr 自身
-            var where = new WhereExpr
+            var from = new FromExpr
             {
-                Source = new TableExpr(typeof(TestUser))
+                Source = new TableExpr(typeof(TestUser)),
+                Where = new LogicBinaryExpr(Expr.Prop("Id"), LogicOperator.Equal, Expr.Value(1))
             };
 
-            // 创建一个包含 where 引用的表达式树（通过 ForeignExpr 或其他方式）
-            // 最直接的测试：将 Where 设置为包含自身引用的表达式
-            var logicBinary = new LogicBinaryExpr(
-                Expr.Prop("Id"), LogicOperator.Equal, Expr.Value(1));
-            where.Where = logicBinary;
-
-            // 正常情况无循环
-            Assert.False(CycleDetector.HasCycle(where));
+            Assert.False(CycleDetector.HasCycle(from));
         }
 
         #endregion
@@ -237,29 +225,26 @@ namespace LiteOrm.Common.UnitTests
         [Fact]
         public void FindCycle_SelfReferencingSource_ReturnsCycleNode()
         {
-            var where = new WhereExpr();
-            where.Source = where;
-            where.Where = Expr.Prop("Age") > 18;
+            var select = new SelectExpr();
+            select.Source = select;
 
-            var cycleNode = CycleDetector.FindCycle(where);
+            var cycleNode = CycleDetector.FindCycle(select);
             Assert.NotNull(cycleNode);
-            Assert.Same(where, cycleNode);
+            Assert.Same(select, cycleNode);
         }
 
         [Fact]
         public void FindCycle_TwoNodeCycle_ReturnsCorrectNode()
         {
-            var whereA = new WhereExpr();
-            var whereB = new WhereExpr();
-            whereA.Source = whereB;
-            whereB.Source = whereA;
-            whereA.Where = Expr.Prop("Age") > 18;
-            whereB.Where = Expr.Prop("Name") == "John";
+            var selectA = new SelectExpr();
+            var selectB = new SelectExpr();
+            selectA.Source = selectB;
+            selectB.Source = selectA;
 
-            var cycleNode = CycleDetector.FindCycle(whereA);
+            var cycleNode = CycleDetector.FindCycle(selectA);
             Assert.NotNull(cycleNode);
-            // 第二次出现的节点（回到 whereA）被报告为循环节点
-            Assert.Same(whereA, cycleNode);
+            // 第二次出现的节点（回到 selectA）被报告为循环节点
+            Assert.Same(selectA, cycleNode);
         }
 
         #endregion
@@ -289,41 +274,38 @@ namespace LiteOrm.Common.UnitTests
         [Fact]
         public void Detect_SelfReferencingSource_ReturnsPath()
         {
-            var where = new WhereExpr();
-            where.Source = where;
-            where.Where = Expr.Prop("Age") > 18;
+            var select = new SelectExpr();
+            select.Source = select;
 
-            var result = CycleDetector.Detect(where);
+            var result = CycleDetector.Detect(select);
 
             Assert.True(result.HasCycle);
-            Assert.Same(where, result.CycleNode);
+            Assert.Same(select, result.CycleNode);
             Assert.NotNull(result.Path);
-            // 路径应为：[where, where]（进入根节点，再通过 Source 访问到自身）
+            // 路径应为：[select, select]（进入根节点，再通过 Source 访问到自身）
             Assert.Equal(2, result.Path.Count);
-            Assert.Same(where, result.Path[0]);
-            Assert.Same(where, result.Path[1]);
+            Assert.Same(select, result.Path[0]);
+            Assert.Same(select, result.Path[1]);
         }
 
         [Fact]
         public void Detect_TwoNodeCycle_ReturnsCorrectPath()
         {
-            var whereA = new WhereExpr();
-            var whereB = new WhereExpr();
-            whereA.Source = whereB;
-            whereB.Source = whereA;
-            whereA.Where = Expr.Prop("Age") > 18;
-            whereB.Where = Expr.Prop("Name") == "John";
+            var selectA = new SelectExpr();
+            var selectB = new SelectExpr();
+            selectA.Source = selectB;
+            selectB.Source = selectA;
 
-            var result = CycleDetector.Detect(whereA);
+            var result = CycleDetector.Detect(selectA);
 
             Assert.True(result.HasCycle);
-            Assert.Same(whereA, result.CycleNode);
+            Assert.Same(selectA, result.CycleNode);
             Assert.NotNull(result.Path);
             // 路径应为：[A, B, A]
             Assert.Equal(3, result.Path.Count);
-            Assert.Same(whereA, result.Path[0]);
-            Assert.Same(whereB, result.Path[1]);
-            Assert.Same(whereA, result.Path[2]);
+            Assert.Same(selectA, result.Path[0]);
+            Assert.Same(selectB, result.Path[1]);
+            Assert.Same(selectA, result.Path[2]);
         }
 
         [Fact]

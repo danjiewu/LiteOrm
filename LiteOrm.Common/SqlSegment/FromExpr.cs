@@ -13,9 +13,9 @@ namespace LiteOrm.Common
     public sealed class FromExpr : SqlSegment, ISourceAnchor
     {
         /// <summary>
-        /// 默认构造函数
+        /// 默认构造函数，Source 初始为 null
         /// </summary>
-        public FromExpr() { Source = new TableExpr(); }
+        public FromExpr() { }
 
         /// <summary>
         /// 根据对象类型初始化
@@ -47,6 +47,11 @@ namespace LiteOrm.Common
         public List<TableJoinExpr> Joins => _joins;
 
         /// <summary>
+        /// 获取或设置筛选条件表达式
+        /// </summary>
+        public LogicExpr? Where { get; set; }
+
+        /// <summary>
         /// 表达式类型
         /// </summary>
         public override ExprType ExprType => ExprType.From;
@@ -61,10 +66,10 @@ namespace LiteOrm.Common
             if (obj is FromExpr other)
             {
                 if (!Equals(Source, other.Source)) return false;
+                if (!Equals(Where, other.Where)) return false;
                 if (_joins is null && other._joins is not null) return false;
                 if (_joins is not null && other._joins is null) return false;
                 if (_joins is not null && other._joins is not null && !_joins.SequenceEqual(other._joins)) return false;
-                if (!Equals(Source, other.Source)) return false;
                 return true;
             }
             return false;
@@ -79,8 +84,8 @@ namespace LiteOrm.Common
             return OrderedHashCodes(
                 typeof(FromExpr).GetHashCode(),
                 Source?.GetHashCode() ?? 0,
-                SequenceHash(_joins),
-                Source?.GetHashCode() ?? 0);
+                Where?.GetHashCode() ?? 0,
+                SequenceHash(_joins));
         }
 
         /// <summary>
@@ -89,8 +94,10 @@ namespace LiteOrm.Common
         /// <returns>字符串表示</returns>
         public override string ToString()
         {
-            if (Source == null) return string.Empty;
-            return Source.ToString() ?? string.Empty;
+            if (Source == null && Where == null) return string.Empty;
+            if (Source == null) return $"WHERE {Where}";
+            if (Where == null) return Source.ToString() ?? string.Empty;
+            return $"{Source} WHERE {Where}";
         }
 
         /// <summary>
@@ -100,6 +107,7 @@ namespace LiteOrm.Common
         {
             var f = new FromExpr();
             f.Source = Source?.Clone() as SourceExpr;
+            f.Where = Where?.Clone() as LogicExpr;
             f._joins = _joins.Select(j => (TableJoinExpr)j.Clone()).ToList();
             return f;
         }

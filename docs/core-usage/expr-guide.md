@@ -275,9 +275,8 @@ var query = From(typeof(User))
 - `TableExpr`：表
 - `CommonTableExpr`：CTE
 - `TableJoinExpr`：JOIN
-- `FromExpr`：FROM
+- `FromExpr`：FROM，`Where` 作为其属性承载 WHERE 条件
 - `SelectExpr`：SELECT
-- `WhereExpr`：WHERE
 - `GroupByExpr`：GROUP BY
 - `HavingExpr`：HAVING
 - `OrderByExpr`：ORDER BY
@@ -293,7 +292,7 @@ var query = From(typeof(User))
 - `PropertyExpr` / `ValueExpr`
 - `LogicBinaryExpr` / `AndExpr` / `OrExpr`
 - `ForeignExpr`
-- `SelectExpr` / `WhereExpr` / `OrderByExpr`
+- `SelectExpr` / `FromExpr` / `OrderByExpr`
 
 ## 6. Expr 静态方法速查
 
@@ -556,7 +555,7 @@ await dao.Search(Expr.From<TestUser>()
 | `.Set(assignments)` | UPDATE SET |
 
 > 重复调用同一子句会在原表达式上继续编辑，而不是嵌套新的子句：
-> - `.Where(a).Where(b)` → 同一个 `WhereExpr`，条件按 AND 合并
+> - `.Where(a).Where(b)` → 同一个 `FromExpr`，条件按 AND 合并到 `Where` 属性
 > - `.GroupBy(a).GroupBy(b)` → 同一个 `GroupByExpr`，分组字段追加
 > - `.Having(a).Having(b)` → 同一个 `HavingExpr`，条件按 AND 合并
 > - `.OrderBy(a).OrderBy(b)` → 同一个 `OrderByExpr`，排序项追加
@@ -638,17 +637,16 @@ if (result.HasCycle)
 
 ```csharp
 // 场景 1：直接自引用（Source 指向自身）
-var where = new WhereExpr();
-where.Source = where;                 // 自引用
-where.Where = Expr.Prop("Age") > 18;
-// CycleDetector.HasCycle(where) → true
+var select = new SelectExpr();
+select.Source = select;               // 自引用
+// CycleDetector.HasCycle(select) → true
 
 // 场景 2：间接回环（A → B → A）
-var whereA = new WhereExpr();
-var whereB = new WhereExpr();
-whereA.Source = whereB;
-whereB.Source = whereA;
-// CycleDetector.HasCycle(whereA) → true
+var selectA = new SelectExpr();
+var selectB = new SelectExpr();
+selectA.Source = selectB;
+selectB.Source = selectA;
+// CycleDetector.HasCycle(selectA) → true
 
 // 场景 3：正常链式结构（无循环）
 var query = Expr.From(typeof(User))

@@ -235,7 +235,7 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal(1, query.Count);
             var userId = query.Items[0].GetProperty("id").GetInt32();
             var selectExpr = new SelectExpr(
-                new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), null),
+                new FromExpr(typeof(Models.SqliteTestUser)),
                 Expr.Prop("Name").As("Name"));
             var dynamicQuery = await gateway.QueryDynamicEntitiesAsync(new DynamicQueryRequest
             {
@@ -270,7 +270,7 @@ namespace LiteOrm.Tests.Mcp
             await AssertDisabledAsync("liteorm_query_dynamic", () => host.Gateway.QueryDynamicEntitiesAsync(new DynamicQueryRequest
             {
                 Entity = SqliteTestUser,
-                SelectExpr = new SelectExpr(new WhereExpr(new FromExpr(typeof(Models.SqliteTestUser)), null), Expr.Prop("Name").As("Name")),
+                SelectExpr = new SelectExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Name").As("Name")),
             }, ct));
             await AssertDisabledAsync("liteorm_count", () => host.Gateway.CountEntitiesAsync(new CountRequest { Entity = SqliteTestUser }, ct));
             await AssertDisabledAsync("liteorm_get", () => host.Gateway.GetEntityAsync(new GetRequest

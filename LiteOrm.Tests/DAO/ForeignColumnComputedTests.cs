@@ -109,9 +109,8 @@ namespace LiteOrm.Tests
             var sqlGen = new SqlGen(typeof(ForeignComputedUserView));
             var select = new SelectExpr
             {
-                Source = new WhereExpr
+                Source = new FromExpr(typeof(ForeignComputedUserView))
                 {
-                    Source = new FromExpr(typeof(ForeignComputedUserView)),
                     Where = Expr.Prop(nameof(ForeignComputedUserView.DeptDisplayName)) == Expr.Value("Engineering-D001")
                 },
                 Selects = new List<SelectItemExpr>

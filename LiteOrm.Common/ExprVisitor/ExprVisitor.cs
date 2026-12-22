@@ -250,7 +250,7 @@ namespace LiteOrm.Common
                         foreach (TableJoinExpr j in fe.Joins)
                             if (!VisitNodeCore(j, onEnter, onLeave, cancellationToken)) return false;
                     }
-                    return true;
+                    return VisitNodeCore(fe.Where, onEnter, onLeave, cancellationToken);
 
                 case TableJoinExpr tje:
                     if (!VisitNodeCore(tje.Source as Expr, onEnter, onLeave, cancellationToken)) return false;
@@ -261,10 +261,6 @@ namespace LiteOrm.Common
 
                 case CommonTableExpr cte:
                     return VisitNodeCore(cte.Source as Expr, onEnter, onLeave, cancellationToken);
-
-                case WhereExpr w:
-                    if (!VisitNodeCore(w.Source as Expr, onEnter, onLeave, cancellationToken)) return false;
-                    return VisitNodeCore(w.Where, onEnter, onLeave, cancellationToken);
 
                 case OrderByExpr o:
                     if (!VisitNodeCore(o.Source as Expr, onEnter, onLeave, cancellationToken)) return false;

@@ -23,31 +23,28 @@ namespace LiteOrm.Common
         }
 
         /// <summary>
-        /// 向 SQL 结果结构中添加 Where 过滤片段，并与上下文常量过滤条件合并。
-        /// </summary>
-        /// <param name="sql">目标 SQL 结果结构。</param>
-        /// <param name="expr">要处理的 Where 片段。</param>
-        /// <param name="context">生成 SQL 的上下文环境。</param>
-        private static void AddSqlSegment(ref SqlValueStringBuilder sql, WhereExpr expr, SqlBuildContext context)
-        {
-            AddSqlSegmentInternal(ref sql, expr.Source, context);
-            LogicExpr? whereExpr = GetContextConstFilter(context) & expr.Where;
-            if (whereExpr != null)
-            {
-                if (sql.Where.Length > 0) sql.Where.Append(" AND ");
-                ToSqlInternal(ref sql.Where, whereExpr, context);
-            }
-        }
-
-        /// <summary>
-        /// 向 SQL 结果结构中添加 From 片段。
+        /// 向 SQL 结果结构中添加 From 片段，同时合并筛选条件。
         /// </summary>
         /// <param name="sql">目标 SQL 结果结构。</param>
         /// <param name="expr">要处理的 From 片段。</param>
         /// <param name="context">生成 SQL 的上下文环境。</param>
         private static void AddSqlSegment(ref SqlValueStringBuilder sql, FromExpr expr, SqlBuildContext context)
         {
-            ToSqlInternal(ref sql.From, expr, context);
+            if (expr.Source == null) throw new InvalidOperationException("FromExpr.Source is required to render a FROM clause.");
+            AddSqlSegmentInternal(ref sql, expr.Source, context);
+            if (!context.SingleTable && expr.Joins != null)
+            {
+                foreach (var j in expr.Joins)
+                {
+                    ToSql(ref sql.From, j, context);
+                }
+            }
+            LogicExpr? whereExpr = GetContextConstFilter(context) & expr.Where;
+            if (whereExpr != null)
+            {
+                if (sql.Where.Length > 0) sql.Where.Append(" AND ");
+                ToSqlInternal(ref sql.Where, whereExpr, context);
+            }
         }
 
         /// <summary>
@@ -136,14 +133,28 @@ namespace LiteOrm.Common
         /// <param name="context">生成 SQL 的上下文环境。</param>
         private static void ToSql(ref ValueStringBuilder sb, FromExpr expr, SqlBuildContext context)
         {
-            if (expr.Source == null) return;
-            ToSqlInternal(ref sb, expr.Source, context);
+            if (expr.Source == null) throw new InvalidOperationException("FromExpr.Source is required to render a FROM clause.");
+            var sql = new SqlValueStringBuilder();
+            try
+            {
+                AddSqlSegmentInternal(ref sql, expr.Source, context);
+                sb.Append(sql.From.ToString());
+            }
+            finally
+            {
+                sql.Dispose();
+            }
             if (!context.SingleTable && expr.Joins != null)
             {
                 foreach (var j in expr.Joins)
                 {
                     ToSql(ref sb, j, context);
                 }
+            }
+            if (expr.Where != null)
+            {
+                sb.Append(" WHERE ");
+                ToSqlInternal(ref sb, expr.Where, context);
             }
         }
 

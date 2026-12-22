@@ -890,9 +890,6 @@ namespace LiteOrm.Common
             {
                 switch (current)
                 {
-                    case WhereExpr whereExpr:
-                        current = whereExpr.Source;
-                        break;
                     case HavingExpr havingExpr:
                         current = havingExpr.Source;
                         break;

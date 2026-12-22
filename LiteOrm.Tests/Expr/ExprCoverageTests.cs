@@ -27,7 +27,6 @@ namespace LiteOrm.Tests
             ExprType.CommonTable,
             ExprType.TableJoin,
             ExprType.From,
-            ExprType.Where,
             ExprType.GroupBy,
             ExprType.OrderBy,
             ExprType.Having,
@@ -75,7 +74,7 @@ namespace LiteOrm.Tests
                 ExprType.TableJoin => new TableJoinExpr(
                     new TableExpr(typeof(TestDepartment)) { Alias = "d" },
                     Expr.Prop("DeptId") == Expr.Prop("d", "Id")),
-                ExprType.From => new FromExpr(typeof(TestUser)),
+                ExprType.From => new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 },
                 ExprType.Select => new SelectExpr(new FromExpr(typeof(TestUser)), Expr.Prop("Id")),
                 ExprType.SelectItem => new SelectItemExpr(Expr.Prop("Id")),
                 ExprType.OrderByItem => new OrderByItemExpr(Expr.Prop("Age"), true),
@@ -94,7 +93,6 @@ namespace LiteOrm.Tests
                 ExprType.GenericSql => new GenericSqlExpr(GenericSqlKey),
                 ExprType.Update => CreateUpdate(),
                 ExprType.Delete => new DeleteExpr(new TableExpr(typeof(TestUser)), Expr.Prop("Age") > 100),
-                ExprType.Where => new WhereExpr(new FromExpr(typeof(TestUser)), Expr.Prop("Age") > 18),
                 ExprType.GroupBy => new GroupByExpr(new FromExpr(typeof(TestUser)), Expr.Prop("DeptId")),
                 ExprType.OrderBy => new OrderByExpr(new FromExpr(typeof(TestUser)), (Expr.Prop("Age"), true)),
                 ExprType.Having => new HavingExpr(

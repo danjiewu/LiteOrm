@@ -4,7 +4,7 @@ LiteOrm 的 `ExprJsonConverter` 默认输出**极简格式**：二元运算直�
 
 为了更容易学习，建议按这个顺序阅读：
 
-1. 先看“核心标记说明”，认识 `# / @ / $where / $fn` 这些基础标记。
+1. 先看“核心标记说明”，认识 `# / @ / $from / $fn` 这些基础标记。
 2. 再看“常见表达式示例”，理解属性、值、逻辑表达式和 SQL 片段如何拼接。
 3. 最后看“完整查询示例”，把整条查询链路串起来。
 
@@ -24,8 +24,8 @@ LiteOrm 的 `ExprJsonConverter` 默认输出**极简格式**：二元运算直�
 | `\|` | 逻辑或（OR） | `{"\|": [...]}` |
 | `!` | 逻辑非（NOT） | `{"!": <expr>}` |
 | `$fn` / `$agg` | 普通函数 / 聚合函数 | `{"$fn": ["SUM", {"#": "Price"}]}`、`{"$agg": ["COUNT", {"#": "Id"}]}` |
-| `$where` / `$from` / `$orderby` / `$section` / `$table` / `$join` / `$group` / `$having` / `$select` 等 | SqlSegment 查询结构片段（格式未变） | `{"$where": {"$from": {"$table": "..."}}, "Where": {...}}` |
-| `$` 标记的其他特殊表达式 | GenericSql、Unary、ValueSet 等（格式未变） | `{"$": "sql", "Key": "DeptSubTree", "Arg": {"@": 1001}}` |
+| `$from` / `$orderBy` / `$section` / `$table` / `$join` / `$group` / `$having` / `$select` 等 | SqlSegment 查询结构片段（格式未变） | `{"$from": {"$table": "..."}, "where": {...}}` |
+| `$` 标记的其他特殊表达式 | GenericSql、Unary、ValueSet 等（格式未变） | `{"$": "sql", "key": "DeptSubTree", "arg": {"@": 1001}}` |
 
 > `$const` 仅用于字典类型常量，避免字典中的键被误识别为表达式标记；标量、数组常量直接裸写，`DateTime` 等类型使用 `$datetime` 等类型标记。
 
@@ -87,19 +87,19 @@ LiteOrm 的 `ExprJsonConverter` 默认输出**极简格式**：二元运算直�
 | `Foreign` | 外键 EXISTS 表达式 | `{"$":"foreign",...}` |
 | `From` | From 片段，表示数据源（表或视图） | `$from` |
 | `Function` | 函数调用表达式 | 普通函数 `{"$fn":[FunctionName,args...]}`；聚合函数 `{"$agg":[FunctionName,args...]}` |
-| `GenericSql` | 通过委托或注册生成的 SQL 片段 | `{"$":"sql","Key":...,"Arg":...}` |
+| `GenericSql` | 通过委托或注册生成的 SQL 片段 | `{"$":"sql","key":...,"arg":...}` |
 | `GroupBy` | 分组片段，表示 GROUP BY 子句 | `$group` |
 | `Having` | Having 片段，表示 HAVING 条件 | `$having` |
 | `Lambda` | Lambda 会被解析为内部表达式 | - |
 | `LogicBinary` | 逻辑二元表达式（比较运算） | `{"==":[Left,Right]}`、`{"!=":[...]}`、`{">=":[...]}`、`{"in":[...]}`... |
 | `Not` | 逻辑 NOT 表达式 | `{"!": <expr>}` |
 | `Or` | 逻辑 OR 表达式组合 | `{"\|": [...]}` |
-| `OrderBy` | 排序片段，表示 ORDER BY 子句 | `$orderby` |
-| `OrderByItem` | ORDER BY 项 | 内联 `{"Field":...,"Asc":bool}` |
+| `OrderBy` | 排序片段，表示 ORDER BY 子句 | `$orderBy` |
+| `OrderByItem` | ORDER BY 项 | 内联 `{"field":...,"asc":bool}` |
 | `Property` | 属性（列）引用表达式 | `{"#": "Name"}` |
 | `Section` | 分页片段，表示 LIMIT/OFFSET 子句 | `$section` |
 | `Select` | 选择片段，表示 SELECT 查询 | `$select` |
-| `SelectItem` | Select 项，用于 SELECT 列定义 | 内联 `{"Alias":...,"Value":...}` |
+| `SelectItem` | Select 项，用于 SELECT 列定义 | 内联 `{"alias":...,"value":...}` |
 | `Table` | 表片段，表示单表或子查询引用 | `$table` |
 | `TableJoin` | 表连接片段，表示 JOIN 子句 | `$join` |
 | `Unary` | 一元表达式（如 DISTINCT, -a 等） | `{"$":"unary",...}` |
@@ -107,7 +107,6 @@ LiteOrm 的 `ExprJsonConverter` 默认输出**极简格式**：二元运算直�
 | `Value` | 值表达式 | 常量标量/数组裸写；变量 `{"@": value}`；字典常量 `{"$const": {...}}`；类型标记 `{"$datetime":...}` |
 | `ValueBinary` | 值二元表达式（算术或串联） | `{"+":[Left,Right]}`、`{"-":[Left,Right]}`、`{"*":[Left,Right]}`、`{"/":[Left,Right]}`、`{"%":[Left,Right]}`、`{"\|\|":[Left,Right]}` |
 | `ValueSet` | 值集合表达式（用于 IN 或 CONCAT） | `{"$":"set",...}` |
-| `Where` | 筛选片段，表示 WHERE 条件 | `$where` |
 
 ## 2. 常见表达式示例
 
@@ -221,7 +220,7 @@ true
 
 这类表达式最容易看花，因为它们通常会一层层把 `From -> Where -> OrderBy -> Section` 串起来。阅读时建议先看最外层标记，再看其 `Source` 或同层属性。
 
-`$where` / `$from` / `$orderby` / `$section` / `$table` / `$join` 等 SqlSegment 片段的外层格式保持不变。
+`$from` / `$orderBy` / `$section` / `$table` / `$join` 等 SqlSegment 片段的外层格式保持不变。
 
 **TableExpr：**
 
@@ -234,12 +233,12 @@ true
 ```json
 {
   "$table": "LiteOrm.Tests.Models.TestUser",
-  "TableArgs": ["2024", "01"],
-  "Alias": "u"
+  "tableArgs": ["2024", "01"],
+  "alias": "u"
 }
 ```
 
-**说明：** `FromExpr` 使用 `$from` 作为标记，内部直接包含 `TableExpr`（`$table`）和 `Joins`。
+**说明：** `FromExpr` 使用 `$from` 作为标记，内部直接包含 `TableExpr`（`$table`）和 `joins`。
 
 **FromExpr：**
 
@@ -247,19 +246,11 @@ true
 {
   "$from": {
     "$table": "LiteOrm.Tests.Models.TestUser",
-    "TableArgs": ["2024", "01"],
-    "Alias": "u"
+    "tableArgs": ["2024", "01"],
+    "alias": "u"
   },
-  "Joins": []
-}
-```
-
-### 2.9 WHERE 表达式（WhereExpr）
-
-```json
-{
-  "$where": {"$from": {"$table": "LiteOrm.Tests.Models.TestUser"}},
-  "Where": {
+  "joins": [],
+  "where": {
     "&": [
       {"==": [{"#": "Status"}, {"@": "Pending"}]},
       {">=": [{"#": "TotalAmount"}, {"@": 300}]}
@@ -268,16 +259,34 @@ true
 }
 ```
 
+### 2.9 WHERE 条件
+
+筛选条件 `where` 是 `FromExpr` 的属性，与 `$from`、`joins` 同级，没有独立的 `$where` 片段：
+
+```json
+{
+  "$from": {"$table": "LiteOrm.Tests.Models.TestUser"},
+  "where": {
+    "&": [
+      {"==": [{"#": "Status"}, {"@": "Pending"}]},
+      {">=": [{"#": "TotalAmount"}, {"@": 300}]}
+    ]
+  }
+}
+```
+
+不指定表时可以省略 `$from` 或写成 `null`，由实体类型回填。
+
 ### 2.10 ORDER BY 表达式（OrderByExpr）
 
 ```json
 {
-  "$orderby": {
-    "$where": {"$from": {"$table": "LiteOrm.Tests.Models.TestUser"}}
+  "$orderBy": {
+    "$from": {"$table": "LiteOrm.Tests.Models.TestUser"}
   },
-  "OrderBys": [
-    {"Field": {"#": "TotalAmount"}, "Asc": false},
-    {"Field": {"#": "CreatedTime"}, "Asc": false}
+  "orderBys": [
+    {"field": {"#": "TotalAmount"}, "asc": false},
+    {"field": {"#": "CreatedTime"}, "asc": false}
   ]
 }
 ```
@@ -287,13 +296,16 @@ true
 ```json
 {
   "$section": {
-    "$orderby": {...},
-    "OrderBys": [
-      {"Field": {"#": "CreatedTime"}, "Asc": false}
+    "$orderBy": {
+      "$from": {"$table": "LiteOrm.Tests.Models.TestUser"},
+      "where": {"==": [{"#": "Status"}, {"@": "Pending"}]}
+    },
+    "orderBys": [
+      {"field": {"#": "CreatedTime"}, "asc": false}
     ]
   },
-  "Skip": 0,
-  "Take": 10
+  "skip": 0,
+  "take": 10
 }
 ```
 
@@ -302,23 +314,23 @@ true
 ```json
 {
   "$section": {
-    "$orderby": {
-      "$where": {"$from": {"$table": "LiteOrm.Tests.Models.TestUser"}},
-      "Where": {
+    "$orderBy": {
+      "$from": {"$table": "LiteOrm.Tests.Models.TestUser"},
+      "where": {
         "&": [
           {"==": [{"#": "Status"}, {"@": "Pending"}]},
           {">=": [{"#": "TotalAmount"}, {"@": 300}]},
           {"contains": [{"#": "DepartmentName"}, {"@": "Operations"}]}
         ]
       },
-      "OrderBys": [
-        {"Field": {"#": "TotalAmount"}, "Asc": false},
-        {"Field": {"#": "CreatedTime"}, "Asc": false}
+      "orderBys": [
+        {"field": {"#": "TotalAmount"}, "asc": false},
+        {"field": {"#": "CreatedTime"}, "asc": false}
       ]
     }
   },
-  "Skip": 0,
-  "Take": 5
+  "skip": 0,
+  "take": 5
 }
 ```
 
@@ -354,32 +366,31 @@ true
 
 | ExprType | 极简格式（当前） | 兼容格式（兼容历史版本，仅兼容读取） |
 |----------|------------------|--------------------------------|
-| `And` | `{"&":[...]}` | `{"$and":[...]}`、`{"$":"and","Items":[...]}` |
-| `Or` | `{"\|":[...]}` | `{"$or":[...]}`、`{"$":"or","Items":[...]}` |
-| `Not` | `{"!": <expr>}` | 同左；`{"$":"not","Operand": <expr>}` |
-| `LogicBinary` | `{"<op>":[Left,Right]}` | `{"$":"<op>","Left":Left,"Right":Right}`、`{"$":"logic","Operator":"Equal","Left":Left,"Right":Right}`（`Operator` 也可为枚举数字） |
-| `ValueBinary` | `{"<op>":[Left,Right]}`（`+` `-` `*` `/` `%` `\|\|`） | `{"$":"<op>","Left":Left,"Right":Right}`、`{"$":"bin","Operator":"Add","Left":Left,"Right":Right}` |
-| `Function` | 普通 `{"$fn":[FunctionName,args...]}`；聚合 `{"$agg":[FunctionName,args...]}` | `{"$":"func","<Name>":[args],"IsAggregate":true}`、`{"$":"func","FunctionName":Name,"Args":[args],"IsAggregate":bool}` |
-| `Property` | `{"#":"u.Name"}` | `{"$":"prop","PropertyName":"Name"}` |
-| `Value` | 常量标量/数组裸写；变量 `{"@":value}`；字典常量 `{"$const":{...}}`；CLR 类型标记 `{"$datetime":...}` 等 | `{"$":"value","Value":value,"IsConst":true}`（或 `false`）、`{"$":"const","Value":value}` |
+| `And` | `{"&":[...]}` | `{"$and":[...]}`、`{"$":"and","items":[...]}` |
+| `Or` | `{"\|":[...]}` | `{"$or":[...]}`、`{"$":"or","items":[...]}` |
+| `Not` | `{"!": <expr>}` | 同左；`{"$":"not","operand": <expr>}` |
+| `LogicBinary` | `{"<op>":[Left,Right]}` | `{"$":"<op>","left":Left,"right":Right}`、`{"$":"logic","operator":"Equal","left":Left,"right":Right}`（`Operator` 也可为枚举数字） |
+| `ValueBinary` | `{"<op>":[Left,Right]}`（`+` `-` `*` `/` `%` `\|\|`） | `{"$":"<op>","left":Left,"right":Right}`、`{"$":"bin","operator":"Add","left":Left,"right":Right}` |
+| `Function` | 普通 `{"$fn":[FunctionName,args...]}`；聚合 `{"$agg":[FunctionName,args...]}` | `{"$":"func","<Name>":[args],"isAggregate":true}`、`{"$":"func","functionName":Name,"args":[args],"isAggregate":bool}` |
+| `Property` | `{"#":"u.Name"}` | `{"$":"prop","propertyName":"Name"}` |
+| `Value` | 常量标量/数组裸写；变量 `{"@":value}`；字典常量 `{"$const":{...}}`；CLR 类型标记 `{"$datetime":...}` 等 | `{"$":"value","value":value,"isConst":true}`（或 `false`）、`{"$":"const","value":value}` |
 | `Unary` | `{"$":"unary",...}` | 同左（格式未变更） |
-| `GenericSql` | `{"$":"sql","Key":...,"Arg":...}` | 同左（格式未变更） |
-| `ValueSet` | `{"$":"set","List":[...]}` | `{"$":"set","JoinType":"List","Items":[...]}` |
+| `GenericSql` | `{"$":"sql","key":...,"arg":...}` | 同左（格式未变更） |
+| `ValueSet` | `{"$":"set","list":[...]}` | `{"$":"set","joinType":"List","items":[...]}` |
 | `Foreign` | `{"$":"foreign",...}` | 同左（格式未变更） |
-| `From` | `{"$from": <Source>, "Joins":[...]}` | `{"$":"from","Source": <Source>, "Joins":[...]}` |
-| `Table` | `{"$table":"Type.Name","Alias":...,"TableArgs":[...]}` | `{"$":"table","Type":"Type.Name","Alias":...}` |
-| `TableJoin` | `{"$join": <Table>, "On":..., "JoinType":...}` | `{"$":"join","Source":...,"On":...,"JoinType":...}` |
-| `Where` | `{"$where": <Source>, "Where":...}` | `{"$":"where","Source":...,"Where":...}` |
-| `OrderBy` | `{"$orderby": <Source>, "OrderBys":[{"Field":...,"Asc":bool}]}` | `{"$":"orderby","Source":...,"OrderBys":[...]}` |
-| `OrderByItem` | 内联 `{"Field":...,"Asc":bool}` | `{"$":"orderbyitem","Field":...,"Asc":bool}` |
-| `GroupBy` | `{"$group": <Source>, "GroupBys":[...]}` | `{"$":"group","Source":...,"GroupBys":[...]}` |
-| `Having` | `{"$having": <Source>, "Having":...}` | `{"$":"having","Source":...,"Having":...}` |
-| `Section` | `{"$section": <Source>, "Skip":0, "Take":10}` | `{"$":"section","Source":...,"Skip":0,"Take":10}` |
-| `Select` | `{"$select": <Source>, "Selects":[...]}` | `{"$":"select","Source":...,"Selects":[...]}` |
-| `SelectItem` | 内联 `{"Alias":...,"Value":...}` | `{"$":"selectitem","Alias":...,"Value":...}` |
-| `Delete` | `{"$delete": <Table>, "Where":...}` | `{"$":"delete",...}` |
-| `Update` | `{"$update": <Table>, "Sets":[...], "Where":...}` | `{"$":"update",...}` |
-| `CommonTable` | `{"$cte": <Source>, "Alias":...}`；别名引用 `{"$cte":"Alias"}` | `{"$":"cte","Alias":...,"Source":...}` |
+| `From` | `{"$from": <Source>, "joins":[...], "where":...}` | `{"$":"from","source": <Source>, "joins":[...]}` |
+| `Table` | `{"$table":"Type.Name","alias":...,"tableArgs":[...]}` | `{"$":"table","type":"Type.Name","alias":...}` |
+| `TableJoin` | `{"$join": <Table>, "on":..., "joinType":...}` | `{"$":"join","source":...,"on":...,"joinType":...}` |
+| `OrderBy` | `{"$orderBy": <Source>, "orderBys":[{"field":...,"asc":bool}]}` | `{"$":"orderby","source":...,"orderBys":[...]}` |
+| `OrderByItem` | 内联 `{"field":...,"asc":bool}` | `{"$":"orderbyitem","field":...,"asc":bool}` |
+| `GroupBy` | `{"$group": <Source>, "groupBys":[...]}` | `{"$":"group","source":...,"groupBys":[...]}` |
+| `Having` | `{"$having": <Source>, "having":...}` | `{"$":"having","source":...,"having":...}` |
+| `Section` | `{"$section": <Source>, "skip":0, "take":10}` | `{"$":"section","source":...,"skip":0,"take":10}` |
+| `Select` | `{"$select": <Source>, "selects":[...]}` | `{"$":"select","source":...,"selects":[...]}` |
+| `SelectItem` | 内联 `{"alias":...,"value":...}` | `{"$":"selectitem","alias":...,"value":...}` |
+| `Delete` | `{"$delete": <Table>, "where":...}` | `{"$":"delete",...}` |
+| `Update` | `{"$update": <Table>, "sets":[...], "where":...}` | `{"$":"update",...}` |
+| `CommonTable` | `{"$cte": <Source>, "alias":...}`；别名引用 `{"$cte":"Alias"}` | `{"$":"cte","alias":...,"source":...}` |
 | `Lambda` | 解析为内部表达式，不直接输出 | `-` |
 
 > 兼容读取还接受 `$<op>`、`$prop`、`$not`、`$func`、`$value`、`$const` 等 `$` 标记直接跟对象体的写法（语义同上表对应“兼容格式”）；这些写法用于兼容历史版本，仅兼容读取。

@@ -51,8 +51,6 @@ namespace LiteOrm.Common
         Update,
         /// <summary>删除片段，表示 DELETE 语句</summary>
         Delete,
-        /// <summary>筛选片段，表示 WHERE 条件</summary>
-        Where,
         /// <summary>分组片段，表示 GROUP BY 子句</summary>
         GroupBy,
         /// <summary>排序片段，表示 ORDER BY 子句</summary>

@@ -279,9 +279,8 @@ The exit point is `ExprSqlConverter`: `Expr.ToSql(SqlBuildContext, bool isRoot =
 - `TableExpr`: table
 - `CommonTableExpr`: CTE
 - `TableJoinExpr`: JOIN
-- `FromExpr`: FROM
+- `FromExpr`: FROM, with `Where` as its property holding the WHERE condition
 - `SelectExpr`: SELECT
-- `WhereExpr`: WHERE
 - `GroupByExpr`: GROUP BY
 - `HavingExpr`: HAVING
 - `OrderByExpr`: ORDER BY
@@ -297,7 +296,7 @@ In day-to-day query code, the most common ones are usually:
 - `PropertyExpr` / `ValueExpr`
 - `LogicBinaryExpr` / `AndExpr` / `OrExpr`
 - `ForeignExpr`
-- `SelectExpr` / `WhereExpr` / `OrderByExpr`
+- `SelectExpr` / `FromExpr` / `OrderByExpr`
 
 ## 6. Expr static method quick reference
 
@@ -560,7 +559,7 @@ Supports static form `Regex.IsMatch(...)`, instance form `new Regex(pattern).IsM
 | `.Set(assignments)` | UPDATE SET |
 
 > Repeating a clause keeps editing the same expression instead of nesting a new one:
-> - `.Where(a).Where(b)` → the same `WhereExpr`, conditions combined with AND
+> - `.Where(a).Where(b)` → the same `FromExpr`, conditions combined with AND in its `Where` property
 > - `.GroupBy(a).GroupBy(b)` → the same `GroupByExpr`, group fields appended
 > - `.Having(a).Having(b)` → the same `HavingExpr`, conditions combined with AND
 > - `.OrderBy(a).OrderBy(b)` → the same `OrderByExpr`, ordering items appended
@@ -642,17 +641,16 @@ if (result.HasCycle)
 
 ```csharp
 // Scenario 1: Direct self-reference (Source points to itself)
-var where = new WhereExpr();
-where.Source = where;                 // self-reference
-where.Where = Expr.Prop("Age") > 18;
-// CycleDetector.HasCycle(where) → true
+var select = new SelectExpr();
+select.Source = select;               // self-reference
+// CycleDetector.HasCycle(select) → true
 
 // Scenario 2: Indirect loop (A → B → A)
-var whereA = new WhereExpr();
-var whereB = new WhereExpr();
-whereA.Source = whereB;
-whereB.Source = whereA;
-// CycleDetector.HasCycle(whereA) → true
+var selectA = new SelectExpr();
+var selectB = new SelectExpr();
+selectA.Source = selectB;
+selectB.Source = selectA;
+// CycleDetector.HasCycle(selectA) → true
 
 // Scenario 3: Normal chain structure (no cycle)
 var query = Expr.From(typeof(User))

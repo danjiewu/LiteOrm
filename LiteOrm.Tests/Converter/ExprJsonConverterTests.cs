@@ -354,11 +354,63 @@ namespace LiteOrm.Common.UnitTests
         }
 
         [Fact]
-        public void SerializeAndDeserialize_WhereExpr_RoundTrips()
+        public void Serialize_DefaultPropertyNames_AreCamelCase()
         {
-            var expr = new WhereExpr(new FromExpr(typeof(string)), Expr.Prop("Id") == 1);
+            Expr expr = new SelectExpr(
+                new SectionExpr(
+                    new OrderByExpr(
+                        new FromExpr(typeof(string)) { Where = Expr.Prop("Id") == 1 },
+                        new OrderByItemExpr(Expr.Prop("Age"), false)),
+                    5, 10),
+                Expr.Prop("Id").As("Id"));
 
             var json = JsonSerializer.Serialize<Expr>(expr);
+
+            Assert.Contains("\"$select\"", json);
+            Assert.Contains("\"$section\"", json);
+            Assert.Contains("\"$orderBy\"", json);
+            Assert.Contains("\"selects\"", json);
+            Assert.Contains("\"alias\"", json);
+            Assert.Contains("\"value\"", json);
+            Assert.Contains("\"orderBys\"", json);
+            Assert.Contains("\"field\"", json);
+            Assert.Contains("\"asc\"", json);
+            Assert.Contains("\"skip\"", json);
+            Assert.Contains("\"take\"", json);
+            Assert.Contains("\"where\"", json);
+            Assert.DoesNotContain("\"Selects\"", json);
+            Assert.DoesNotContain("\"OrderBys\"", json);
+            Assert.DoesNotContain("\"$orderby\"", json);
+        }
+
+        [Fact]
+        public void Deserialize_PropertyNamesAndMarkers_AreCaseInsensitive()
+        {
+            const string json = """
+                {
+                  "$SELECT": {
+                    "$FROM": { "$TABLE": "System.String" },
+                    "WHERE": { "==": [{ "#": "Id" }, 1] }
+                  },
+                  "SELECTS": [{ "ALIAS": "Id", "VALUE": { "#": "Id" } }]
+                }
+                """;
+
+            var select = Assert.IsType<SelectExpr>(JsonSerializer.Deserialize<Expr>(json));
+            var from = Assert.IsType<FromExpr>(select.Source);
+            Assert.Equal(typeof(string), Assert.IsType<TableExpr>(from.Source).Type);
+            Assert.NotNull(from.Where);
+            Assert.Equal("Id", Assert.Single(select.Selects).Alias);
+        }
+
+        [Fact]
+        public void SerializeAndDeserialize_FromExprWithWhere_RoundTrips()
+        {
+            var expr = new FromExpr(typeof(string)) { Where = Expr.Prop("Id") == 1 };
+
+            var json = JsonSerializer.Serialize<Expr>(expr);
+            Assert.Contains("\"where\"", json);
+            Assert.DoesNotContain("$where", json);
             var result = JsonSerializer.Deserialize<Expr>(json);
 
             Assert.Equal(expr, result);
@@ -455,8 +507,8 @@ namespace LiteOrm.Common.UnitTests
             });
 
             var json = JsonSerializer.Serialize<Expr>(expr);
-            Assert.Contains("\"NextSelects\"", json);
-            Assert.Contains("\"SetType\":\"Except\"", json);
+            Assert.Contains("\"nextSelects\"", json);
+            Assert.Contains("\"setType\":\"Except\"", json);
 
             var result = Assert.IsType<SelectExpr>(JsonSerializer.Deserialize<Expr>(json));
             Assert.Equal(2, result.NextSelects.Count);
@@ -558,8 +610,13 @@ namespace LiteOrm.Common.UnitTests
                 .Section(0, 10);
 
             var json = JsonSerializer.Serialize<Expr>(expr);
+            Assert.Contains("\"where\"", json);
             var result = JsonSerializer.Deserialize<Expr>(json);
 
+            var section = Assert.IsType<SectionExpr>(result);
+            var orderBy = Assert.IsType<OrderByExpr>(section.Source);
+            var from = Assert.IsType<FromExpr>(orderBy.Source);
+            Assert.NotNull(from.Where);
             Assert.Equal(expr, result);
         }
 
@@ -587,7 +644,7 @@ namespace LiteOrm.Common.UnitTests
 
             var json = JsonSerializer.Serialize<Expr>(expr);
 
-            Assert.Single(Regex.Matches(json, "\"Alias\":\"MyCTE\""));
+            Assert.Single(Regex.Matches(json, "\"alias\":\"MyCTE\""));
             Assert.Contains("\"$cte\":\"MyCTE\"", json);
 
             var result = JsonSerializer.Deserialize<Expr>(json);

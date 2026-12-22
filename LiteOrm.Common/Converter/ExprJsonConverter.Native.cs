@@ -293,12 +293,12 @@ namespace LiteOrm.Common
                 {
                     if (reader.TokenType != JsonTokenType.PropertyName) continue;
 
-                    if (reader.ValueTextEquals("Left"))
+                    if (NameEquals(reader.GetString(), "Left"))
                     {
                         reader.Read();
                         left = JsonSerializer.Deserialize(ref reader, GetTypeInfo<Expr>()).AsValue();
                     }
-                    else if (reader.ValueTextEquals("Operator"))
+                    else if (NameEquals(reader.GetString(), "Operator"))
                     {
                         reader.Read();
                         if (reader.TokenType == JsonTokenType.String)
@@ -311,7 +311,7 @@ namespace LiteOrm.Common
                             finalOp = (LogicOperator)reader.GetInt32();
                         }
                     }
-                    else if (reader.ValueTextEquals("Right"))
+                    else if (NameEquals(reader.GetString(), "Right"))
                     {
                         reader.Read();
                         right = JsonSerializer.Deserialize(ref reader, GetTypeInfo<Expr>()).AsValue();
@@ -336,12 +336,12 @@ namespace LiteOrm.Common
                 {
                     if (reader.TokenType != JsonTokenType.PropertyName) continue;
 
-                    if (reader.ValueTextEquals("Left"))
+                    if (NameEquals(reader.GetString(), "Left"))
                     {
                         reader.Read();
                         left = JsonSerializer.Deserialize(ref reader, GetTypeInfo<Expr>()).AsValue();
                     }
-                    else if (reader.ValueTextEquals("Operator"))
+                    else if (NameEquals(reader.GetString(), "Operator"))
                     {
                         reader.Read();
                         if (reader.TokenType == JsonTokenType.String)
@@ -354,7 +354,7 @@ namespace LiteOrm.Common
                             finalOp = (ValueOperator)reader.GetInt32();
                         }
                     }
-                    else if (reader.ValueTextEquals("Right"))
+                    else if (NameEquals(reader.GetString(), "Right"))
                     {
                         reader.Read();
                         right = JsonSerializer.Deserialize(ref reader, GetTypeInfo<Expr>()).AsValue();
@@ -381,7 +381,7 @@ namespace LiteOrm.Common
                     if (reader.TokenType != JsonTokenType.PropertyName) continue;
 
                     string prop = reader.GetString() ?? string.Empty;
-                    if (prop == "Items")
+                    if (NameEquals(prop, "Items"))
                     {
                         reader.Read();
                         items = JsonSerializer.Deserialize(ref reader, GetTypeInfo<List<LogicExpr>>());
@@ -407,7 +407,7 @@ namespace LiteOrm.Common
                     if (reader.TokenType != JsonTokenType.PropertyName) continue;
 
                     string prop = reader.GetString() ?? string.Empty;
-                    if (prop == "Items")
+                    if (NameEquals(prop, "Items"))
                     {
                         reader.Read();
                         items = JsonSerializer.Deserialize(ref reader, GetTypeInfo<List<LogicExpr>>());
@@ -432,7 +432,7 @@ namespace LiteOrm.Common
                     if (reader.TokenType != JsonTokenType.PropertyName) continue;
 
                     string prop = reader.GetString() ?? string.Empty;
-                    if (prop == "JoinType")
+                    if (NameEquals(prop, "JoinType"))
                     {
                         reader.Read();
                         if (reader.TokenType == JsonTokenType.String)
@@ -446,14 +446,14 @@ namespace LiteOrm.Common
                         }
                         success = true;
                     }
-                    else if (prop == "Items")
+                    else if (NameEquals(prop, "Items"))
                     {
                         reader.Read();
                         items = JsonSerializer.Deserialize(ref reader, GetTypeInfo<List<Expr>>())?.Cast<ValueTypeExpr>().ToList();
                     }
                     else
                     {
-                        if (!success && Enum.TryParse<ValueJoinType>(prop, out var vjt))
+                        if (!success && Enum.TryParse<ValueJoinType>(prop, true, out var vjt))
                         {
                             success = true;
                             joinType = vjt;
@@ -478,19 +478,19 @@ namespace LiteOrm.Common
                 {
                     if (reader.TokenType != JsonTokenType.PropertyName) continue;
                     string prop = reader.GetString() ?? string.Empty;
-                    if (prop == "FunctionName")
+                    if (NameEquals(prop, "FunctionName"))
                     {
                         reader.Read();
                         fe.FunctionName = reader.GetString();
                         continue;
                     }
-                    else if (prop == "Args")
+                    else if (NameEquals(prop, "Args"))
                     {
                         reader.Read();
                         var parameters = JsonSerializer.Deserialize(ref reader, GetTypeInfo<List<Expr>>());
                         if (parameters != null) fe.Args.AddRange(parameters.Cast<ValueTypeExpr>());
                     }
-                    else if (prop == "IsAggregate")
+                    else if (NameEquals(prop, "IsAggregate"))
                     {
                         reader.Read();
                         fe.IsAggregate = reader.GetBoolean();
@@ -520,7 +520,7 @@ namespace LiteOrm.Common
                 while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
                 {
                     if (reader.TokenType != JsonTokenType.PropertyName) continue;
-                    if (reader.ValueTextEquals("PropertyName"))
+                    if (NameEquals(reader.GetString(), "PropertyName"))
                     {
                         reader.Read();
                         name = reader.GetString();
@@ -550,22 +550,22 @@ namespace LiteOrm.Common
                             foreignExpr.Foreign = ExprJsonConverterFactory.TypeNameResolver.GetType(typeName!);
                         }
                     }
-                    else if (prop == "Alias")
+                    else if (NameEquals(prop, "Alias"))
                     {
                         reader.Read();
                         foreignExpr.Alias = reader.GetString();
                     }
-                    else if (prop == "AutoRelated")
+                    else if (NameEquals(prop, "AutoRelated"))
                     {
                         reader.Read();
                         foreignExpr.AutoRelated = reader.GetBoolean();
                     }
-                    else if (prop == "InnerExpr")
+                    else if (NameEquals(prop, "InnerExpr"))
                     {
                         reader.Read();
                         foreignExpr.InnerExpr = JsonSerializer.Deserialize(ref reader, GetTypeInfo<Expr>()) as LogicExpr;
                     }
-                    else if (prop == "TableArgs")
+                    else if (NameEquals(prop, "TableArgs"))
                     {
                         reader.Read();
                         foreignExpr.TableArgs = JsonSerializer.Deserialize(ref reader, GetTypeInfo<string[]>());
@@ -586,7 +586,7 @@ namespace LiteOrm.Common
                 {
                     if (reader.TokenType != JsonTokenType.PropertyName) continue;
                     string prop = reader.GetString() ?? string.Empty;
-                    if (prop == "Operand")
+                    if (NameEquals(prop, "Operand"))
                     {
                         reader.Read();
                         operand = JsonSerializer.Deserialize(ref reader, GetTypeInfo<Expr>()) as LogicExpr;
@@ -609,7 +609,7 @@ namespace LiteOrm.Common
                 {
                     if (reader.TokenType != JsonTokenType.PropertyName) continue;
                     string prop = reader.GetString() ?? string.Empty;
-                    if (prop == "Operator")
+                    if (NameEquals(prop, "Operator"))
                     {
                         reader.Read();
                         if (reader.TokenType == JsonTokenType.String)
@@ -623,14 +623,14 @@ namespace LiteOrm.Common
                         }
                         success = true;
                     }
-                    else if (prop == "Operand")
+                    else if (NameEquals(prop, "Operand"))
                     {
                         reader.Read();
                         operand = JsonSerializer.Deserialize(ref reader, GetTypeInfo<Expr>()).AsValue();
                     }
                     else
                     {
-                        if (!success && Enum.TryParse<UnaryOperator>(prop, out var parsedOp))
+                        if (!success && Enum.TryParse<UnaryOperator>(prop, true, out var parsedOp))
                         {
                             success = true;
                             op = parsedOp;
@@ -653,12 +653,12 @@ namespace LiteOrm.Common
                 while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
                 {
                     if (reader.TokenType != JsonTokenType.PropertyName) continue;
-                    if (reader.ValueTextEquals("Key"))
+                    if (NameEquals(reader.GetString(), "Key"))
                     {
                         reader.Read();
                         ge.Key = reader.GetString();
                     }
-                    else if (reader.ValueTextEquals("Arg"))
+                    else if (NameEquals(reader.GetString(), "Arg"))
                     {
                         reader.Read();
                         ge.Arg = JsonSerializer.Deserialize(ref reader, GetTypeInfo<Expr>());
@@ -678,12 +678,12 @@ namespace LiteOrm.Common
                 while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
                 {
                     if (reader.TokenType != JsonTokenType.PropertyName) continue;
-                    if (reader.ValueTextEquals("Value"))
+                    if (NameEquals(reader.GetString(), "Value"))
                     {
                         reader.Read();
                         val = ReadNative(ref reader, options);
                     }
-                    else if (reader.ValueTextEquals("IsConst"))
+                    else if (NameEquals(reader.GetString(), "IsConst"))
                     {
                         reader.Read();
                         if (reader.TokenType == JsonTokenType.True || reader.TokenType == JsonTokenType.False)

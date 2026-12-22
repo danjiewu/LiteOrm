@@ -35,10 +35,10 @@ namespace LiteOrm.Common.UnitTests
             var segment = QuerySourceExprConverter.ToExpr(
                 Expr.From<TestUser>().Where(u => u.Age > 18));
 
-            var where = Assert.IsType<WhereExpr>(segment);
-            Assert.IsType<TableExpr>(where.Source);
+            var from = Assert.IsType<FromExpr>(segment);
+            Assert.IsType<TableExpr>(from.Source);
 
-            var condition = Assert.IsType<LogicBinaryExpr>(where.Where);
+            var condition = Assert.IsType<LogicBinaryExpr>(from.Where);
             Assert.Equal("Age", Assert.IsType<PropertyExpr>(condition.Left).PropertyName);
         }
 
@@ -53,8 +53,9 @@ namespace LiteOrm.Common.UnitTests
 
             var select = Assert.IsType<SelectExpr>(segment);
             var orderBy = Assert.IsType<OrderByExpr>(select.Source);
-            var where = Assert.IsType<WhereExpr>(orderBy.Source);
-            Assert.IsType<TableExpr>(where.Source);
+            var from = Assert.IsType<FromExpr>(orderBy.Source);
+            Assert.IsType<TableExpr>(from.Source);
+            Assert.NotNull(from.Where);
 
             Assert.Equal(2, select.Selects.Count);
             Assert.Equal("Id", select.Selects[0].Alias);
@@ -67,9 +68,10 @@ namespace LiteOrm.Common.UnitTests
             var segment = QuerySourceExprConverter.ToExpr(
                 Expr.From<TestUser>("202405").Where(u => u.Age > 18));
 
-            var where = Assert.IsType<WhereExpr>(segment);
-            var table = Assert.IsType<TableExpr>(where.Source);
+            var from = Assert.IsType<FromExpr>(segment);
+            var table = Assert.IsType<TableExpr>(from.Source);
             Assert.Equal(new[] { "202405" }, table.TableArgs);
+            Assert.NotNull(from.Where);
         }
 
         [Fact]
@@ -92,12 +94,12 @@ namespace LiteOrm.Common.UnitTests
             var segment = QuerySourceExprConverter.ToExpr(
                 Expr.From<TestLog>().Where(l => l.TableArgs == new[] { "202401" } && l.Amount > 10));
 
-            var where = Assert.IsType<WhereExpr>(segment);
-            var table = Assert.IsType<TableExpr>(where.Source);
+            var from = Assert.IsType<FromExpr>(segment);
+            var table = Assert.IsType<TableExpr>(from.Source);
             Assert.Equal(new[] { "202401" }, table.TableArgs);
-            Assert.Contains("Amount", where.Where!.ToString());
+            Assert.Contains("Amount", from.Where!.ToString());
 
-            string sql = ToSql(new SelectExpr(where, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new SelectExpr(from, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.Contains("TestLog_202401", sql);
         }
 
@@ -109,10 +111,10 @@ namespace LiteOrm.Common.UnitTests
                     .Where(l => l.Amount > 10)
                     .Where(l => l.TableArgs == new[] { "202401" }));
 
-            var where = Assert.IsType<WhereExpr>(segment);
-            var table = Assert.IsType<TableExpr>(where.Source);
+            var from = Assert.IsType<FromExpr>(segment);
+            var table = Assert.IsType<TableExpr>(from.Source);
             Assert.Equal(new[] { "202401" }, table.TableArgs);
-            Assert.Contains("Amount", where.Where!.ToString());
+            Assert.Contains("Amount", from.Where!.ToString());
         }
 
         [Fact]
@@ -158,10 +160,9 @@ namespace LiteOrm.Common.UnitTests
                     .JoinRelated<ShardJoinUser>()
                     .Where(x => ((IArged)x.Item1).TableArgs == new[] { "202401" } && x.Item2.Id > 0));
 
-            var where = Assert.IsType<WhereExpr>(segment);
-            var from = Assert.IsType<FromExpr>(where.Source);
+            var from = Assert.IsType<FromExpr>(segment);
             Assert.Equal(new[] { "202401" }, Assert.IsType<TableExpr>(from.Source).TableArgs);
-            Assert.Contains("Id", where.Where!.ToString());
+            Assert.Contains("Id", from.Where!.ToString());
         }
 
         [Fact]
@@ -171,8 +172,8 @@ namespace LiteOrm.Common.UnitTests
             var segment = QuerySourceExprConverter.ToExpr(
                 new List<TestUser>().AsQueryable().Where(u => u.Age > 18));
 
-            var where = Assert.IsType<WhereExpr>(segment);
-            Assert.Equal(typeof(TestUser), Assert.IsType<TableExpr>(where.Source).Type);
+            var from = Assert.IsType<FromExpr>(segment);
+            Assert.Equal(typeof(TestUser), Assert.IsType<TableExpr>(from.Source).Type);
         }
 
         [Fact]
@@ -234,9 +235,9 @@ namespace LiteOrm.Common.UnitTests
         {
             IQueryable<TestUser> query = Expr.From<TestUser>().Where(u => u.Age > 18);
 
-            var where = Assert.IsType<WhereExpr>(query.GetQueryExpr());
-            Assert.IsType<TableExpr>(where.Source);
-            Assert.NotNull(where.Where);
+            var from = Assert.IsType<FromExpr>(query.GetQueryExpr());
+            Assert.IsType<TableExpr>(from.Source);
+            Assert.NotNull(from.Where);
         }
 
         [Fact]

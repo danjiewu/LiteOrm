@@ -755,30 +755,29 @@ namespace LiteOrm.Tests
 
         #endregion
 
-        #region ExprType.Where - WhereExpr
+        #region FromExpr.Where
 
         [Fact]
-        public void WhereExpr_Tests()
+        public void FromExpr_Where_Tests()
         {
             var from = new FromExpr(typeof(TestUser));
-            var w1 = new WhereExpr(from, Expr.Prop("Age") > 18);
-            var w2 = new WhereExpr(from, Expr.Prop("Age") > 18);
-            var w3 = new WhereExpr(from, Expr.Prop("Age") > 20);
+            var f1 = new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 };
+            var f2 = new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 };
+            var f3 = new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 20 };
 
-            Assert.True(w1.Equals(w2));
-            Assert.False(w1.Equals(w3));
-            TestSerialization(w1);
+            Assert.True(f1.Equals(f2));
+            Assert.False(f1.Equals(f3));
+            TestSerialization(f1);
         }
 
         [Fact]
-        public void WhereExpr_Chained_Tests()
+        public void FromExpr_Where_Chained_Tests()
         {
-            var from = new FromExpr(typeof(TestUser));
-            var where = new WhereExpr(from, Expr.Prop("Age") > 18);
-            where.Where = where.Where.And(Expr.Prop("Name") == "John");
+            var from = new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 };
+            from.Where = from.Where.And(Expr.Prop("Name") == "John");
 
-            Assert.IsType<AndExpr>(where.Where);
-            TestSerialization(where);
+            Assert.IsType<AndExpr>(from.Where);
+            TestSerialization(from);
         }
 
         #endregion
@@ -880,9 +879,8 @@ namespace LiteOrm.Tests
         [Fact]
         public void SectionExpr_Chained_Tests()
         {
-            var from = new FromExpr(typeof(TestUser));
-            var where = new WhereExpr(from, Expr.Prop("Age") > 18);
-            var orderBy = new OrderByExpr(where, Expr.Prop("Age").Asc());
+            var from = new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 };
+            var orderBy = new OrderByExpr(from, Expr.Prop("Age").Asc());
             var section = new SectionExpr(orderBy, 0, 10);
 
             Assert.Equal(0, section.Skip);
@@ -955,7 +953,7 @@ namespace LiteOrm.Tests
                 new GenericSqlExpr("TestKey"),
                 Expr.From(typeof(TestUser)),
                 new SelectExpr(new FromExpr(typeof(TestUser)), Expr.Prop("Id")),
-                new WhereExpr(new FromExpr(typeof(TestUser)), Expr.Prop("Age") > 18),
+                new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 },
                 new GroupByExpr(new FromExpr(typeof(TestUser)), Expr.Prop("DeptId")),
                 new OrderByExpr(new FromExpr(typeof(TestUser)), Expr.Prop("Age").Asc()),
                 new HavingExpr(new GroupByExpr(new FromExpr(typeof(TestUser)), Expr.Prop("DeptId")), Expr.Prop("Id").Count() > 1),

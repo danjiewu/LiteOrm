@@ -161,9 +161,8 @@ namespace LiteOrm.Common.UnitTests
                           .Join<JoinCustomer>((o, c) => o.CustomerId == c.Id)
                           .Where(x => x.Item1.Amount > 10 && x.Item2.Name == "VIP")));
 
-            var where = Assert.IsType<WhereExpr>(converter.ToSqlSegment());
-            var from = Assert.IsType<FromExpr>(where.Source);
-            var logic = Assert.IsType<AndExpr>(where.Where);
+            var from = Assert.IsType<FromExpr>(converter.ToSqlSegment());
+            var logic = Assert.IsType<AndExpr>(from.Where);
 
             // Item1 应落到主表别名，Item2 应落到连接表别名，不能出现 [Item1] / [Item2] 这样的列名
             var mainAlias = ((TableExpr)from.Source!).Alias;
@@ -189,14 +188,14 @@ namespace LiteOrm.Common.UnitTests
                           .Join<JoinCustomer>((o, c) => o.CustomerId == c.Id)
                           .Where(x => x.Item2.Name == "VIP")));
 
-            var where = Assert.IsType<WhereExpr>(converter.ToSqlSegment());
-            var condition = Assert.IsType<LogicBinaryExpr>(where.Where);
+            var from = Assert.IsType<FromExpr>(converter.ToSqlSegment());
+            var condition = Assert.IsType<LogicBinaryExpr>(from.Where);
             var left = Assert.IsType<PropertyExpr>(condition.Left);
 
             Assert.Equal("Name", left.PropertyName);
             // 连接表别名与主表别名必须不同，否则列引用会串表
             Assert.NotNull(left.TableAlias);
-            Assert.NotEqual(((TableExpr)((FromExpr)where.Source!).Source!).Alias, left.TableAlias);
+            Assert.NotEqual(((TableExpr)from.Source!).Alias, left.TableAlias);
         }
 
         [Fact]
@@ -910,11 +909,10 @@ namespace LiteOrm.Common.UnitTests
                           .Select(x => new { CustomerName = x.Item2.Name, RegionName = x.Item3.Name })));
 
             var select = Assert.IsType<SelectExpr>(converter.ToSqlSegment());
-            var where = Assert.IsType<WhereExpr>(select.Source);
-            var from = Assert.IsType<FromExpr>(where.Source);
+            var from = Assert.IsType<FromExpr>(select.Source);
             string regionAlias = ((TableExpr)from.Joins[1].Source!).Alias!;
 
-            var condition = Assert.IsType<LogicBinaryExpr>(where.Where);
+            var condition = Assert.IsType<LogicBinaryExpr>(from.Where);
             Assert.Equal(regionAlias, Assert.IsType<PropertyExpr>(condition.Left).TableAlias);
 
             Assert.Equal(2, select.Selects.Count);
@@ -1024,13 +1022,12 @@ namespace LiteOrm.Common.UnitTests
                           .Select(x => new { x.Item7.Id })));
 
             var select = Assert.IsType<SelectExpr>(converter.ToSqlSegment());
-            var where = Assert.IsType<WhereExpr>(select.Source);
-            var from = Assert.IsType<FromExpr>(where.Source);
+            var from = Assert.IsType<FromExpr>(select.Source);
             string countryAlias = ((TableExpr)from.Joins[5].Source!).Alias!;
 
             Assert.Equal(6, from.Joins.Count);
             Assert.All(from.Joins, join => Assert.NotNull(join.On));
-            Assert.Equal(countryAlias, Assert.IsType<PropertyExpr>(Assert.IsType<LogicBinaryExpr>(where.Where).Left).TableAlias);
+            Assert.Equal(countryAlias, Assert.IsType<PropertyExpr>(Assert.IsType<LogicBinaryExpr>(from.Where).Left).TableAlias);
             Assert.Equal(countryAlias, Assert.IsType<PropertyExpr>(select.Selects[0].Value).TableAlias);
 
             string sql = ToSql(select).Sql;
@@ -1097,13 +1094,12 @@ namespace LiteOrm.Common.UnitTests
                 .Join<JoinCustomer>((o, c) => o.CustomerId == c.Id)
                 .Join<JoinRegion>((o, c, r) => o.RegionId == r.Id);
 
-            var where = Assert.IsType<WhereExpr>(source.GetQueryExpr());
-            var from = Assert.IsType<FromExpr>(where.Source);
+            var from = Assert.IsType<FromExpr>(source.GetQueryExpr());
 
             Assert.Equal(2, from.Joins.Count);
             Assert.Equal(typeof(JoinCustomer), ((TableExpr)from.Joins[0].Source!).Type);
             Assert.Equal(typeof(JoinRegion), ((TableExpr)from.Joins[1].Source!).Type);
-            Assert.Contains("Amount", where.Where!.ToString());
+            Assert.Contains("Amount", from.Where!.ToString());
             Assert.DoesNotContain("Item1", from.Joins[1].On!.ToString());
         }
 

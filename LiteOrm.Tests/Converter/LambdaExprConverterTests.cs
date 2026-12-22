@@ -40,8 +40,8 @@ namespace LiteOrm.Tests
             Expression<Func<IQueryable<TestUser>, IQueryable<TestUser>>> expr =
                 q => q.Where(u => u.Age > 18);
             var result = LambdaExprConverter.ToSqlSegment(expr);
-            var where = Assert.IsType<WhereExpr>(result);
-            Assert.IsAssignableFrom<LogicExpr>(where.Where);
+            var from = Assert.IsType<FromExpr>(result);
+            Assert.IsAssignableFrom<LogicExpr>(from.Where);
         }
 
         #endregion

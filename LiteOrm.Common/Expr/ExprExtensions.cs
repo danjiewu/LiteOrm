@@ -434,7 +434,7 @@ namespace LiteOrm.Common
             }
             else if (expr is LogicExpr logicExpr)
             {
-                return new WhereExpr() { Source = new FromExpr(objectType), Where = logicExpr };
+                return new FromExpr(objectType) { Where = logicExpr };
             }
             else if (expr is SqlSegment sourceExpr)
             {
@@ -468,7 +468,7 @@ namespace LiteOrm.Common
         /// <param name="logic">逻辑条件表达式。</param>
         /// <param name="orderBys">排序定义序列。</param>
         /// <returns>排序表达式对象。</returns>
-        public static OrderByExpr OrderBy(this LogicExpr? logic, params OrderByItemExpr[] orderBys) => new OrderByExpr(new WhereExpr(null, logic), orderBys);
+        public static OrderByExpr OrderBy(this LogicExpr? logic, params OrderByItemExpr[] orderBys) => new OrderByExpr(new FromExpr { Where = logic }, orderBys);
 
         /// <summary>
         /// 基于逻辑条件开启分页子句构建。
@@ -477,7 +477,7 @@ namespace LiteOrm.Common
         /// <param name="skip">跳过记录数。</param>
         /// <param name="take">获取记录数。</param>
         /// <returns>分页表达式对象。</returns>
-        public static SectionExpr Section(this LogicExpr? logic, int skip, int take) => new SectionExpr(new WhereExpr(null, logic), skip, take);
+        public static SectionExpr Section(this LogicExpr? logic, int skip, int take) => new SectionExpr(new FromExpr { Where = logic }, skip, take);
 
         /// <summary>
         /// 基于逻辑条件开启选择子句构建。
@@ -485,7 +485,7 @@ namespace LiteOrm.Common
         /// <param name="logic">逻辑条件表达式。</param>
         /// <param name="selects">选择项表达式序列。</param>
         /// <returns>选择表达式对象。</returns>
-        public static SelectExpr Select(this LogicExpr? logic, params ValueTypeExpr[] selects) => new SelectExpr(new WhereExpr(null, logic), selects);
+        public static SelectExpr Select(this LogicExpr? logic, params ValueTypeExpr[] selects) => new SelectExpr(new FromExpr { Where = logic }, selects);
 
         /// <summary>
         /// 为 SQL 语句添加 WHERE 子句。
@@ -498,14 +498,18 @@ namespace LiteOrm.Common
         /// var query = table.Where(Expr.Prop("Age") > 18);
         /// </code>
         /// </example>
-        public static WhereExpr Where(this ISourceAnchor? source, LogicExpr? where)
+        public static FromExpr Where(this ISourceAnchor? source, LogicExpr? where)
         {
-            if (source is WhereExpr whereExpr)
+            if (source is FromExpr fromExpr)
             {
-                whereExpr.Where &= where;
-                return whereExpr;
+                fromExpr.Where &= where;
+                return fromExpr;
             }
-            else return new WhereExpr(source as SqlSegment, where);
+            if (source is SourceExpr sourceExpr)
+            {
+                return new FromExpr(sourceExpr) { Where = where };
+            }
+            return new FromExpr { Where = where };
         }
 
         /// <summary>

@@ -139,9 +139,8 @@ namespace LiteOrm.Tests
             var sqlGen = new SqlGen(typeof(ChainedForeignUserView));
             var select = new SelectExpr
             {
-                Source = new WhereExpr
+                Source = new FromExpr(typeof(ChainedForeignUserView))
                 {
-                    Source = new FromExpr(typeof(ChainedForeignUserView)),
                     Where = Expr.Prop(nameof(ChainedForeignUserView.DeptCityLabel)) == Expr.Value("Suzhou-C001")
                 },
                 Selects = new List<SelectItemExpr>
@@ -356,9 +355,8 @@ namespace LiteOrm.Tests
             var sqlGen = new SqlGen(typeof(ChainedForeignUserView));
             var select = new SelectExpr
             {
-                Source = new WhereExpr
+                Source = new FromExpr(typeof(ChainedForeignUserView))
                 {
-                    Source = new FromExpr(typeof(ChainedForeignUserView)),
                     Where = Expr.Prop(nameof(ChainedForeignUserView.DeptFullLabel)) == Expr.Value("Suzhou-C001-ChainDept")
                 },
                 Selects = new List<SelectItemExpr>
