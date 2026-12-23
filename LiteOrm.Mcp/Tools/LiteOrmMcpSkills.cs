@@ -46,14 +46,14 @@ namespace LiteOrm.Mcp
             | `liteorm_get_skill` | `name` | 无 | `name`、`title`、`description`、`mimeType`、`content` |
 
             `liteorm_validate_expr` 的 `mode`：
-            - `query`（默认）：允许完整 SELECT 查询片段及函数；`expr` 可以是 LogicExpr，也可以是 `$select` 等完整查询片段。
+            - `query`（默认）：允许完整 SELECT 查询片段及函数；`expr` 可以是 LogicExpr，也可以是 `$query` 等完整查询片段。
             - `minimum`：仅基础值/逻辑/排序/分页，不允许函数。
             - `any`：仅反序列化校验，不校验节点类型。
             - 校验只检查语法/结构及可选实体是否存在，不检查列名；列名对照 `liteorm_describe_entity` 的 `columns[].propertyName`。
 
             `liteorm_query` 参数：
             - `entity`：实体或视图名；解析后优先使用对应 `viewType`。
-            - `filter`：LogicExpr JSON（条件本身，不要包 `$from`/`Where`）；不传表示无过滤。
+            - `filter`：LogicExpr JSON（条件本身，不要包 `$query`/`Where`）；不传表示无过滤。
             - `orderBy`：字符串 `"CreatedAt:desc,CustomerName"`，或数组 `[{"field":"CreatedAt","descending":true}]`；字段名按实体/视图属性校验，未知字段报错并列出可用字段。
             - `skip`：默认 0。
             - `take`：默认并截断到服务端 `MaxRows`（默认 200）；返回的 `take` 为实际生效值。
@@ -63,11 +63,11 @@ namespace LiteOrm.Mcp
 
             `liteorm_query_dynamic` 参数与约定：
             - `entity`：查询实体或视图；解析后优先使用 `viewType`。
-            - `selectExpr`：完整 `SelectExpr` JSON（对象或 JSON 字符串），必须至少包含一个 `Selects` 投影项；列引用使用 `propertyName`。
+            - `selectExpr`：完整 `QueryExpr` JSON（对象或 JSON 字符串），必须至少包含一个 `Selects` 投影项；列引用使用 `propertyName`。
             - `resultType`：省略、空白、自定义 DTO/实体名或未知类型时调用字典模式，`items` 为按列名/别名索引的对象数组；仅基础标量类型白名单（如 `string`/`int`/`decimal`/`bool`/`long`/`DateTime`/`Guid`，C# 别名、`System.*` 简单名或 CLR 全名，大小写不敏感）时返回标量数组，且 `Selects` 必须恰好一项，只读取结果集第 0 列。
-            - `Section` 分页：根 `$select` 的源片段中设置 `$section`（`Skip`/`Take`）；未设置时自动附加 `Section(0, MaxRows)`，已有 `Section` 时 `take` 截断到 `MaxRows`。
+            - 分页：根 `QueryExpr` 直接设置 `Skip`/`Take`；未设置时自动设置 `Take = MaxRows`，已有 `Take` 时截断到 `MaxRows`。
             - `includeTotal`：按根查询 `Where` 条件统计 `total`；`count` 为当页行数。
-            - 投影项总数（含所有 `NextSelects` 分支的 `Selects`）不能超过 `MaxSelectItems`（默认 64）。
+            - 投影项总数（含所有 `SetBranches` 分支的 `Selects`）不能超过 `MaxSelectItems`（默认 64）。
             - 所有数据工具与资源读取输出序列化后不能超过 `MaxOutputCharacters`（默认 1,000,000），超限返回 `output_too_large` 而不截断。
 
             `liteorm_get`：`id` 单主键传标量（数字/字符串等），复合主键按 `primaryKeyColumns` 顺序传数组（如 `[1, "SKU001"]`）；返回 `found` 与 `entity`。
@@ -118,17 +118,11 @@ namespace LiteOrm.Mcp
               "arguments": {
                 "entity": "Order",
                 "selectExpr": {
-                  "$select": {
-                    "$section": {
-                      "$orderBy": {
-                        "$from": null,
-                        "where": {"==": [{"#": "Status"}, {"@": "Paid"}]}
-                      },
-                      "orderBys": [{"field": {"#": "Amount"}, "asc": false}],
-                      "skip": 0,
-                      "take": 20
-                    }
-                  },
+                  "$query": null,
+                  "where": {"==": [{"#": "Status"}, {"@": "Paid"}]},
+                  "orderBys": [{"field": {"#": "Amount"}, "asc": false}],
+                  "skip": 0,
+                  "take": 20,
                   "selects": [
                     {"alias": "OrderNo", "value": {"#": "OrderNo"}},
                     {"alias": "Amount", "value": {"#": "Amount"}}
@@ -188,7 +182,7 @@ namespace LiteOrm.Mcp
             特殊写法：
             - `IS NULL` / `IS NOT NULL`：与 `null` 比较，如 `{"==":[{"#":"DeletedAt"},null]}`、`{"!=":[{"#":"DeletedAt"},null]}`。
             - `BETWEEN`：用 `>=` 和 `<=` 通过 `&` 组合。
-            - `IN` 子查询：右侧可放完整 `$select` 片段，如 `{"in":[{"#":"DeptId"},{"$select":{"$from":{"$table":"MyApp.Models.Department"}},"selects":[{"value":{"#":"Id"}}]}]}`。
+            - `IN` 子查询：右侧可放完整 `$query` 片段，如 `{"in":[{"#":"DeptId"},{"$query":{"$table":"MyApp.Models.Department"},"selects":[{"value":{"#":"Id"}}]}]}`。
 
             值运算操作符（`ValueBinaryExpr`）：
 
@@ -217,46 +211,34 @@ namespace LiteOrm.Mcp
             | 节点 | 极简 JSON 形状 |
             |-|-|
             | 表 `TableExpr` | `{"$table":"MyApp.Models.User","tableArgs":["202601"],"alias":"u"}`（`TableArgs`/`Alias` 可省略） |
-            | FROM | `{"$from": <TableExpr 或 null>, "joins":[...], "where": <LogicExpr>}`（`Joins`、`Where` 可省略） |
+            | 查询 `QueryExpr` | `{"$query": <TableExpr/QueryExpr/CTE 或 null>, "joins":[...], "where":<LogicExpr>, "groupBys":[<ValueTypeExpr>,...], "having":<LogicExpr>, "orderBys":[{"field":<ValueTypeExpr>,"asc":false},...], "skip":0, "take":10, "selects":[{"alias":"...","value":<ValueTypeExpr>}, ...], "setBranches":[...], "setOperator":"UnionAll", "alias":"..."}`（除 `$query` 外均可省略） |
             | JOIN 项 | `{"$join": <TableExpr>, "on": <LogicExpr>, "joinType":"Inner"}`；`JoinType` 默认 `Left`，可选 `Inner`/`Left`/`Right`/`Full`/`Cross` |
-            | GROUP BY | `{"$group": <源片段>, "groupBys":[<ValueTypeExpr>, ...]}` |
-            | HAVING | `{"$having": <源片段>, "having": <LogicExpr>}` |
-            | SELECT | `{"$select": <源片段>, "selects":[{"alias":"...","value":<ValueTypeExpr>}, ...]}` |
-            | ORDER BY | `{"$orderBy": <源片段>, "orderBys":[{"field":<ValueTypeExpr>,"asc":false}, ...]}` |
-            | SECTION | `{"$section": <源片段>, "skip":0, "take":10}` |
-            | CTE 定义 | `{"$cte": <SelectExpr>, "alias":"ActiveUsers"}`；后续引用写作 `{"$cte":"ActiveUsers"}` |
+            | CTE 定义 | `{"$cte": <QueryExpr>, "alias":"ActiveUsers"}`；后续引用写作 `{"$cte":"ActiveUsers"}` |
 
             约定：
-            - `$select` 的值是源片段，`Selects` 与 `$select` 同级，不要把 `Selects` 放进 `$select` 内部。
-            - 不指定表时 `$from` 的值写 `null`，或将 `$table` 省略；MCP 动态查询省略 `$table` 时默认使用 `entity` 解析出的查询类型（优先 `viewType`）。显式指定 `$table` 时使用 `liteorm_list_entities` 返回的基础实体 `fullName`。
-            - `Where` 属于 `FromExpr`，与 `$from`、`Joins` 同级；不存在独立的 `$where` 节点。
-            - 多层片段通过各层 `$标记` 的键值嵌套，外层自身属性与 `$标记` 同级。
+            - `$query` 的值是数据源（表、子查询、CTE 或 `null`），查询自身所有子句与 `$query` 同级；不存在独立的 `$from`/`$group`/`$having`/`$orderBy`/`$section`/`$select` 包装层。
+            - 不指定表时 `$query` 写 `null`；MCP 动态查询省略来源时默认使用 `entity` 解析出的查询类型（优先 `viewType`）。显式指定 `$table` 时使用 `liteorm_list_entities` 返回的基础实体 `fullName`。
+            - 子查询写作嵌套的 `QueryExpr`，放在 `$query`、`joins[].$join` 或 CTE 定义位置；集合分支写在 `setBranches`，分支自身 `setOperator` 表示与前一分支的运算。
 
             JOIN 示例（条件 → 排序 → 分页 + 关联表投影）：
 
             ```json
             {
-              "$select": {
-                "$section": {
-                  "$orderBy": {
-                    "$from": {
-                      "$table": "MyApp.Models.Order",
-                      "alias": "o"
-                    },
-                    "joins": [
-                      {
-                        "$join": {"$table": "MyApp.Models.Customer", "alias": "c"},
-                        "on": {"==": [{"#":"o.CustomerId"}, {"#":"c.Id"}]},
-                        "joinType": "Left"
-                      }
-                    ],
-                    "where": {"==": [{"#":"o.Status"}, {"@":"Paid"}]}
-                  },
-                  "orderBys": [{"field": {"#":"o.CreatedAt"}, "asc": false}],
-                  "skip": 0,
-                  "take": 20
-                }
+              "$query": {
+                "$table": "MyApp.Models.Order",
+                "alias": "o"
               },
+              "joins": [
+                {
+                  "$join": {"$table": "MyApp.Models.Customer", "alias": "c"},
+                  "on": {"==": [{"#":"o.CustomerId"}, {"#":"c.Id"}]},
+                  "joinType": "Left"
+                }
+              ],
+              "where": {"==": [{"#":"o.Status"}, {"@":"Paid"}]},
+              "orderBys": [{"field": {"#":"o.CreatedAt"}, "asc": false}],
+              "skip": 0,
+              "take": 20,
               "selects": [
                 {"alias": "OrderNo", "value": {"#":"o.OrderNo"}},
                 {"alias": "CustomerName", "value": {"#":"c.Name"}}
@@ -268,16 +250,10 @@ namespace LiteOrm.Mcp
 
             ```json
             {
-                "$select": {
-                  "$having": {
-                    "$group": {
-                      "$from": null,
-                      "where": {"==": [{"#":"Status"}, {"@":"Paid"}]}
-                    },
-                    "groupBys": [{"#":"CustomerId"}]
-                  },
-                  "having": {">": [{"$agg": ["COUNT", {"#":"Id"}]}, {"@": 1}]}
-                },
+              "$query": null,
+              "where": {"==": [{"#":"Status"}, {"@":"Paid"}]},
+              "groupBys": [{"#":"CustomerId"}],
+              "having": {">": [{"$agg": ["COUNT", {"#":"Id"}]}, {"@": 1}]},
               "selects": [
                 {"alias": "CustomerId", "value": {"#":"CustomerId"}},
                 {"alias": "OrderCount", "value": {"$agg": ["COUNT", {"#":"Id"}]}}
@@ -289,7 +265,8 @@ namespace LiteOrm.Mcp
 
             ```json
             {
-              "$select": {"$from": null, "where": {"==": [{"#":"Status"}, {"@":"Paid"}]}},
+              "$query": null,
+              "where": {"==": [{"#":"Status"}, {"@":"Paid"}]},
               "selects": [
                 {"alias": "OrderNo", "value": {"#":"OrderNo"}},
                 {
@@ -311,38 +288,34 @@ namespace LiteOrm.Mcp
 
             ```json
             {
-              "$select": {
-                "$from": {
-                  "$cte": {
-                    "$select": {
-                      "$from": null,
-                      "where": {"==": [{"#":"Status"}, {"@":1}]}
-                    },
-                    "selects": [
-                      {"alias":"Id", "value":{"#":"Id"}},
-                      {"alias":"Name", "value":{"#":"Name"}}
-                    ]
-                  },
-                  "alias": "ActiveUsers"
-                }
+              "$query": {
+                "$cte": {
+                  "$query": null,
+                  "where": {"==": [{"#":"Status"}, {"@":1}]},
+                  "selects": [
+                    {"alias":"Id", "value":{"#":"Id"}},
+                    {"alias":"Name", "value":{"#":"Name"}}
+                  ]
+                },
+                "alias": "ActiveUsers"
               },
               "selects": [{"alias":"Name", "value":{"#":"Name"}}]
             }
             ```
-            CTE 完整定义可放在 `$from` 或 `$join` 的源片段位置；后续引用写 `{"$from":{"$cte":"ActiveUsers"}}` 或在子查询/`$join` 中使用 `{"$cte":"ActiveUsers"}`。同别名且定义相等时自动去重，同别名但定义不同会报错。
+            CTE 完整定义可放在 `$query`、`joins[].$join` 或子查询的 `$query` 位置；后续引用写作 `{"$cte":"ActiveUsers"}`。同别名且定义相等时自动去重，同别名但定义不同会报错。
 
-            ### 5.6 NextSelects 集合运算
+            ### 5.6 SetBranches 集合运算
 
-            `SelectExpr.NextSelects` 用于在同一个动态查询中追加集合运算分支，支持 `UNION ALL`、`UNION`、`INTERSECT`、`EXCEPT`（Oracle 的 `EXCEPT` 映射为 `MINUS`）。
+            `QueryExpr.SetBranches` 用于在同一个动态查询中追加集合运算分支，支持 `UNION ALL`、`UNION`、`INTERSECT`、`EXCEPT`（Oracle 的 `EXCEPT` 映射为 `MINUS`）。
 
             JSON 形状：
-            - 根 `SelectExpr` 包含 `$select`、`Selects`，以及可选的 `NextSelects` 数组。
-            - `NextSelects` 每个元素都是一个完整的 `SelectExpr`（包含自己的 `$select` 源片段和 `Selects`），并带 `SetType` 属性。
-            - `SetType` 取值（字符串，大小写不敏感）：`UnionAll`（默认值，省略时为 `UnionAll`）、`Union`、`Intersect`、`Except`；表示当前分支与前一个查询之间的集合运算符。
-            - 各分支的投影列数量、顺序和类型必须兼容；分支的 `$table` 使用完整实体类型名，并显式指定 `$from`。
-            - 分页 `Section` 放在根查询源片段中；每个分支不要单独设置 `Section`。
+            - 根 `QueryExpr` 包含 `$query`、`selects`，以及可选的 `setBranches` 数组。
+            - `setBranches` 每个元素都是一个完整的 `QueryExpr`（包含自己的 `$query` 数据源和 `selects`），并带 `setOperator` 属性。
+            - `setOperator` 取值（字符串，大小写不敏感）：`UnionAll`（默认值，省略时为 `UnionAll`）、`Union`、`Intersect`、`Except`；表示当前分支与前一个查询之间的集合运算符。
+            - 各分支的投影列数量、顺序和类型必须兼容；分支的 `$table` 使用完整实体类型名，并显式指定 `$query`。
+            - 分页 `skip`/`take` 放在根查询上；每个分支不要单独设置分页。
             - 所有分支的 `Selects` 投影项总数计入 `MaxSelectItems`；输出仍受 `MaxOutputCharacters` 限制。
-            - `liteorm_validate_expr` 的 `query` 模式可校验包含 `NextSelects` 的完整 `SelectExpr`；`includeTotal` 只按根查询的 `Where` 统计。
+            - `liteorm_validate_expr` 的 `query` 模式可校验包含 `SetBranches` 的完整 `QueryExpr`；`includeTotal` 只按根查询的 `Where` 统计。
 
             示例：订单编号与退款编号合并（`UNION ALL`），再排除调整单编号（`EXCEPT`）：
 
@@ -352,34 +325,26 @@ namespace LiteOrm.Mcp
               "arguments": {
                 "entity": "Order",
                 "selectExpr": {
-                  "$select": {
-                    "$section": {
-                      "$from": {"$table": "MyApp.Models.Order"},
-                      "skip": 0,
-                      "take": 50
-                    }
-                  },
+                  "$query": {"$table": "MyApp.Models.Order"},
+                  "skip": 0,
+                  "take": 50,
                   "selects": [
                     {"alias": "Code", "value": {"#": "OrderNo"}}
                   ],
-                  "nextSelects": [
+                  "setBranches": [
                     {
-                      "$select": {
-                        "$from": {"$table": "MyApp.Models.Refund"}
-                      },
+                      "$query": {"$table": "MyApp.Models.Refund"},
                       "selects": [
                         {"alias": "Code", "value": {"#": "RefundNo"}}
                       ],
-                      "setType": "UnionAll"
+                      "setOperator": "UnionAll"
                     },
                     {
-                      "$select": {
-                        "$from": {"$table": "MyApp.Models.Adjustment"}
-                      },
+                      "$query": {"$table": "MyApp.Models.Adjustment"},
                       "selects": [
                         {"alias": "Code", "value": {"#": "AdjustmentNo"}}
                       ],
-                      "setType": "Except"
+                      "setOperator": "Except"
                     }
                   ]
                 }
@@ -387,7 +352,7 @@ namespace LiteOrm.Mcp
             }
             ```
 
-            多分支链按数组顺序依次组合：`第一分支 + SetType1 + 第二分支 + SetType2 + 第三分支 ...`。分页 `$section` 放在根查询源片段中，MCP 会按整体结果截断；当前 SQL 生成不支持在集合运算根/分支中设置 `OrderBy`（会生成在 UNION 之前），如需排序请在客户端处理或改用单查询。
+            多分支链按数组顺序依次组合：`第一分支 + setOperator1 + 第二分支 + setOperator2 + 第三分支 ...`。分页 `skip`/`take` 放在根查询上，MCP 会按整体结果截断；如需排序请在客户端处理或改用单查询。
 
             ### 5.7 内置函数参考
 
@@ -440,12 +405,12 @@ namespace LiteOrm.Mcp
             - 统一格式：`{"$fn":["Over", 窗口函数, 分区列表, 排序列表?, frame?]}`；分区/排序列表使用 `{"$":"set","list":[...]}`。
             - `RowsBetween` / `RangeBetween`：`begin [, end]`；`null` 为无边界，负数 `-n` 为 `n PRECEDING`，`0` 为 `CURRENT ROW`，正数 `n` 为 `n FOLLOWING`；两参数生成 `BETWEEN begin AND end`。
             - `ROW_NUMBER` / `RANK` / `DENSE_RANK` / `LAG` / `LEAD` / `NTILE` / `FIRST_VALUE` / `LAST_VALUE` 等作为普通 `$fn` 配合 `Over` 使用。
-            - 窗口/聚合函数通常用于 `$select` 投影或 `HAVING`；`liteorm_query.filter` 是 WHERE 行级条件，不能直接放聚合函数。
+            - 窗口/聚合函数通常用于 `selects` 投影或 `having`；`liteorm_query.filter` 是 WHERE 行级条件，不能直接放聚合函数。
 
             ## 6. 限制、错误与排查
 
             - `MaxRows`：`liteorm_query` 的 `take` 与 `liteorm_query_dynamic` 的 `Section.Take` 默认/上限为服务端 `MaxRows`（默认 200）。
-            - `MaxSelectItems`：动态查询投影项总数（含 `NextSelects` 所有分支）上限，默认 64。
+            - `MaxSelectItems`：动态查询投影项总数（含 `SetBranches` 所有分支）上限，默认 64。
             - `MaxOutputCharacters`：所有数据工具与资源读取输出字符上限，默认 1,000,000；超限返回 `output_too_large`，应减少列或行数，不要截断后继续。
             - 工具错误返回 `isError=true`，`structuredContent` 为 `McpToolError { errorCode, message, hint?, field? }`：
               - `invalid_argument`：参数缺失/类型错/JSON 解析失败；检查 `field` 与 `hint`。
@@ -456,7 +421,7 @@ namespace LiteOrm.Mcp
               - `ambiguous` / `operation_not_allowed` / `internal_error`：按消息与 `hint` 修正。
             - 字段非法或列不存在：确认使用 `propertyName` 而非 `columnName`，核对 `liteorm_describe_entity`，别名引用写成 `{"#":"u.Name"}`。
             - `liteorm_validate_expr` 通过但仍报字段错误：校验只检查语法/结构，不校验列名；需对照实体元数据核对属性名。
-            - `liteorm_query_dynamic` 报投影项超限：减少 `Selects`（包括 `NextSelects` 分支）的投影项。
+            - `liteorm_query_dynamic` 报投影项超限：减少 `Selects`（包括 `SetBranches` 分支）的投影项。
             - `includeTotal` 开销较大：仅在需要总数时设为 `true`，大表可改用 `liteorm_count` 单独计数。
             - 分表实体查询需传 `tableArgs`（或动态查询在 `$table` 中设置 `TableArgs`）。
             - 只读场景不要调用 `liteorm_insert`、`liteorm_update`、`liteorm_delete`、`liteorm_update_where`、`liteorm_service_invoke`；技能目录可通过 `liteorm_list_skills` 获取。

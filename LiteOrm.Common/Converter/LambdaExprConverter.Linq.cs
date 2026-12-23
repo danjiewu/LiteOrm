@@ -14,8 +14,9 @@ namespace LiteOrm.Common
         #region LINQ 方法处理器
 
         // LINQ 扩展方法处理器
+        // LINQ 扩展方法处理器
         /// <summary>
-        /// 处理 Where 调用，将条件转换并合并到已有的 FromExpr，或创建新的 FromExpr。
+        /// 处理 Where 调用，将条件转换并合并到查询表达式的 Where 或 Having。
         /// </summary>
         /// <param name="node">方法调用表达式节点</param>
         /// <returns>处理后的 Expr</returns>
@@ -24,35 +25,12 @@ namespace LiteOrm.Common
             var src = ConvertInternal(node.Arguments[0]);
             var lambda = UnwrapLambda(node.Arguments[1]);
 
-            // LINQ 允许在 OrderBy 之后继续调用 Where/Having；SQL 中 WHERE/HAVING 必须位于 ORDER BY 之前。
-            // 因此先跳过 OrderBy 包装识别分组语义，再把条件放回 OrderBy 的内层。
-            var orderByWrapper = src as OrderByExpr;
-            var innerSource = orderByWrapper?.Source ?? src;
-
-            // 如果（跳过 OrderBy 后的）源是 GroupByExpr 或 HavingExpr，则这是一个 Having 筛选，否则是普通的 Where 筛选
-            if (innerSource is GroupByExpr or HavingExpr)
+            if (src is QueryExpr querySource && querySource.Selects.Count == 0 && querySource.SetBranches.Count == 0
+                && (querySource.GroupBys.Count > 0 || querySource.Having != null))
             {
-                var groupBySource = innerSource as GroupByExpr ?? (innerSource as HavingExpr)?.Source as GroupByExpr;
-                var havingLogic = ConvertHavingLambda(lambda, groupBySource?.GroupBys.ToArray(), GetGroupKeyNames(groupBySource), groupBySource?.Source);
-
-                HavingExpr havingExpr;
-                if (innerSource is HavingExpr existingHaving)
-                {
-                    existingHaving.Having &= havingLogic;
-                    havingExpr = existingHaving;
-                }
-                else
-                {
-                    havingExpr = ((IHavingAnchor)innerSource).Having(havingLogic);
-                }
-
-                if (orderByWrapper is not null)
-                {
-                    orderByWrapper.Source = havingExpr;
-                    return orderByWrapper;
-                }
-
-                return havingExpr;
+                var havingLogic = ConvertHavingLambda(lambda, querySource.GroupBys.ToArray(), GetGroupKeyNames(querySource), querySource);
+                querySource.Having &= havingLogic;
+                return querySource;
             }
 
             SqlSegment? source = src as SqlSegment;
@@ -60,7 +38,7 @@ namespace LiteOrm.Common
             ParameterExpression parameter = lambda.Parameters[0];
             string lastAlias = _currentAlias;
             _parameterAliases[parameter] = _currentAlias;
-            // Where 的谓词参数没有独立的 FromExpr，这里把它映射到源链上的单表，
+            // Where 的谓词参数没有独立的查询块，这里把它映射到源上的单表，
             // 使 ((IArged)x).TableArgs == [...] 这类分表条件能落到正确的表。
             bool registeredParamExpr = false;
             if (!_parameterExprs.ContainsKey(parameter))
@@ -87,33 +65,24 @@ namespace LiteOrm.Common
             if (newCondition is null)
                 return src;
 
-            // 如果源已经是 FromExpr，将新条件与现有条件用 AND 合并
-            if (source is FromExpr existingFrom)
+            if (source is QueryExpr query)
             {
-                existingFrom.Where &= newCondition;
-                return existingFrom;
+                if (query.Selects.Count > 0 || query.SetBranches.Count > 0)
+                    return new QueryExpr { Source = query, Where = newCondition };
+                query.Where &= newCondition;
+                return query;
             }
 
-            // OrderBy 之后的 Where：把条件下推到排序源，保持 SQL 中 WHERE 在 ORDER BY 之前
-            if (source is OrderByExpr orderBySource)
+            if (source is SourceExpr sourceExpr)
             {
-                if (orderBySource.Source is ISourceAnchor anchor)
-                {
-                    orderBySource.Source = anchor.Where(newCondition);
-                    return orderBySource;
-                }
-                throw new NotSupportedException("Where after OrderBy requires the OrderBy source to support Where.");
+                return new QueryExpr { Source = sourceExpr, Where = newCondition };
             }
-
-            // 否则包装为带 Where 的 FromExpr
-            if (source is ISourceAnchor sourceAnchor)
-                return sourceAnchor.Where(newCondition);
 
             throw new NotSupportedException($"The query source '{source?.GetType().Name ?? "null"}' does not support Where.");
         }
 
         /// <summary>
-        /// 从查询源链中取出唯一的表表达式（跳过 From / OrderBy 等包装）。
+        /// 从查询源中取出唯一的表表达式（跳过嵌套查询块）。
         /// 用于把 Where 谓词参数映射到对应的表，从而支持 TableArgs 分表条件。
         /// </summary>
         /// <param name="source">查询源。</param>
@@ -127,11 +96,8 @@ namespace LiteOrm.Common
                 {
                     case TableExpr tableExpr:
                         return tableExpr;
-                    case FromExpr fromExpr:
-                        current = fromExpr.Source;
-                        break;
-                    case OrderByExpr orderByExpr:
-                        current = orderByExpr.Source;
+                    case QueryExpr queryExpr:
+                        current = queryExpr.Source;
                         break;
                     default:
                         return null;
@@ -141,7 +107,7 @@ namespace LiteOrm.Common
         }
 
         /// <summary>
-        /// 处理 OrderBy/OrderByDescending 并返回 OrderByExpr 或更新现有表达式。
+        /// 处理 OrderBy/OrderByDescending 并更新当前查询块或包装外层查询块。
         /// </summary>
         private Expr HandleOrderBy(MethodCallExpression node, bool asc)
         {
@@ -150,102 +116,120 @@ namespace LiteOrm.Common
             // Join 产生的元组参数需要按 Item1..ItemN 还原到各表，才能解析 x.Item2.Name
             ParameterExpression? tupleParam = RegisterTupleElements(lambda, source);
             // GroupBy 之后按 g.Key / 聚合结果排序时，需要走分组表达式转换
-            GroupByExpr? groupBySource = GetGroupBySource(source);
+            QueryExpr? groupBySource = GetGroupBySource(source);
             Expr key = groupBySource is not null
-                ? ConvertGroupedExpr(lambda.Body, lambda.Parameters[0], groupBySource.GroupBys.ToArray(), GetGroupKeyNames(groupBySource), groupBySource.Source)
+                ? ConvertGroupedExpr(lambda.Body, lambda.Parameters[0], groupBySource.GroupBys.ToArray(), GetGroupKeyNames(groupBySource), groupBySource)
                 : ConvertInternal(node.Arguments[1]);
             if (tupleParam is not null) _tupleTrees.Remove(tupleParam);
-            return (source as IOrderByAnchor).OrderBy((key.AsValue(), asc));
+            var item = new OrderByItemExpr(key.AsValue(), asc);
+            if (source is QueryExpr query)
+            {
+                if (query.Selects.Count > 0 || query.SetBranches.Count > 0)
+                    return new QueryExpr { Source = query, OrderBys = new List<OrderByItemExpr> { item } };
+                query.OrderBys.Add(item);
+                return query;
+            }
+            if (source is SourceExpr sourceExpr)
+                return new QueryExpr { Source = sourceExpr, OrderBys = new List<OrderByItemExpr> { item } };
+            throw new NotSupportedException($"The query source '{source?.GetType().Name ?? "null"}' does not support OrderBy.");
         }
 
         /// <summary>
-        /// 处理 ThenBy/ThenByDescending 并更新现有的 OrderByExpr。
+        /// 处理 ThenBy/ThenByDescending 并更新现有的排序列表。
         /// </summary>
         /// <param name="node">方法调用表达式节点</param>
         /// <param name="asc">是否升序</param>
-        /// <returns>更新后的 OrderByExpr</returns>
+        /// <returns>更新后的查询表达式</returns>
         private Expr HandleThenBy(MethodCallExpression node, bool asc)
         {
-            if (ConvertInternal(node.Arguments[0]) is OrderByExpr ob)
+            if (ConvertInternal(node.Arguments[0]) is QueryExpr query && query.OrderBys.Count > 0)
             {
                 LambdaExpression lambda = UnwrapLambda(node.Arguments[1]);
-                ParameterExpression? tupleParam = RegisterTupleElements(lambda, ob);
-                // OrderBy 的源可能是 GroupByExpr / HavingExpr，ThenBy 仍需按分组语义转换
-                GroupByExpr? groupBySource = GetGroupBySource(ob.Source);
+                ParameterExpression? tupleParam = RegisterTupleElements(lambda, query);
+                QueryExpr? groupBySource = GetGroupBySource(query);
                 Expr key = groupBySource is not null
-                    ? ConvertGroupedExpr(lambda.Body, lambda.Parameters[0], groupBySource.GroupBys.ToArray(), GetGroupKeyNames(groupBySource), groupBySource.Source)
+                    ? ConvertGroupedExpr(lambda.Body, lambda.Parameters[0], groupBySource.GroupBys.ToArray(), GetGroupKeyNames(groupBySource), groupBySource)
                     : ConvertInternal(node.Arguments[1]);
                 if (tupleParam is not null) _tupleTrees.Remove(tupleParam);
-                ob.OrderBys.Add((key.AsValue(), asc));
-                return ob;
+                query.OrderBys.Add(new OrderByItemExpr(key.AsValue(), asc));
+                return query;
             }
             throw new InvalidOperationException("ThenBy must follow OrderBy.");
         }
 
         /// <summary>
-        /// 从查询源中取出直接或经 Having 包装的分组表达式。
+        /// 从查询源中取出当前分组查询块。
         /// </summary>
-        private static GroupByExpr? GetGroupBySource(Expr? source)
+        private static QueryExpr? GetGroupBySource(Expr? source)
         {
-            while (true)
-            {
-                if (source is OrderByExpr orderBy) { source = orderBy.Source; continue; }
-                if (source is SectionExpr section) { source = section.Source; continue; }
-                break;
-            }
-            return source as GroupByExpr ?? (source as HavingExpr)?.Source as GroupByExpr;
+            if (source is QueryExpr query && query.GroupBys.Count > 0 && query.Selects.Count == 0 && query.SetBranches.Count == 0)
+                return query;
+            return null;
         }
 
         /// <summary>
         /// 取出分组表达式的匿名键成员名序列。
         /// </summary>
-        private string[]? GetGroupKeyNames(GroupByExpr? groupByExpr)
-            => groupByExpr is not null && _groupKeyNames.TryGetValue(groupByExpr, out var names) ? names : null;
+        private string[]? GetGroupKeyNames(QueryExpr? queryExpr)
+            => queryExpr is not null && _groupKeyNames.TryGetValue(queryExpr, out var names) ? names : null;
 
         /// <summary>
-        /// 处理 Skip 调用，转换为 SectionExpr 的 Skip 部分或 Section 方法。
+        /// 处理 Skip 调用，转换为查询表达式的 Skip。
         /// </summary>
         /// <param name="node">方法调用表达式节点</param>
-        /// <returns>SectionExpr 或 ISectionAnchor</returns>
+        /// <returns>QueryExpr</returns>
         private Expr HandleSkip(MethodCallExpression node)
         {
-            var s = ConvertInternal(node.Arguments[0]) as ISectionAnchor;
+            var source = ConvertInternal(node.Arguments[0]);
             var v = System.Convert.ToInt32(Evaluate(node.Arguments[1]));
-            if (s is SectionExpr se) { se.Skip = v; return se; }
-            return s.Section(v, 0);
+            if (source is QueryExpr query)
+            {
+                if (query.SetBranches.Count > 0) return new QueryExpr { Source = query, Skip = v };
+                query.Skip = v;
+                return query;
+            }
+            if (source is SourceExpr sourceExpr) return new QueryExpr { Source = sourceExpr, Skip = v };
+            throw new NotSupportedException($"The query source '{source?.GetType().Name ?? "null"}' does not support Skip.");
         }
 
         /// <summary>
-        /// 处理 Take 调用，转换为 SectionExpr 的 Take 部分或 Section 方法。
+        /// 处理 Take 调用，转换为查询表达式的 Take。
         /// </summary>
         /// <param name="node">方法调用表达式节点</param>
-        /// <returns>SectionExpr 或 ISectionAnchor</returns>
+        /// <returns>QueryExpr</returns>
         private Expr HandleTake(MethodCallExpression node)
         {
-            var s = ConvertInternal(node.Arguments[0]) as ISectionAnchor;
+            var source = ConvertInternal(node.Arguments[0]);
             var v = System.Convert.ToInt32(Evaluate(node.Arguments[1]));
-            if (s is SectionExpr se) { se.Take = v; return se; }
-            return s.Section(0, v);
+            if (source is QueryExpr query)
+            {
+                if (query.SetBranches.Count > 0) return new QueryExpr { Source = query, Take = v };
+                query.Take = v;
+                return query;
+            }
+            if (source is SourceExpr sourceExpr) return new QueryExpr { Source = sourceExpr, Take = v };
+            throw new NotSupportedException($"The query source '{source?.GetType().Name ?? "null"}' does not support Take.");
         }
 
         /// <summary>
         /// 处理 GroupBy 调用，将 key 表达式转换为 ValueSet 或单独的 ValueTypeExpr。
         /// </summary>
         /// <param name="node">方法调用表达式节点</param>
-        /// <returns>GroupByExpr</returns>
+        /// <returns>QueryExpr</returns>
         private Expr HandleGroupBy(MethodCallExpression node)
         {
             Expr source = ConvertInternal(node.Arguments[0]);
-            var s = source as IGroupByAnchor;
+            if (source is not SourceExpr sourceExpr)
+                throw new NotSupportedException($"The query source '{source?.GetType().Name ?? "null"}' does not support GroupBy.");
             LambdaExpression lambda = UnwrapLambda(node.Arguments[1]);
             // Join 产生的元组参数需要按 Item1..ItemN 还原到各表，才能解析 x.Item2.Name
             ParameterExpression? tupleParam = RegisterTupleElements(lambda, source);
             Expr k = ConvertInternal(node.Arguments[1]);
             if (tupleParam is not null) _tupleTrees.Remove(tupleParam);
-            var groupByExpr = s.GroupBy(k is ValueSet vs ? vs.Cast<ValueTypeExpr>().ToArray() : new[] { k.AsValue() });
+            var groupByExpr = sourceExpr.GroupBy(k is ValueSet vs ? vs.Cast<ValueTypeExpr>().ToArray() : new[] { k.AsValue() });
 
             // 匿名键的分组字段名与 GroupBys 顺序一致，记录下来以支持后续 g.Key.Member 访问
-            if (groupByExpr is GroupByExpr gbe && lambda.Body is NewExpression newExpr && newExpr.Members is not null)
+            if (groupByExpr is QueryExpr gbe && lambda.Body is NewExpression newExpr && newExpr.Members is not null)
             {
                 var names = new string[newExpr.Members.Count];
                 for (int i = 0; i < names.Length; i++) names[i] = newExpr.Members[i].Name;
@@ -273,24 +257,42 @@ namespace LiteOrm.Common
         /// 处理 Select 调用，支持 GroupBy 后的 Select 情形。
         /// </summary>
         /// <param name="node">方法调用表达式节点</param>
-        /// <returns>SelectExpr</returns>
+        /// <returns>QueryExpr</returns>
         private Expr HandleSelect(MethodCallExpression node)
         {
             Expr rawSource = ConvertInternal(node.Arguments[0]);
-            var source = rawSource as ISelectAnchor;
             var lambda = UnwrapLambda(node.Arguments[1]);
 
-            // 检查是否是 GroupBy 后的 Select（源可能被 Having / OrderBy 包装）
+            // 检查是否是 GroupBy 后的 Select
             var groupBySource = GetGroupBySource(rawSource);
 
             // 转换 Select 的选择表达式；Join 产生的元组参数需按 Item1..ItemN 还原到各表
             ParameterExpression? tupleParam = RegisterTupleElements(lambda, rawSource);
-            var selectItems = ConvertSelectLambda(lambda, groupBySource?.GroupBys.ToArray(), GetGroupKeyNames(groupBySource), groupBySource?.Source);
+            var selectItems = ConvertSelectLambda(lambda, groupBySource?.GroupBys.ToArray(), GetGroupKeyNames(groupBySource), groupBySource);
             if (tupleParam is not null) _tupleTrees.Remove(tupleParam);
 
-            var selectExpr = (SelectExpr)source.Select(selectItems);
+            if (rawSource is not SourceExpr sourceExpr)
+                throw new NotSupportedException($"The query source '{rawSource?.GetType().Name ?? "null"}' does not support Select.");
 
-            // 为 SelectExpr 生成别名
+            QueryExpr selectExpr;
+            if (sourceExpr is QueryExpr query)
+            {
+                if (query.Selects.Count == 0 && query.SetBranches.Count == 0)
+                {
+                    query.Selects = selectItems.ToList();
+                    selectExpr = query;
+                }
+                else
+                {
+                    selectExpr = new QueryExpr { Source = query, Selects = selectItems.ToList() };
+                }
+            }
+            else
+            {
+                selectExpr = new QueryExpr { Source = sourceExpr, Selects = selectItems.ToList() };
+            }
+
+            // 为查询块生成别名
             _currentAlias = selectExpr.Alias = _aliasCounter.NextAlias();
 
             return selectExpr;
@@ -552,7 +554,7 @@ namespace LiteOrm.Common
 
         /// <summary>
         /// From / FromRelated 方法处理器：将 <c>Expr.From&lt;T&gt;()</c> 转换为 <see cref="TableExpr"/>，
-        /// <c>Expr.FromRelated&lt;T&gt;()</c> 在此基础上按关联元数据推断关联条件并包一层带 Where 的 <see cref="FromExpr"/>。
+        /// <c>Expr.FromRelated&lt;T&gt;()</c> 在此基础上按关联元数据推断关联条件并包一层带 Where 的 <see cref="QueryExpr"/>。
         /// </summary>
         /// <param name="node">方法调用表达式节点</param>
         /// <returns>表表达式，或带关联条件的筛选表达式</returns>
@@ -580,15 +582,15 @@ namespace LiteOrm.Common
             if (rootType == null || rootAlias == null) return tableExpr;
 
             LogicExpr? related = Expr.BuildRelatedLogic(rootType, rootAlias, entityType, alias);
-            return related is null ? tableExpr : new FromExpr(tableExpr) { Where = related };
+            return related is null ? tableExpr : new QueryExpr { Source = tableExpr, Where = related };
         }
 
         /// <summary>
-        /// Join / JoinRelated 方法处理器：把右表以 <see cref="TableJoinExpr"/> 形式追加到 <see cref="FromExpr"/> 的 Joins 中。
-        /// 左源是 <see cref="TableExpr"/> 时新建 <see cref="FromExpr"/>，已是 <see cref="FromExpr"/> 时在其上追加，从而支持多级连接。
+        /// Join / JoinRelated 方法处理器：把右表以 <see cref="TableJoinExpr"/> 形式追加到 <see cref="QueryExpr"/> 的 Joins 中。
+        /// 左源是 <see cref="TableExpr"/> 时新建 <see cref="QueryExpr"/>，已是 <see cref="QueryExpr"/> 时在其上追加，从而支持多级连接。
         /// </summary>
         /// <param name="node">方法调用表达式节点</param>
-        /// <returns>包含连接信息的 <see cref="FromExpr"/></returns>
+        /// <returns>包含连接信息的 <see cref="QueryExpr"/></returns>
 #if NET8_0_OR_GREATER
         [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Generic argument types come from the join call itself; properties are preserved via [Table] entities through the source generator.")]
         [UnconditionalSuppressMessage("Trimming", "IL2062", Justification = "The right-hand entity types are resolved from the generic arguments of Join; entity types must be registered via [Table] under AOT.")]
@@ -602,12 +604,12 @@ namespace LiteOrm.Common
                 ?? (node.Arguments.Count > 0 ? node.Arguments[0] : throw new ArgumentException($"Join source is missing on {node.Method.Name}.", nameof(node)));
             Expr left = ConvertInternal(sourceExpression);
 
-            // 左源统一收敛到 FromExpr：TableExpr 作为主表新建，FromExpr 直接复用以便追加后续连接
-            FromExpr from;
-            if (left is FromExpr existingFrom) from = existingFrom;
-            else if (left is TableExpr tableExpr) from = new FromExpr(tableExpr);
+            // 左源统一收敛到 QueryExpr：TableExpr 作为主表新建，QueryExpr 直接复用以便追加后续连接
+            QueryExpr from;
+            if (left is QueryExpr existingQuery) from = existingQuery;
+            else if (left is TableExpr tableExpr) from = new QueryExpr { Source = tableExpr };
             else
-                throw new ArgumentException($"Join source must be a table or an existing join chain, but got {left?.GetType().Name}.", nameof(node));
+                throw new ArgumentException($"Join source must be a table or an existing query block, but got {left?.GetType().Name}.", nameof(node));
 
             var joinTables = new List<TableExpr>(rightTypes.Count);
             foreach (Type rightType in rightTypes)
@@ -659,7 +661,7 @@ namespace LiteOrm.Common
         /// <param name="on">显式连接条件，可能为 null。</param>
         /// <param name="relatedLeftTables">JoinRelated 推断出关联关系的左表；Join 时为 null。</param>
         /// <returns>每个右表对应的 ON 条件。</returns>
-        private LogicExpr?[] BuildJoinConditions(MethodCallExpression node, FromExpr from, IReadOnlyList<TableExpr> joinTables, LambdaExpression? on, out TableExpr?[] relatedLeftTables)
+        private LogicExpr?[] BuildJoinConditions(MethodCallExpression node, QueryExpr from, IReadOnlyList<TableExpr> joinTables, LambdaExpression? on, out TableExpr?[] relatedLeftTables)
         {
             bool isRelated = node.Method.Name == nameof(QuerySource<object>.JoinRelated);
             bool hasExplicitOn = on is not null;
@@ -926,7 +928,7 @@ namespace LiteOrm.Common
                 && GetAggregateName(node.Method.Name) != null;
 
         /// <summary>
-        /// 聚合函数处理器：将 <c>q.Count()</c>、<c>q.Sum(x => x.Age)</c> 等转换为只含单个聚合列的 <see cref="SelectExpr"/>。
+        /// 聚合函数处理器：将 <c>q.Count()</c>、<c>q.Sum(x => x.Age)</c> 等转换为只含单个聚合列的 <see cref="QueryExpr"/>。
         /// 生成的表达式既可作为根查询，也可作为标量子查询嵌入其他表达式中。
         /// </summary>
         /// <param name="node">方法调用表达式节点</param>
@@ -939,7 +941,7 @@ namespace LiteOrm.Common
                 throw new ArgumentException($"Aggregate source must be a query expression, but got {source?.GetType().Name}.", nameof(node));
 
             string lastAlias = _currentAlias;
-            if (source is SelectExpr selectExpr && selectExpr.Alias != null) _currentAlias = selectExpr.Alias;
+            if (source is QueryExpr queryExpr && queryExpr.Alias != null) _currentAlias = queryExpr.Alias;
 
             ValueTypeExpr aggregateArg = Expr.Const(1);
             try
@@ -967,7 +969,14 @@ namespace LiteOrm.Common
             }
 
             var aggregate = new FunctionExpr(aggregateName.ToUpperInvariant(), aggregateArg) { IsAggregate = true };
-            return new SelectExpr(sourceSegment, new SelectItemExpr(aggregate));
+            if (sourceSegment is QueryExpr aggregateSource && aggregateSource.Selects.Count == 0 && aggregateSource.SetBranches.Count == 0)
+            {
+                aggregateSource.Selects = new List<SelectItemExpr> { new SelectItemExpr(aggregate) };
+                return aggregateSource;
+            }
+            if (sourceSegment is SourceExpr aggregateSourceExpr)
+                return new QueryExpr { Source = aggregateSourceExpr, Selects = new List<SelectItemExpr> { new SelectItemExpr(aggregate) } };
+            return new QueryExpr { Selects = new List<SelectItemExpr> { new SelectItemExpr(aggregate) } };
         }
 
         /// <summary>

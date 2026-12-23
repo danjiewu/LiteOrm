@@ -255,16 +255,16 @@ namespace LiteOrm
         /// 将集合操作类型（UNION/UNION ALL/INTERSECT/EXCEPT）转换为数据库合法的 SQL 关键字。
         /// 子类可覆盖以提供数据库特定的关键字或语法差异。
         /// </summary>
-        /// <param name="selectSetType">集合操作类型。</param>
-        public virtual string ToSelectSetTypeSql(SelectSetType selectSetType)
+        /// <param name="selectSetOperator">集合操作类型。</param>
+        public virtual string ToSetOperatorSql(SetOperator selectSetOperator)
         {
-            return selectSetType switch
+            return selectSetOperator switch
             {
-                SelectSetType.Union => "UNION",
-                SelectSetType.UnionAll => "UNION ALL",
-                SelectSetType.Intersect => "INTERSECT",
-                SelectSetType.Except => "EXCEPT",
-                _ => throw new ArgumentOutOfRangeException(nameof(selectSetType), selectSetType, null)
+                SetOperator.Union => "UNION",
+                SetOperator.UnionAll => "UNION ALL",
+                SetOperator.Intersect => "INTERSECT",
+                SetOperator.Except => "EXCEPT",
+                _ => throw new ArgumentOutOfRangeException(nameof(selectSetOperator), selectSetOperator, null)
             };
         }
 
@@ -1114,7 +1114,7 @@ namespace LiteOrm
         /// <param name="subSelect">包含 SELECT 各个子句片段的结构体。</param>
         /// <param name="result">输出 SQL 语句的缓冲区。</param>
         /// <param name="indent">当前缩进字符串的长度，用于格式化输出。</param>
-        public virtual void BuildSelectSql(ref SqlValueStringBuilder subSelect, ref ValueStringBuilder result, int indent)
+        public virtual void BuildQuerySql(ref SqlValueStringBuilder subSelect, ref ValueStringBuilder result, int indent)
         {
             if (subSelect.Select.Length == 0) result.Append("SELECT *");
             else

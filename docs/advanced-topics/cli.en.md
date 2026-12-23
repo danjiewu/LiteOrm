@@ -236,7 +236,7 @@ liteorm-cli data query-dynamic --entity User --select-expr @select.json --result
 
 - `--order-by` supports `Field:asc,Other:desc`, `-Field` (descending), and `Field desc`; field names are validated against entity/view properties, and invalid fields return an error listing available fields.
 - `--filter` accepts LogicExpr JSON or `@file`; the CLI validates it as a logic expression and rejects non-logic expressions.
-- `data query-dynamic` runs dynamic projection queries: `--select-expr <json|@file>` is required and supplies a complete `SelectExpr` JSON; when `--result-type` is omitted, `SearchAsDict` returns rows as dictionaries keyed by column name/alias; when `--result-type <type>` is specified, `SearchAs<TResult>` returns typed projection rows.
+- `data query-dynamic` runs dynamic projection queries: `--select-expr <json|@file>` is required and supplies a complete `QueryExpr` JSON; when `--result-type` is omitted, `SearchAsDict` returns rows as dictionaries keyed by column name/alias; when `--result-type <type>` is specified, `SearchAs<TResult>` returns typed projection rows.
 - `--id` is parsed as a JSON literal first: `123` → number, `true` → boolean, `[1,"a"]` → composite key array; if parsing fails it is treated as a plain string, so string keys can be passed directly as `--id abc`.
 - `take` is capped by the server's `MaxRows` (default 200).
 - `--table-args a,b` applies to sharded entities; `tableArgs` is passed through to Common interfaces supporting sharding.

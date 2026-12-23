@@ -1,5 +1,18 @@
 # Changelog
 
+## v8.3.0 (2026-12-23)
+
+### Breaking Changes
+
+- **Flattened query expressions** (`LiteOrm.Common`): added `QueryExpr : SourceExpr` as the single query block and removed `SelectExpr`, `FromExpr`, `GroupByExpr`, `HavingExpr`, `OrderByExpr`, `SectionExpr`, and all anchor interfaces; `Source`, `Joins`, `Where`, `GroupBys`, `Having`, `Selects`, `OrderBys`, `Skip`, `Take`, `SetBranches`, `SetOperator`, and `Alias` are now properties of `QueryExpr`.
+- **Set operation naming** (`LiteOrm.Common`): `SelectSetType` is renamed to `SetOperator`, `NextSelects` to `SetBranches`, and `SetType` to `SetOperator`; set branches still live on the query block as before.
+- **SQL builder interface** (`LiteOrm.Common`): `ISqlBuilder.BuildSelectSql` is renamed to `BuildQuerySql`, and `ToSelectSetTypeSql` to `ToSetOperatorSql`.
+- **Flattened Expr JSON** (`LiteOrm.Common`): queries serialize as a single `$query` object with `joins`, `where`, `groupBys`, `having`, `orderBys`, `skip`, `take`, `selects`, `setBranches`, `setOperator`, and `alias`; the layered `$from`, `$group`, `$having`, `$orderBy`, `$section`, `$select` markers and `nextSelects`, `setType` are removed.
+- **DAO and service signatures** (`LiteOrm` / `LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Mcp`): `SelectExpr` parameters become `QueryExpr`, and `DAOBase.ToSelectExpr` is renamed to `ToQueryExpr`; the `LiteOrm.Mcp` dynamic query contract, remote proxies, and CLI are updated accordingly.
+- **Projection boundary and mutable building**: `QueryExpr` fluent methods mutate the current block in place; `Where`, `GroupBy`, `Having`, `Select`, `Join`, and `OrderBy` after a non-empty `Selects` create a new outer `QueryExpr`, while `Skip` and `Take` still update the current block; call `Clone()` explicitly when reusing a base query.
+
+***
+
 ## v8.2.9 (2026-12-21)
 
 ### Breaking Changes

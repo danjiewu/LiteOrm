@@ -100,7 +100,7 @@ namespace LiteOrm
         /// 将结构化的 SQL 片段组装成最终的 SELECT 语句 (SQLite 实现)。
         /// 使用 LIMIT n OFFSET m 语法进行分页。
         /// </summary>
-        public override void BuildSelectSql(ref SqlValueStringBuilder subSelect, ref ValueStringBuilder result, int indent)
+        public override void BuildQuerySql(ref SqlValueStringBuilder subSelect, ref ValueStringBuilder result, int indent)
         {
             if (subSelect.Select.Length == 0) result.Append("SELECT *");
             else

@@ -79,9 +79,9 @@ namespace LiteOrm.Mcp
         public LogicExpr? GetLogicExpr(string name)
             => McpExprParser.ParseLogicExpr(GetJsonElement(name));
 
-        /// <summary>将 JSON 对象/JSON 字符串形式的参数解析为强类型 <see cref="SelectExpr"/>。</summary>
-        public SelectExpr? GetSelectExpr(string name)
-            => McpExprParser.ParseSelectExpr(GetJsonElement(name));
+        /// <summary>将 JSON 对象/JSON 字符串形式的参数解析为强类型 <see cref="QueryExpr"/>。</summary>
+        public QueryExpr? GetQueryExpr(string name)
+            => McpExprParser.ParseQueryExpr(GetJsonElement(name));
 
         /// <summary>读取整数参数。</summary>
         public int? GetInt(string name)

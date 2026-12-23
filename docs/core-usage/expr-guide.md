@@ -75,7 +75,7 @@ var count = new QuerySource<Order>(dao).Where(o => o.Status == 1).Count();
 
 `Expr.Query` 与 `Expr.From<T>()...GetQueryExpr()` 都是受支持的写法：前者适合 Join、根级聚合这类必须由 Lambda 解析器接管的形态，后者适合跨层拼装查询链。
 
-`Count()` 不带选择器时生成 `COUNT(1)`；带选择器则把选择器表达式整体作为聚合参数，因此 `x => x.Amount * x.Rate` 这类算式也可用。`Average` 与 `Avg` 都映射到 `AVG`。聚合生成的 `SelectExpr` 不带列别名，作为标量子查询使用时不会输出多余的 `AS`。
+`Count()` 不带选择器时生成 `COUNT(1)`；带选择器则把选择器表达式整体作为聚合参数，因此 `x => x.Amount * x.Rate` 这类算式也可用。`Average` 与 `Avg` 都映射到 `AVG`。聚合生成的 `QueryExpr` 不带列别名，作为标量子查询使用时不会输出多余的 `AS`。
 
 ### 1.4 类型转换与条件值
 
@@ -275,12 +275,9 @@ var query = From(typeof(User))
 - `TableExpr`：表
 - `CommonTableExpr`：CTE
 - `TableJoinExpr`：JOIN
-- `FromExpr`：FROM，`Where` 作为其属性承载 WHERE 条件
-- `SelectExpr`：SELECT
-- `GroupByExpr`：GROUP BY
-- `HavingExpr`：HAVING
-- `OrderByExpr`：ORDER BY
-- `SectionExpr`：分页
+- `QueryExpr`：单个 SELECT 查询块，承载 `Source`、`Joins`、`Where`、`GroupBys`、`Having`、`Selects`、`OrderBys`、`Skip`/`Take`、`SetBranches`、`SetOperator`、`Alias`
+- `SelectItemExpr`：SELECT 投影项
+- `OrderByItemExpr`：ORDER BY 排序项
 
 ### 5.4 直接挂在 Expr 下的语句表达式
 
@@ -292,7 +289,7 @@ var query = From(typeof(User))
 - `PropertyExpr` / `ValueExpr`
 - `LogicBinaryExpr` / `AndExpr` / `OrExpr`
 - `ForeignExpr`
-- `SelectExpr` / `FromExpr` / `OrderByExpr`
+- `QueryExpr` / `SelectItemExpr` / `TableExpr`
 
 ## 6. Expr 静态方法速查
 
@@ -554,20 +551,22 @@ await dao.Search(Expr.From<TestUser>()
 | `.Section(skip, take)` | 分页 |
 | `.Set(assignments)` | UPDATE SET |
 
-> 重复调用同一子句会在原表达式上继续编辑，而不是嵌套新的子句：
-> - `.Where(a).Where(b)` → 同一个 `FromExpr`，条件按 AND 合并到 `Where` 属性
-> - `.GroupBy(a).GroupBy(b)` → 同一个 `GroupByExpr`，分组字段追加
-> - `.Having(a).Having(b)` → 同一个 `HavingExpr`，条件按 AND 合并
-> - `.OrderBy(a).OrderBy(b)` → 同一个 `OrderByExpr`，排序项追加
-> - `.Section(0, 10).Section(5, 20)` → 同一个 `SectionExpr`，直接更新 `Skip` / `Take`
+> 投影前重复调用同一子句会在原 `QueryExpr` 上继续编辑：
+> - `.Where(a).Where(b)` → 同一个 `QueryExpr`，条件按 AND 合并到 `Where` 属性
+> - `.GroupBy(a).GroupBy(b)` → 同一个 `QueryExpr`，分组字段追加
+> - `.Having(a).Having(b)` → 同一个 `QueryExpr`，条件按 AND 合并
+> - `.OrderBy(a).OrderBy(b)` → 同一个 `QueryExpr`，排序项追加
+> - `.Section(0, 10).Section(5, 20)` → 同一个 `QueryExpr`，直接更新 `Skip` / `Take`
 >
-> `.Select(...)` 例外：它表示一次投影边界，重复调用会生成子查询；需要追加选择项时使用 `.SelectMore(...)`。
+> `Selects` 非空表示已投影。投影后的 `Where`、`GroupBy`、`Having`、`Select`、`Join`、`OrderBy` 会新建外层 `QueryExpr`，把当前块放入 `Source`；`Skip` / `Take` 仍写入当前块。需要复用基础查询时显式调用 `Clone()`，避免链式调用原地修改互相影响。
+>
+> `.Select(...)` 表示投影边界，重复调用会生成子查询；需要追加选择项时使用 `.SelectMore(...)`。
 
 ## 9. Equals 与组合语义
 
 ### 9.1 名称和别名比较忽略大小写
 
-`PropertyExpr`、`TableExpr`、`ForeignExpr`、`FunctionExpr`、`SelectExpr`、`SelectItemExpr`、`CommonTableExpr`、`GenericSqlExpr` 等表达式，在做 `Equals` / `GetHashCode` 时，**名称与别名按忽略大小写处理**。
+`PropertyExpr`、`TableExpr`、`ForeignExpr`、`FunctionExpr`、`QueryExpr`、`SelectItemExpr`、`CommonTableExpr`、`GenericSqlExpr` 等表达式，在做 `Equals` / `GetHashCode` 时，**名称与别名按忽略大小写处理**。
 
 例如：
 
@@ -637,13 +636,13 @@ if (result.HasCycle)
 
 ```csharp
 // 场景 1：直接自引用（Source 指向自身）
-var select = new SelectExpr();
+var select = new QueryExpr();
 select.Source = select;               // 自引用
 // CycleDetector.HasCycle(select) → true
 
 // 场景 2：间接回环（A → B → A）
-var selectA = new SelectExpr();
-var selectB = new SelectExpr();
+var selectA = new QueryExpr();
+var selectB = new QueryExpr();
 selectA.Source = selectB;
 selectB.Source = selectA;
 // CycleDetector.HasCycle(selectA) → true

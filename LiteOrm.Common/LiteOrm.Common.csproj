@@ -2,11 +2,11 @@
   <PropertyGroup>
     <TargetFrameworks>net11.0;net10.0;net8.0;netstandard2.1;netstandard2.0;</TargetFrameworks>
     <RootNamespace>LiteOrm.Common</RootNamespace>
-    <AssemblyVersion>8.2.9.0</AssemblyVersion>
-    <FileVersion>8.2.9.0</FileVersion>
+    <AssemblyVersion>8.3.0.0</AssemblyVersion>
+    <FileVersion>8.3.0.0</FileVersion>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
-    <VersionPrefix>8.2.9</VersionPrefix>
+    <VersionPrefix>8.3.0</VersionPrefix>
     <Nullable>enable</Nullable>
     <Title>LiteOrm.Common</Title>
     <Authors>danjiewu</Authors>
@@ -16,9 +16,8 @@
     <PackageTags>orm;sql;oracle;mysql;sql server;sqlite</PackageTags>
     <Description>LiteOrm 公共库：表达式树、SQL 片段、表元数据与公共特性，由 LiteOrm 包自动引用。</Description>
     <PackageReleaseNotes>
-      8.2.9:
-      - PropertyExpr 及计算列字符串占位符未匹配到列时不再自动补表别名，仅保留显式指定的表别名。
-      - Expr JSON 支持 SelectExpr.NextSelects 与 SetType 集合运算读写。
+      8.3.0:
+      - 新增 QueryExpr 替代 SelectExpr 及查询子句包装节点；SelectSetType 改为 SetOperator，NextSelects 改为 SetBranches；ISqlBuilder.BuildSelectSql 改为 BuildQuerySql。
     </PackageReleaseNotes>
     <RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

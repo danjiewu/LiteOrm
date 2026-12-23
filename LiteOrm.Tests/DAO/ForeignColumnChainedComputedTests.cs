@@ -137,9 +137,9 @@ namespace LiteOrm.Tests
         public void SqlGen_SelectAndConditionExpandChainedForeignColumn()
         {
             var sqlGen = new SqlGen(typeof(ChainedForeignUserView));
-            var select = new SelectExpr
+            var select = new QueryExpr
             {
-                Source = new FromExpr(typeof(ChainedForeignUserView))
+                Source = new QueryExpr(typeof(ChainedForeignUserView))
                 {
                     Where = Expr.Prop(nameof(ChainedForeignUserView.DeptCityLabel)) == Expr.Value("Suzhou-C001")
                 },
@@ -353,9 +353,9 @@ namespace LiteOrm.Tests
         public void SqlGen_ConditionOnComputedColumnReferencingForeignColumn()
         {
             var sqlGen = new SqlGen(typeof(ChainedForeignUserView));
-            var select = new SelectExpr
+            var select = new QueryExpr
             {
-                Source = new FromExpr(typeof(ChainedForeignUserView))
+                Source = new QueryExpr(typeof(ChainedForeignUserView))
                 {
                     Where = Expr.Prop(nameof(ChainedForeignUserView.DeptFullLabel)) == Expr.Value("Suzhou-C001-ChainDept")
                 },

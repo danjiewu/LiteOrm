@@ -23,27 +23,23 @@ When submitting Expr directly from the frontend, it is recommended to establish 
 
 ## 2. Current Actual JSON Shape
 
-When LiteOrm serializes `SectionExpr -> OrderByExpr -> FromExpr`, the output shape is approximately:
+When LiteOrm serializes a `QueryExpr`, the output is a single query block shaped approximately as follows:
 
 ```json
 {
-  "$section": {
-    "$orderBy": {
-      "$from": null,
-      "where": {
-        "&": [
-          { "==": [{ "#": "Status" }, { "@": "Pending" }] },
-          { ">=": [{ "#": "TotalAmount" }, { "@": 300 }] }
-        ]
-      }
-    },
-    "orderBys": [
-      {
-        "field": { "#": "CreatedTime" },
-        "asc": false
-      }
+  "$query": null,
+  "where": {
+    "&": [
+      { "==": [{ "#": "Status" }, { "@": "Pending" }] },
+      { ">=": [{ "#": "TotalAmount" }, { "@": 300 }] }
     ]
   },
+  "orderBys": [
+    {
+      "field": { "#": "CreatedTime" },
+      "asc": false
+    }
+  ],
   "skip": 0,
   "take": 5
 }
@@ -51,12 +47,10 @@ When LiteOrm serializes `SectionExpr -> OrderByExpr -> FromExpr`, the output sha
 
 Key points:
 
-1. The value of `$section` represents its `Source`
-2. `skip` / `take` are at the same level
-3. The value of `$orderBy` represents its `Source`
-4. `orderBys` are at the same level
-5. The value of `$from` represents `FromExpr.Source`; can be `null` if no table is specified
-6. `where` is a property of `FromExpr`, at the same level as `$from`
+1. The value of `$query` represents `QueryExpr.Source`; write `null` when no table is specified
+2. `where`, `orderBys`, `skip`, `take`, `selects`, and all other clauses sit at the same level as `$query`
+3. Subqueries after projection and set branches are nested `QueryExpr` nodes
+4. The old layered markers `$from`, `$group`, `$having`, `$orderBy`, `$section`, `$select` are no longer used
 
 ## 3. Frontend Construction Steps
 
@@ -71,52 +65,42 @@ const logicExpr = {
 };
 ```
 
-### 3.2 Construct `FromExpr` Serialization Result
+### 3.2 Construct `QueryExpr` Serialization Result
 
 ```javascript
 let expr = {
-    "$from": null,
+    "$query": null,
     "where": logicExpr
 };
 ```
 
-### 3.3 Construct `OrderByExpr` Serialization Result
+### 3.3 Construct `QueryExpr` Serialization Result
 
 ```javascript
-expr = {
-    "$orderBy": expr,
-    "orderBys": [
-        { "field": { "#": "CreatedTime" }, "asc": false },
-        { "field": { "#": "TotalAmount" }, "asc": true }
-    ]
-};
+expr.orderBys = [
+    { "field": { "#": "CreatedTime" }, "asc": false },
+    { "field": { "#": "TotalAmount" }, "asc": true }
+];
 ```
 
-### 3.4 Wrap as `SectionExpr` Serialization Result
+### 3.4 Wrap as `QueryExpr` Serialization Result
 
 ```javascript
-expr = {
-    "$section": expr,
-    "skip": 0,
-    "take": 5
-};
+expr.skip = 0;
+expr.take = 5;
 ```
 
 ## 4. JavaScript Call Example
 
 ```javascript
 const payload = {
-    "$section": {
-        "$orderBy": {
-            "$from": null,
-            "where": {
-                "contains": [{ "#": "CustomerName" }, { "@": "Contoso" }]
-            }
-        },
-        "orderBys": [
-            { "field": { "#": "CreatedTime" }, "asc": false }
-        ]
+    "$query": null,
+    "where": {
+        "contains": [{ "#": "CustomerName" }, { "@": "Contoso" }]
     },
+    "orderBys": [
+        { "field": { "#": "CreatedTime" }, "asc": false }
+    ],
     "skip": 0,
     "take": 5
 };
@@ -165,17 +149,17 @@ LiteOrm's `Expr` already implements structured `Equals/GetHashCode`, so native E
 
 ## 6. Common Mistakes
 
-### 6.1 Use Segment Markers Such as `$section` Directly
+### 6.1 Use the Single-Node `$query` Format
 
-Stay consistent with LiteOrm's current serialization output and use segment markers such as `$section`, rather than wrapping in an extra custom structure.
+Stay consistent with LiteOrm's current serialization output and use a single `$query` query block, rather than an extra custom wrapper or the old layered markers.
 
-### 6.2 Putting `skip` / `take` Inside the `$section` Object
+### 6.2 Putting `skip` / `take` in a Child Object
 
-They should be at the same level as `$section`, not inside `$section`'s value.
+`skip` / `take` belong at the same level as `$query`, directly on the query object.
 
-### 6.3 Putting `orderBys` Inside `$orderBy`'s Value
+### 6.3 Putting `orderBys` in a Wrapper Object
 
-`orderBys` should be at the same level as `$orderBy`; `$orderBy`'s value only represents its `Source`.
+`orderBys` belongs at the same level as `$query`, directly on the query object.
 
 ## 7. Related Links
 

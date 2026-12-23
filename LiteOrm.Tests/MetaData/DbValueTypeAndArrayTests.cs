@@ -75,7 +75,7 @@ namespace LiteOrm.Tests
         [Fact]
         public void PostgreSqlBuilder_AnyArray_BindsAsSingleParameter()
         {
-            var query = new SelectExpr(
+            var query = new QueryExpr(
                 Expr.From(typeof(PgsqlArrayModel)).Where(Expr.Prop(nameof(PgsqlArrayModel.Tags)).Any(new ValueExpr(new[] { "a", "b" }))),
                 Expr.Prop(nameof(PgsqlArrayModel.Id)));
 

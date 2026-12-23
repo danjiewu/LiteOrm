@@ -165,16 +165,19 @@ namespace LiteOrm.Common
         /// <see cref="QuerySourceExtensions.GetQueryExpr{T}(IQueryable{T})"/>，行为一致。
         /// </remarks>
         /// <returns>已解析的查询段。</returns>
-        public SqlSegment GetQueryExpr() => QuerySourceExprConverter.ToExpr(_expression);
+        public QueryExpr GetQueryExpr() => QuerySourceExprConverter.ToExpr(_expression);
 
         /// <summary>
-        /// 构造 COUNT(1) 查询，源本身是 SelectExpr 时取其 Source 避免嵌套 Select。
+        /// 构造 COUNT(1) 查询，复用当前查询块，集合查询结果则包一层外层查询块。
         /// </summary>
-        private SqlSegment BuildCountExpr()
+        private QueryExpr BuildCountExpr()
         {
-            Expr source = GetQueryExpr();
-            if (source is SelectExpr select && select.Source is not null) source = select.Source;
-            return new SelectExpr(source as SqlSegment, new SelectItemExpr(Expr.Aggregate("COUNT", Expr.Const(1))));
+            QueryExpr source = GetQueryExpr();
+            var aggregate = new SelectItemExpr(Expr.Aggregate("COUNT", Expr.Const(1)));
+            if (source.SetBranches.Count > 0)
+                return new QueryExpr { Source = source, Selects = new List<SelectItemExpr> { aggregate } };
+            source.Selects = new List<SelectItemExpr> { aggregate };
+            return source;
         }
 
         #endregion

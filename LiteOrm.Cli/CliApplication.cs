@@ -195,7 +195,7 @@ namespace LiteOrm.Cli
                     return await gateway.QueryDynamicEntitiesAsync(new DynamicQueryRequest
                     {
                         Entity = RequireEntityValue(positional, parsed),
-                        SelectExpr = ReadSelectExprArgument(parsed.GetOption("select-expr"))
+                        QueryExpr = ReadQueryExprArgument(parsed.GetOption("select-expr"))
                             ?? throw new CliUsageException("data query-dynamic requires --select-expr."),
                         ResultType = parsed.GetOption("result-type"),
                         TableArgs = ParseTableArgs(parsed.GetOption("table-args")),
@@ -467,12 +467,12 @@ namespace LiteOrm.Cli
             }
         }
 
-        private static SelectExpr? ReadSelectExprArgument(string? value)
+        private static QueryExpr? ReadQueryExprArgument(string? value)
         {
             if (string.IsNullOrWhiteSpace(value)) return null;
             try
             {
-                return McpExprParser.ParseSelectExpr(ReadJsonArgument(value, "select-expr"));
+                return McpExprParser.ParseQueryExpr(ReadJsonArgument(value, "select-expr"));
             }
             catch (ArgumentException ex)
             {

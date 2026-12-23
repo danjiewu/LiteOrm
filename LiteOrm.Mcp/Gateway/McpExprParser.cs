@@ -27,20 +27,20 @@ namespace LiteOrm.Mcp
         }
 
         /// <summary>
-        /// 将 JSON 文本解析为 <see cref="SelectExpr"/>；空字符串返回 null。
+        /// 将 JSON 文本解析为 <see cref="QueryExpr"/>；空字符串返回 null。
         /// </summary>
-        public static SelectExpr? ParseSelectExpr(string? json)
-            => ParseSelectExpr(ParseString(json, "selectExpr"));
+        public static QueryExpr? ParseQueryExpr(string? json)
+            => ParseQueryExpr(ParseString(json, "selectExpr"));
 
         /// <summary>
-        /// 将 JSON 元素解析为 <see cref="SelectExpr"/>；null 返回 null。
+        /// 将 JSON 元素解析为 <see cref="QueryExpr"/>；null 返回 null。
         /// </summary>
-        public static SelectExpr? ParseSelectExpr(JsonElement? json)
+        public static QueryExpr? ParseQueryExpr(JsonElement? json)
         {
             var expr = ParseExpr(json, "selectExpr");
             if (expr is null) return null;
-            if (expr is SelectExpr selectExpr) return selectExpr;
-            throw new LiteOrmMcpValidationException("selectExpr", $"Argument 'selectExpr' must be a SelectExpr, but got '{expr.GetType().Name}'.");
+            if (expr is QueryExpr selectExpr) return selectExpr;
+            throw new LiteOrmMcpValidationException("selectExpr", $"Argument 'selectExpr' must be a QueryExpr, but got '{expr.GetType().Name}'.");
         }
 
         /// <summary>

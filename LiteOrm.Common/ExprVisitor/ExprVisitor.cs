@@ -229,28 +229,39 @@ namespace LiteOrm.Common
                 case LambdaExpr l:
                     return VisitNodeCore(l.InnerExpr, onEnter, onLeave, cancellationToken);
 
-                case SelectItemExpr si:
-                    return VisitNodeCore(si.Value, onEnter, onLeave, cancellationToken);
-
-                case SelectExpr sel:
-                    if (!VisitNodeCore(sel.Source as Expr, onEnter, onLeave, cancellationToken)) return false;
-                    foreach (SelectItemExpr item in sel.Selects)
-                        if (!VisitNodeCore(item, onEnter, onLeave, cancellationToken)) return false;
-                    if (sel.NextSelects != null)
+                case QueryExpr query:
+                    if (!VisitNodeCore(query.Source as Expr, onEnter, onLeave, cancellationToken)) return false;
+                    if (query.Joins != null)
                     {
-                        foreach (SelectExpr nxt in sel.NextSelects)
-                            if (!VisitNodeCore(nxt, onEnter, onLeave, cancellationToken)) return false;
+                        foreach (TableJoinExpr j in query.Joins)
+                            if (!VisitNodeCore(j, onEnter, onLeave, cancellationToken)) return false;
+                    }
+                    if (!VisitNodeCore(query.Where, onEnter, onLeave, cancellationToken)) return false;
+                    if (query.GroupBys != null)
+                    {
+                        foreach (ValueTypeExpr item in query.GroupBys)
+                            if (!VisitNodeCore(item, onEnter, onLeave, cancellationToken)) return false;
+                    }
+                    if (!VisitNodeCore(query.Having, onEnter, onLeave, cancellationToken)) return false;
+                    if (query.OrderBys != null)
+                    {
+                        foreach (OrderByItemExpr ob in query.OrderBys)
+                            if (!VisitNodeCore(ob.Field, onEnter, onLeave, cancellationToken)) return false;
+                    }
+                    if (query.Selects != null)
+                    {
+                        foreach (SelectItemExpr item in query.Selects)
+                            if (!VisitNodeCore(item, onEnter, onLeave, cancellationToken)) return false;
+                    }
+                    if (query.SetBranches != null)
+                    {
+                        foreach (QueryExpr branch in query.SetBranches)
+                            if (!VisitNodeCore(branch, onEnter, onLeave, cancellationToken)) return false;
                     }
                     return true;
 
-                case FromExpr fe:
-                    if (!VisitNodeCore(fe.Source as Expr, onEnter, onLeave, cancellationToken)) return false;
-                    if (fe.Joins != null)
-                    {
-                        foreach (TableJoinExpr j in fe.Joins)
-                            if (!VisitNodeCore(j, onEnter, onLeave, cancellationToken)) return false;
-                    }
-                    return VisitNodeCore(fe.Where, onEnter, onLeave, cancellationToken);
+                case SelectItemExpr si:
+                    return VisitNodeCore(si.Value, onEnter, onLeave, cancellationToken);
 
                 case TableJoinExpr tje:
                     if (!VisitNodeCore(tje.Source as Expr, onEnter, onLeave, cancellationToken)) return false;
@@ -261,25 +272,6 @@ namespace LiteOrm.Common
 
                 case CommonTableExpr cte:
                     return VisitNodeCore(cte.Source as Expr, onEnter, onLeave, cancellationToken);
-
-                case OrderByExpr o:
-                    if (!VisitNodeCore(o.Source as Expr, onEnter, onLeave, cancellationToken)) return false;
-                    foreach (OrderByItemExpr ob in o.OrderBys)
-                        if (!VisitNodeCore(ob.Field, onEnter, onLeave, cancellationToken)) return false;
-                    return true;
-
-                case GroupByExpr g:
-                    if (!VisitNodeCore(g.Source as Expr, onEnter, onLeave, cancellationToken)) return false;
-                    foreach (ValueTypeExpr item in g.GroupBys)
-                        if (!VisitNodeCore(item, onEnter, onLeave, cancellationToken)) return false;
-                    return true;
-
-                case HavingExpr h:
-                    if (!VisitNodeCore(h.Source as Expr, onEnter, onLeave, cancellationToken)) return false;
-                    return VisitNodeCore(h.Having, onEnter, onLeave, cancellationToken);
-
-                case SectionExpr se:
-                    return VisitNodeCore(se.Source as Expr, onEnter, onLeave, cancellationToken);
 
                 case DeleteExpr d:
                     if (!VisitNodeCore(d.Table as Expr, onEnter, onLeave, cancellationToken)) return false;

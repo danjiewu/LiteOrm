@@ -449,19 +449,18 @@ namespace LiteOrm.Remote.Server
             var skip = Math.Max(0, request.Skip ?? 0);
             ValidateOrderByFields(type, request.OrderBy);
 
-            ISourceAnchor source = Expr.From(type);
-            FromExpr fromExpr = source.Where(filter);
-            IOrderByAnchor ordered = fromExpr;
+            QueryExpr query = Expr.From(type).Where(filter);
             if (request.OrderBy is { Count: > 0 })
             {
                 var orderByItems = request.OrderBy
                     .Where(o => !string.IsNullOrWhiteSpace(o.Field))
                     .Select(o => new OrderByItemExpr(Expr.Prop(o.Field.Trim()), !o.Descending))
-                    .ToArray();
-                if (orderByItems.Length > 0) ordered = fromExpr.OrderBy(orderByItems);
+                    .ToList();
+                if (orderByItems.Count > 0) query.OrderBys.AddRange(orderByItems);
             }
-            ISectionAnchor sectionAnchor = ordered;
-            Expr expr = sectionAnchor.Section(skip, take);
+            query.Skip = skip;
+            query.Take = take;
+            Expr expr = query;
 
             await using var scope = _scopeFactory.CreateAsyncScope();
             var service = ResolveViewService(scope.ServiceProvider, type);
@@ -488,54 +487,50 @@ namespace LiteOrm.Remote.Server
             if (request is null) throw new ArgumentNullException(nameof(request));
             var entityType = _catalog.ResolveEntity(request.Entity);
             var queryType = _catalog.ResolveQueryType(entityType);
-            var selectExpr = request.SelectExpr
-                ?? throw new ArgumentException("SelectExpr is required for dynamic queries.");
+            var selectExpr = request.QueryExpr
+                ?? throw new ArgumentException("QueryExpr is required for dynamic queries.");
             if (selectExpr.Selects is null || selectExpr.Selects.Count == 0)
-                throw new ArgumentException("SelectExpr must contain at least one select item.");
+                throw new ArgumentException("QueryExpr must contain at least one select item.");
 
             var maxSelectItems = _options.MaxSelectItems;
             var selectItemCount = CountSelectItems(selectExpr);
             if (selectItemCount > maxSelectItems)
-                throw new ArgumentException($"SelectExpr contains {selectItemCount} select items, exceeding MaxSelectItems ({maxSelectItems}).");
+                throw new ArgumentException($"QueryExpr contains {selectItemCount} select items, exceeding MaxSelectItems ({maxSelectItems}).");
 
             // resultType 仅支持内部基础标量类型；未指定、非基础类型或自定义类型均回退字典模式（SearchAsDict）
             var resultType = LiteOrmMcpCatalog.ResolveScalarResultType(request.ResultType);
             if (resultType is not null && selectExpr.Selects.Count != 1)
-                throw new ArgumentException("A scalar result type requires exactly one select item in SelectExpr.");
+                throw new ArgumentException("A scalar result type requires exactly one select item in QueryExpr.");
 
             var maxRows = _options.MaxRows;
-            var effectiveSelectExpr = (SelectExpr)selectExpr.Clone();
-            var hasNextSelects = effectiveSelectExpr.NextSelects is { Count: > 0 };
-            var originalSection = FindSection(effectiveSelectExpr.Source);
-            var requestedTake = originalSection?.Take ?? 0;
-            var skip = Math.Max(0, originalSection?.Skip ?? 0);
+            var effectiveQueryExpr = (QueryExpr)selectExpr.Clone();
+            var hasSetBranches = effectiveQueryExpr.SetBranches is { Count: > 0 };
+            var skip = Math.Max(0, effectiveQueryExpr.Skip);
+            var requestedTake = effectiveQueryExpr.Take;
             var take = requestedTake > 0 ? Math.Min(requestedTake, maxRows) : maxRows;
-            if (hasNextSelects)
+            if (hasSetBranches)
             {
-                // 集合查询分支前无法直接追加根查询的 LIMIT/Section，先移除根 Section，查询后按 skip/take 截断。
-                effectiveSelectExpr.Source = RemoveSection(effectiveSelectExpr.Source);
-            }
-            else if (originalSection is null)
-            {
-                effectiveSelectExpr.Source = new SectionExpr(effectiveSelectExpr.Source, skip, take);
+                // 集合查询分支上的分页属于分支自身，整体分页在查询后按 skip/take 截断。
+                effectiveQueryExpr.Skip = 0;
+                effectiveQueryExpr.Take = 0;
             }
             else
             {
-                originalSection.Skip = skip;
-                originalSection.Take = take;
+                effectiveQueryExpr.Skip = skip;
+                effectiveQueryExpr.Take = take;
             }
 
             await using var scope = _scopeFactory.CreateAsyncScope();
             IList items;
             if (resultType is null)
             {
-                items = await InvokeSearchAsDictAsync(scope.ServiceProvider, queryType, effectiveSelectExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
+                items = await InvokeSearchAsDictAsync(scope.ServiceProvider, queryType, effectiveQueryExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
             }
             else
             {
-                items = await InvokeSearchAsAsync(scope.ServiceProvider, queryType, resultType, effectiveSelectExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
+                items = await InvokeSearchAsAsync(scope.ServiceProvider, queryType, resultType, effectiveQueryExpr, request.TableArgs, cancellationToken).ConfigureAwait(false);
             }
-            if (hasNextSelects)
+            if (hasSetBranches)
             {
                 items = SliceItems(items, skip, take);
             }
@@ -544,7 +539,7 @@ namespace LiteOrm.Remote.Server
             if (request.IncludeTotal)
             {
                 var service = ResolveViewService(scope.ServiceProvider, queryType);
-                total = await service.CountAsync(FindFilter(effectiveSelectExpr.Source), request.TableArgs, cancellationToken).ConfigureAwait(false);
+                total = await service.CountAsync(FindFilter(effectiveQueryExpr), request.TableArgs, cancellationToken).ConfigureAwait(false);
             }
 
             var itemsElement = SerializeItemsWithOutputLimit(items);
@@ -558,33 +553,8 @@ namespace LiteOrm.Remote.Server
             };
         }
 
-        private static int CountSelectItems(SelectExpr selectExpr)
-            => (selectExpr.Selects?.Count ?? 0) + (selectExpr.NextSelects?.Sum(CountSelectItems) ?? 0);
-
-        private static SqlSegment? RemoveSection(SqlSegment? segment)
-        {
-            switch (segment)
-            {
-                case null:
-                    return null;
-                case SectionExpr section:
-                    return RemoveSection(section.Source);
-                case GroupByExpr group:
-                    var groupClone = (GroupByExpr)group.Clone();
-                    groupClone.Source = RemoveSection(group.Source);
-                    return groupClone;
-                case HavingExpr having:
-                    var havingClone = (HavingExpr)having.Clone();
-                    havingClone.Source = RemoveSection(having.Source);
-                    return havingClone;
-                case OrderByExpr order:
-                    var orderClone = (OrderByExpr)order.Clone();
-                    orderClone.Source = RemoveSection(order.Source);
-                    return orderClone;
-                default:
-                    return segment;
-            }
-        }
+        private static int CountSelectItems(QueryExpr selectExpr)
+            => (selectExpr.Selects?.Count ?? 0) + (selectExpr.SetBranches?.Sum(CountSelectItems) ?? 0);
 
         private static IList SliceItems(IList items, int skip, int take)
         {
@@ -602,7 +572,7 @@ namespace LiteOrm.Remote.Server
             IServiceProvider serviceProvider,
             Type entityType,
             Type resultType,
-            SelectExpr selectExpr,
+            QueryExpr selectExpr,
             string[]? tableArgs,
             CancellationToken cancellationToken)
         {
@@ -619,7 +589,7 @@ namespace LiteOrm.Remote.Server
         private static async Task<IList> InvokeSearchAsDictAsync(
             IServiceProvider serviceProvider,
             Type entityType,
-            SelectExpr selectExpr,
+            QueryExpr selectExpr,
             string[]? tableArgs,
             CancellationToken cancellationToken)
         {
@@ -636,18 +606,15 @@ namespace LiteOrm.Remote.Server
         {
             while (segment is not null)
             {
-                if (segment is FromExpr from) return from.Where;
-                segment = segment.Source;
-            }
-            return null;
-        }
-
-        private static SectionExpr? FindSection(SqlSegment? segment)
-        {
-            while (segment is not null)
-            {
-                if (segment is SectionExpr section) return section;
-                segment = segment.Source;
+                if (segment is QueryExpr query)
+                {
+                    if (query.Where is not null) return query.Where;
+                    segment = query.Source;
+                }
+                else
+                {
+                    break;
+                }
             }
             return null;
         }

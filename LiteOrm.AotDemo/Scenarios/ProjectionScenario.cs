@@ -21,7 +21,7 @@ namespace LiteOrm.AotDemo.Scenarios
             var orderService = services.GetRequiredService<IAotOrderService>();
 
             DemoOutput.Section("3.1 SearchAs：只取需要的列并投影到自定义类型");
-            var selectExpr = new SelectExpr(
+            var selectExpr = new QueryExpr(
                 Expr.From(typeof(AotOrderView))
                     .OrderBy(Expr.Prop(nameof(AotOrder.Amount)).Desc())
                     .Section(0, 3),

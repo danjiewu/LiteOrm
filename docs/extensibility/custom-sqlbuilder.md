@@ -12,7 +12,7 @@
 
 | 扩展点 | 作用 |
 | --- | --- |
-| `BuildSelectSql` | 自定义查询语句的最终拼装方式。 |
+| `BuildQuerySql` | 自定义查询语句的最终拼装方式。 |
 | `RegisterFunctionSqlHandler` | 注册自定义 SQL 函数翻译。 |
 | 数据源级 `RegisterSqlBuilder(...)` | 将自定义方言绑定到指定数据源。 |
 
@@ -25,7 +25,7 @@ public class Oracle11gBuilder : OracleBuilder
 {
     public readonly static new Oracle11gBuilder Instance = new Oracle11gBuilder();
 
-    public override void BuildSelectSql(ref SqlValueStringBuilder subSelect, ref ValueStringBuilder result, int indent)
+    public override void BuildQuerySql(ref SqlValueStringBuilder subSelect, ref ValueStringBuilder result, int indent)
     {
         // 使用 ROW_NUMBER() OVER(...) 包装分页
     }

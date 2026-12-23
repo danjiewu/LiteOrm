@@ -81,7 +81,7 @@ Paging is the biggest compatibility hotspot.
 | SQLite | `LIMIT take OFFSET skip` |
 | Oracle 11g and earlier | Requires `ROW_NUMBER()` nested subquery; custom `SqlBuilder` needed |
 
-> The Demo project includes [Oracle11gBuilder.cs](https://github.com/danjiewu/LiteOrm/tree/master/LiteOrm.Demo/Demos/Oracle11gBuilder.cs) which extends `OracleBuilder` and overrides `BuildSelectSql` to demonstrate nested paging for Oracle 11g.
+> The Demo project includes [Oracle11gBuilder.cs](https://github.com/danjiewu/LiteOrm/tree/master/LiteOrm.Demo/Demos/Oracle11gBuilder.cs) which extends `OracleBuilder` and overrides `BuildQuerySql` to demonstrate nested paging for Oracle 11g.
 
 Recommended references:
 - [Custom paging](../advanced-topics/custom-paging.en.md)

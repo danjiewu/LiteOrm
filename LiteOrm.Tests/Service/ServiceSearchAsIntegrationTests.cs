@@ -54,7 +54,7 @@ namespace LiteOrm.Tests
             await userService.InsertAsync(new TestUser { Name = "AsNoProj 1", Age = 20, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
             await userService.InsertAsync(new TestUser { Name = "AsNoProj 2", Age = 35, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
 
-            // TResult 推断为 TestUser（Where 后无 Select，走 ToSelectExpr 包装默认列）
+            // TResult 推断为 TestUser（Where 后无 Select，走 ToQueryExpr 包装默认列）
             var result = viewService.SearchAs(Expr.From<TestUser>().Where(u => u.Age >= 30));
 
             Assert.Single(result);
@@ -92,14 +92,14 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task ViewService_SearchAs_SelectExpr_ShouldReturnProjectedList()
+        public async Task ViewService_SearchAs_QueryExpr_ShouldReturnProjectedList()
         {
             var userService = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var viewService = ServiceProvider.GetRequiredService<IEntityViewService<TestUser>>();
             await userService.InsertAsync(new TestUser { Name = "AsExpr 1", Age = 20, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
             await userService.InsertAsync(new TestUser { Name = "AsExpr 2", Age = 30, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
 
-            var selectExpr = new SelectExpr(
+            var selectExpr = new QueryExpr(
                 Expr.From(typeof(TestUser)).Where(Expr.Prop("Name").StartsWith("AsExpr")),
                 Expr.Prop("Name").As("Name"),
                 Expr.Prop("Age").As("Age"));
@@ -111,14 +111,14 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task ViewService_SearchOneAs_SelectExpr_ShouldReturnSingle()
+        public async Task ViewService_SearchOneAs_QueryExpr_ShouldReturnSingle()
         {
             var userService = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var viewService = ServiceProvider.GetRequiredService<IEntityViewService<TestUser>>();
             await userService.InsertAsync(new TestUser { Name = "AsOneExpr 1", Age = 20, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
             await userService.InsertAsync(new TestUser { Name = "AsOneExpr 2", Age = 30, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
 
-            var selectExpr = new SelectExpr(
+            var selectExpr = new QueryExpr(
                 Expr.From(typeof(TestUser)).Where(Expr.Prop("Name") == "AsOneExpr 2"),
                 Expr.Prop("Name").As("Name"),
                 Expr.Prop("Age").As("Age"));
@@ -200,7 +200,7 @@ namespace LiteOrm.Tests
             await userService.InsertAsync(new TestUser { Name = "DictSvc 1", Age = 31, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
             await userService.InsertAsync(new TestUser { Name = "DictSvc 2", Age = 32, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
 
-            var selectExpr = new SelectExpr(
+            var selectExpr = new QueryExpr(
                 Expr.From(typeof(TestUser)).Where(Expr.Prop("Name").StartsWith("DictSvc")),
                 Expr.Prop("Name").As("UserName"),
                 Expr.Prop("Age").As("UserAge"));
@@ -210,7 +210,7 @@ namespace LiteOrm.Tests
             Assert.Equal(31, Convert.ToInt32(row["UserAge"]));
             Assert.Equal("DictSvc 1", row["USERNAME"]);
 
-            var one = viewService.SearchOneAsDict(new SelectExpr(
+            var one = viewService.SearchOneAsDict(new QueryExpr(
                 Expr.From(typeof(TestUser)).Where(Expr.Prop("Name") == "DictSvc 2"),
                 Expr.Prop("Name").As("UserName"),
                 Expr.Prop("Age").As("UserAge")));
@@ -218,7 +218,7 @@ namespace LiteOrm.Tests
             Assert.Equal("DictSvc 2", one["UserName"]);
             Assert.Equal(32, Convert.ToInt32(one["UserAge"]));
 
-            var missing = viewService.SearchOneAsDict(new SelectExpr(
+            var missing = viewService.SearchOneAsDict(new QueryExpr(
                 Expr.From(typeof(TestUser)).Where(Expr.Prop("Name") == "DictSvc Missing"),
                 Expr.Prop("Name").As("UserName")));
             Assert.Null(missing);
@@ -232,7 +232,7 @@ namespace LiteOrm.Tests
             await userService.InsertAsync(new TestUser { Name = "DictAsync 1", Age = 41, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
             await userService.InsertAsync(new TestUser { Name = "DictAsync 2", Age = 42, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
 
-            var selectExpr = new SelectExpr(
+            var selectExpr = new QueryExpr(
                 Expr.From(typeof(TestUser)).Where(Expr.Prop("Name").StartsWith("DictAsync")),
                 Expr.Prop("Name").As("UserName"),
                 Expr.Prop("Age").As("UserAge"));
@@ -241,7 +241,7 @@ namespace LiteOrm.Tests
             var row = Assert.Single(rows, r => Equals(r["UserName"], "DictAsync 2"));
             Assert.Equal(42, Convert.ToInt32(row["UserAge"]));
 
-            var one = await viewService.SearchOneAsDictAsync(new SelectExpr(
+            var one = await viewService.SearchOneAsDictAsync(new QueryExpr(
                 Expr.From(typeof(TestUser)).Where(Expr.Prop("Name") == "DictAsync 1"),
                 Expr.Prop("Name").As("UserName"),
                 Expr.Prop("Age").As("UserAge")), cancellationToken: TestContext.Current.CancellationToken);
@@ -249,7 +249,7 @@ namespace LiteOrm.Tests
             Assert.Equal("DictAsync 1", one["UserName"]);
             Assert.Equal(41, Convert.ToInt32(one["UserAge"]));
 
-            var missing = await viewService.SearchOneAsDictAsync(new SelectExpr(
+            var missing = await viewService.SearchOneAsDictAsync(new QueryExpr(
                 Expr.From(typeof(TestUser)).Where(Expr.Prop("Name") == "DictAsync Missing"),
                 Expr.Prop("Name").As("UserName")), cancellationToken: TestContext.Current.CancellationToken);
             Assert.Null(missing);

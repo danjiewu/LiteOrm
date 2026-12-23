@@ -64,7 +64,7 @@ namespace LiteOrm.CodeGen
         /// <returns>包含 SQL 语句文本和对应参数集合的 <see cref="PreparedSql"/>。</returns>
         public PreparedSql ToSql(Expr expr)
         {     
-            bool isFull = expr is UpdateExpr || expr is DeleteExpr || expr is SelectExpr;
+            bool isFull = expr is UpdateExpr || expr is DeleteExpr || expr is QueryExpr;
             var context = CreateSqlBuildContext(!isFull);
             return expr.ToPreparedSql(context);
         }

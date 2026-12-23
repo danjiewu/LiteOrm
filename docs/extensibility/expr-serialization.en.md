@@ -4,7 +4,7 @@ LiteOrm's `ExprJsonConverter` emits the **minimal format** by default: binary op
 
 For learning, this order works well:
 
-1. start with the core markers such as `#`, `@`, `$from`, and `$fn`
+1. start with the core markers such as `#`, `@`, `$query`, and `$fn`
 2. move to the common expression examples to see how properties, values, logic expressions, and SQL segments compose
 3. finish with the complete query example so the whole chain becomes clear
 
@@ -24,7 +24,7 @@ For learning, this order works well:
 | `\|` | Logical OR | `{"\|": [...]}` |
 | `!` | Logical NOT | `{"!": <expr>}` |
 | `$fn` / `$agg` | Regular function / aggregate function | `{"$fn": ["SUM", {"#": "Price"}]}`, `{"$agg": ["COUNT", {"#": "Id"}]}` |
-| `$from` / `$orderBy` / `$section` / `$table` / `$join` / `$group` / `$having` / `$select` etc. | SqlSegment query-structure segments (shape unchanged) | `{"$from": {"$table": "..."}, "where": {...}}` |
+| `$query` / `$table` / `$join` / `$cte` etc. | Query and data-source segments | `{"$query": {"$table": "..."}, "where": {...}, "selects": [...]}` |
 | Other `$`-marked special expressions | GenericSql, Unary, ValueSet, etc. (shape unchanged) | `{"$": "sql", "key": "DeptSubTree", "arg": {"@": 1001}}` |
 
 > `$const` is only for dictionary constants, so keys inside a dictionary are not mistaken for expression markers. Scalars and arrays are written bare, while typed values such as `DateTime` use `$datetime` and similar type markers.
@@ -85,20 +85,15 @@ Example:
 | `And` | Logic AND expression group | `{"&": [...]}` |
 | `Delete` | Delete segment, represents DELETE | `$delete` |
 | `Foreign` | Foreign-key EXISTS expression | `{"$":"foreign",...}` |
-| `From` | From segment, represents a data source | `$from` |
 | `Function` | Function call expression | Regular function `{"$fn":[FunctionName,args...]}`; aggregate function `{"$agg":[FunctionName,args...]}` |
 | `GenericSql` | SQL fragment generated via delegate or registration | `{"$":"sql","key":...,"arg":...}` |
-| `GroupBy` | Group-by segment, represents GROUP BY | `$group` |
-| `Having` | Having segment, represents HAVING | `$having` |
 | `Lambda` | Lambda will be parsed into internal expressions | - |
 | `LogicBinary` | Logic binary expression (comparisons) | `{"==":[Left,Right]}`, `{"!=":[...]}`, `{">=":[...]}`, `{"in":[...]}`... |
 | `Not` | Logic NOT expression | `{"!": <expr>}` |
 | `Or` | Logic OR expression group | `{"\|": [...]}` |
-| `OrderBy` | Order-by segment, represents ORDER BY | `$orderBy` |
 | `OrderByItem` | ORDER BY item | Inline `{"field":...,"asc":bool}` |
 | `Property` | Property (column) reference expression | `{"#": "Name"}` |
-| `Section` | Pagination segment, represents LIMIT/OFFSET | `$section` |
-| `Select` | Select segment, represents a SELECT query | `$select` |
+| `Query` | Query block, represents a single SELECT query | `$query` |
 | `SelectItem` | Select item, for SELECT column definition | Inline `{"alias":...,"value":...}` |
 | `Table` | Table segment, represents a single table or subquery | `$table` |
 | `TableJoin` | Table join segment, represents a JOIN clause | `$join` |
@@ -218,9 +213,7 @@ Constant scalars are written bare (for example `{"==": [{"#": "Age"}, 18]}`), wh
 
 ### 2.8 SQL Segment (SqlSegment)
 
-This is usually the hardest part to read because `From -> OrderBy -> Section` is nested layer by layer. Read the outer marker first, then inspect its `Source` and sibling properties.
-
-The outer shape of SqlSegment fragments such as `$from` / `$orderBy` / `$section` / `$table` / `$join` is unchanged.
+`QueryExpr` is a single query block. All clauses sit at the same level as the `$query` marker, whose value is the data source (table, subquery, CTE, or `null`).
 
 **TableExpr:**
 
@@ -238,13 +231,13 @@ The outer shape of SqlSegment fragments such as `$from` / `$orderBy` / `$section
 }
 ```
 
-**Note:** `FromExpr` uses `$from` as its marker and contains `TableExpr` (`$table`), `joins`, and `where`.
+**Note:** `QueryExpr` uses `$query` as its marker; the value of `$query` is the data source (`TableExpr`, subquery, or CTE), and query clauses sit at the same level.
 
-**FromExpr:**
+**QueryExpr:**
 
 ```json
 {
-  "$from": {
+  "$query": {
     "$table": "LiteOrm.Tests.Models.TestUser",
     "tableArgs": ["2024", "01"],
     "alias": "u"
@@ -255,17 +248,23 @@ The outer shape of SqlSegment fragments such as `$from` / `$orderBy` / `$section
       {"==": [{"#": "Status"}, {"@": "Pending"}]},
       {">=": [{"#": "TotalAmount"}, {"@": 300}]}
     ]
-  }
+  },
+  "groupBys": [],
+  "having": null,
+  "orderBys": [{"field": {"#": "CreatedTime"}, "asc": false}],
+  "skip": 0,
+  "take": 10,
+  "selects": [{"alias": "Name", "value": {"#": "Name"}}]
 }
 ```
 
 ### 2.9 WHERE Condition
 
-`where` is a property of `FromExpr`, at the same level as `$from` and `joins`; there is no separate `$where` segment:
+`where` is a property of `QueryExpr`, at the same level as `$query` and `joins`; there is no separate `$where` segment:
 
 ```json
 {
-  "$from": {"$table": "LiteOrm.Tests.Models.TestUser"},
+  "$query": {"$table": "LiteOrm.Tests.Models.TestUser"},
   "where": {
     "&": [
       {"==": [{"#": "Status"}, {"@": "Pending"}]},
@@ -275,15 +274,13 @@ The outer shape of SqlSegment fragments such as `$from` / `$orderBy` / `$section
 }
 ```
 
-When no table is specified, `$from` may be omitted or written as `null` and is filled from the entity type.
+When no table is specified, write `$query` as `null` and it is filled from the entity type.
 
-### 2.10 ORDER BY Expression (OrderByExpr)
+### 2.10 ORDER BY Expression (QueryExpr)
 
 ```json
 {
-  "$orderBy": {
-    "$from": {"$table": "LiteOrm.Tests.Models.TestUser"}
-  },
+  "$query": {"$table": "LiteOrm.Tests.Models.TestUser"},
   "orderBys": [
     {"field": {"#": "TotalAmount"}, "asc": false},
     {"field": {"#": "CreatedTime"}, "asc": false}
@@ -291,19 +288,15 @@ When no table is specified, `$from` may be omitted or written as `null` and is f
 }
 ```
 
-### 2.11 Section Expression (SectionExpr)
+### 2.11 Section Expression (QueryExpr)
 
 ```json
 {
-  "$section": {
-    "$orderBy": {
-      "$from": {"$table": "LiteOrm.Tests.Models.TestUser"},
-      "where": {"==": [{"#": "Status"}, {"@": "Pending"}]}
-    },
-    "orderBys": [
-      {"field": {"#": "CreatedTime"}, "asc": false}
-    ]
-  },
+  "$query": {"$table": "LiteOrm.Tests.Models.TestUser"},
+  "where": {"==": [{"#": "Status"}, {"@": "Pending"}]},
+  "orderBys": [
+    {"field": {"#": "CreatedTime"}, "asc": false}
+  ],
   "skip": 0,
   "take": 10
 }
@@ -313,22 +306,18 @@ When no table is specified, `$from` may be omitted or written as `null` and is f
 
 ```json
 {
-  "$section": {
-    "$orderBy": {
-      "$from": {"$table": "LiteOrm.Tests.Models.TestUser"},
-      "where": {
-        "&": [
-          {"==": [{"#": "Status"}, {"@": "Pending"}]},
-          {">=": [{"#": "TotalAmount"}, {"@": 300}]},
-          {"contains": [{"#": "DepartmentName"}, {"@": "Operations"}]}
-        ]
-      },
-      "orderBys": [
-        {"field": {"#": "TotalAmount"}, "asc": false},
-        {"field": {"#": "CreatedTime"}, "asc": false}
-      ]
-    }
+  "$query": {"$table": "LiteOrm.Tests.Models.TestUser"},
+  "where": {
+    "&": [
+      {"==": [{"#": "Status"}, {"@": "Pending"}]},
+      {">=": [{"#": "TotalAmount"}, {"@": 300}]},
+      {"contains": [{"#": "DepartmentName"}, {"@": "Operations"}]}
+    ]
   },
+  "orderBys": [
+    {"field": {"#": "TotalAmount"}, "asc": false},
+    {"field": {"#": "CreatedTime"}, "asc": false}
+  ],
   "skip": 0,
   "take": 5
 }
@@ -378,15 +367,10 @@ Formats from earlier versions are supported for compatibility with historical da
 | `GenericSql` | `{"$":"sql","key":...,"arg":...}` | Same (format unchanged) |
 | `ValueSet` | `{"$":"set","list":[...]}` | `{"$":"set","joinType":"List","items":[...]}` |
 | `Foreign` | `{"$":"foreign",...}` | Same (format unchanged) |
-| `From` | `{"$from": <Source>, "joins":[...], "where":...}` | `{"$":"from","source": <Source>, "joins":[...]}` |
 | `Table` | `{"$table":"Type.Name","alias":...,"tableArgs":[...]}` | `{"$":"table","type":"Type.Name","alias":...}` |
 | `TableJoin` | `{"$join": <Table>, "on":..., "joinType":...}` | `{"$":"join","source":...,"on":...,"joinType":...}` |
-| `OrderBy` | `{"$orderBy": <Source>, "orderBys":[{"field":...,"asc":bool}]}` | `{"$":"orderby","source":...,"orderBys":[...]}` |
 | `OrderByItem` | Inline `{"field":...,"asc":bool}` | `{"$":"orderbyitem","field":...,"asc":bool}` |
-| `GroupBy` | `{"$group": <Source>, "groupBys":[...]}` | `{"$":"group","source":...,"groupBys":[...]}` |
-| `Having` | `{"$having": <Source>, "having":...}` | `{"$":"having","source":...,"having":...}` |
-| `Section` | `{"$section": <Source>, "skip":0, "take":10}` | `{"$":"section","source":...,"skip":0,"take":10}` |
-| `Select` | `{"$select": <Source>, "selects":[...]}` | `{"$":"select","source":...,"selects":[...]}` |
+| `Query` | `{"$query": <Source>, "joins":[...], "where":..., "groupBys":[...], "having":..., "orderBys":[...], "skip":0, "take":10, "selects":[...], "setBranches":[...], "setOperator":"UnionAll", "alias":...}` | Current format only |
 | `SelectItem` | Inline `{"alias":...,"value":...}` | `{"$":"selectitem","alias":...,"value":...}` |
 | `Delete` | `{"$delete": <Table>, "where":...}` | `{"$":"delete",...}` |
 | `Update` | `{"$update": <Table>, "sets":[...], "where":...}` | `{"$":"update",...}` |

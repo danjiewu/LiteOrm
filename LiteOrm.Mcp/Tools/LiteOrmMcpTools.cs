@@ -382,17 +382,17 @@ namespace LiteOrm.Mcp
             yield return new LiteOrmMcpToolDefinition
             {
                 Name = "liteorm_query_dynamic",
-                Description = "Execute a dynamic projection query from a SelectExpr JSON. $table/source may be omitted to default to the query type resolved from 'entity' (view type preferred). Returns dictionary rows keyed by column name/alias via SearchAsDict when resultType is omitted, blank, or not an internal basic scalar type. Only basic scalar result types are supported (C# aliases like string/int, System.* names like Int32/DateTime, or CLR full names); scalar projection requires exactly one selected column. Results are bounded by server MaxRows, MaxSelectItems, and MaxOutputCharacters.",
+                Description = "Execute a dynamic projection query from a QueryExpr JSON. $table/source may be omitted to default to the query type resolved from 'entity' (view type preferred). Returns dictionary rows keyed by column name/alias via SearchAsDict when resultType is omitted, blank, or not an internal basic scalar type. Only basic scalar result types are supported (C# aliases like string/int, System.* names like Int32/DateTime, or CLR full names); scalar projection requires exactly one selected column. Results are bounded by server MaxRows, MaxSelectItems, and MaxOutputCharacters.",
                 InputSchema = Schema(
                     ("entity", Str("Entity name"), true),
-                    ("selectExpr", JsonOrString("Complete SelectExpr JSON (object or JSON string) including source, filter, ordering, paging, and selected columns"), true),
+                    ("selectExpr", JsonOrString("Complete QueryExpr JSON (object or JSON string) including source, filter, ordering, paging, and selected columns"), true),
                     ("resultType", Str("Optional scalar result type for SearchAs projection: basic type alias (e.g. string, int), System.* name, or CLR full name; omit, leave blank, or pass any other value to read rows as dictionaries (SearchAsDict)"), false),
                     ("tableArgs", StrArray("Sharding table name arguments"), false),
-                    ("includeTotal", Bool("Whether to also return the total count matching the SelectExpr Where condition"), false)),
+                    ("includeTotal", Bool("Whether to also return the total count matching the QueryExpr Where condition"), false)),
                 Handler = async (ctx, ct) => await gateway.QueryDynamicEntitiesAsync(new DynamicQueryRequest
                 {
                     Entity = ctx.Arguments.RequireString("entity"),
-                    SelectExpr = ctx.Arguments.GetSelectExpr("selectExpr") ?? throw new LiteOrmMcpValidationException("selectExpr", "Argument 'selectExpr' is required."),
+                    QueryExpr = ctx.Arguments.GetQueryExpr("selectExpr") ?? throw new LiteOrmMcpValidationException("selectExpr", "Argument 'selectExpr' is required."),
                     ResultType = ctx.Arguments.GetString("resultType"),
                     TableArgs = ctx.Arguments.GetStringArray("tableArgs"),
                     IncludeTotal = ctx.Arguments.GetBool("includeTotal"),

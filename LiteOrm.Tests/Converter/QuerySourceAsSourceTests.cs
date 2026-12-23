@@ -47,7 +47,7 @@ namespace LiteOrm.Common.UnitTests
 
             QuerySource<TestUser> source = ordered.AsSource();
 
-            Assert.IsType<OrderByExpr>(source.GetQueryExpr());
+            Assert.IsType<QueryExpr>(source.GetQueryExpr());
             // 取数仍然需要执行器
             Assert.Throws<InvalidOperationException>(() => source.ToList());
         }

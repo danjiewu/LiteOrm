@@ -146,12 +146,11 @@ namespace LiteOrm.Common.UnitTests
         [InlineData(ExprType.And, true)]
         [InlineData(ExprType.Or, true)]
         [InlineData(ExprType.Not, true)]
-        [InlineData(ExprType.From, true)]
-        [InlineData(ExprType.OrderBy, true)]
+        [InlineData(ExprType.Query, true)]
         [InlineData(ExprType.OrderByItem, true)]
-        [InlineData(ExprType.Section, true)]
+        [InlineData(ExprType.Table, false)]
         [InlineData(ExprType.Function, false)]
-        [InlineData(ExprType.Select, false)]
+        [InlineData(ExprType.SelectItem, false)]
         public void Validate_MinimumValidator_ValidatesCorrectly(ExprType nodeExprType, bool expectedResult)
         {
             // Arrange
@@ -172,12 +171,12 @@ namespace LiteOrm.Common.UnitTests
         [InlineData(ExprType.Value, true)]
         [InlineData(ExprType.Property, true)]
         [InlineData(ExprType.Function, true)]
-        [InlineData(ExprType.Select, true)]
-        [InlineData(ExprType.From, true)]
-        [InlineData(ExprType.GroupBy, true)]
-        [InlineData(ExprType.OrderBy, true)]
+        [InlineData(ExprType.Query, true)]
+        [InlineData(ExprType.OrderByItem, true)]
+        [InlineData(ExprType.SelectItem, true)]
         [InlineData(ExprType.Table, true)]
         [InlineData(ExprType.TableJoin, true)]
+        [InlineData(ExprType.CommonTable, true)]
         [InlineData(ExprType.Update, false)]
         [InlineData(ExprType.Delete, false)]
         public void Validate_QueryValidator_ValidatesCorrectly(ExprType nodeExprType, bool expectedResult)
@@ -293,7 +292,7 @@ namespace LiteOrm.Common.UnitTests
             var allowedTypes = validator.AllowedTypes;
 
             // Assert
-            Assert.DoesNotContain(ExprType.Select, allowedTypes);
+            Assert.DoesNotContain(ExprType.SelectItem, allowedTypes);
             Assert.DoesNotContain(ExprType.Table, allowedTypes);
             Assert.DoesNotContain(ExprType.Function, allowedTypes);
         }
@@ -309,7 +308,7 @@ namespace LiteOrm.Common.UnitTests
 
             // Assert
             Assert.NotNull(allowedTypes);
-            Assert.Equal(12, allowedTypes.Count);
+            Assert.Equal(10, allowedTypes.Count);
             Assert.Contains(ExprType.Value, allowedTypes);
             Assert.Contains(ExprType.Property, allowedTypes);
             Assert.Contains(ExprType.Unary, allowedTypes);
@@ -318,10 +317,8 @@ namespace LiteOrm.Common.UnitTests
             Assert.Contains(ExprType.And, allowedTypes);
             Assert.Contains(ExprType.Or, allowedTypes);
             Assert.Contains(ExprType.Not, allowedTypes);
-            Assert.Contains(ExprType.From, allowedTypes);
-            Assert.Contains(ExprType.OrderBy, allowedTypes);
+            Assert.Contains(ExprType.Query, allowedTypes);
             Assert.Contains(ExprType.OrderByItem, allowedTypes);
-            Assert.Contains(ExprType.Section, allowedTypes);
         }
 
         /// <summary>
@@ -334,7 +331,7 @@ namespace LiteOrm.Common.UnitTests
             var allowedTypes = ExprValidator.CreateMinimum().AllowedTypes;
 
             // Assert
-            Assert.DoesNotContain(ExprType.Select, allowedTypes);
+            Assert.DoesNotContain(ExprType.SelectItem, allowedTypes);
             Assert.DoesNotContain(ExprType.Table, allowedTypes);
             Assert.DoesNotContain(ExprType.Function, allowedTypes);
         }
@@ -350,7 +347,7 @@ namespace LiteOrm.Common.UnitTests
 
             // Assert
             Assert.NotNull(allowedTypes);
-            Assert.Equal(20, allowedTypes.Count);
+            Assert.Equal(16, allowedTypes.Count);
             Assert.Contains(ExprType.Value, allowedTypes);
             Assert.Contains(ExprType.Property, allowedTypes);
             Assert.Contains(ExprType.Unary, allowedTypes);
@@ -359,17 +356,14 @@ namespace LiteOrm.Common.UnitTests
             Assert.Contains(ExprType.And, allowedTypes);
             Assert.Contains(ExprType.Or, allowedTypes);
             Assert.Contains(ExprType.Not, allowedTypes);
-            Assert.Contains(ExprType.From, allowedTypes);
-            Assert.Contains(ExprType.GroupBy, allowedTypes);
-            Assert.Contains(ExprType.OrderBy, allowedTypes);
+            Assert.Contains(ExprType.Query, allowedTypes);
             Assert.Contains(ExprType.OrderByItem, allowedTypes);
-            Assert.Contains(ExprType.Section, allowedTypes);
-            Assert.Contains(ExprType.Select, allowedTypes);
             Assert.Contains(ExprType.SelectItem, allowedTypes);
             Assert.Contains(ExprType.GenericSql, allowedTypes);
             Assert.Contains(ExprType.Function, allowedTypes);
             Assert.Contains(ExprType.Table, allowedTypes);
             Assert.Contains(ExprType.TableJoin, allowedTypes);
+            Assert.Contains(ExprType.CommonTable, allowedTypes);
         }
 
         /// <summary>
@@ -527,16 +521,7 @@ namespace LiteOrm.Common.UnitTests
         public void Constructor_AllEnumValues_StoresAllTypes()
         {
             // Arrange
-            var allTypes = new[]
-            {
-                ExprType.Table, ExprType.TableJoin, ExprType.From, ExprType.Select,
-                ExprType.SelectItem, ExprType.OrderByItem, ExprType.Function, ExprType.Foreign,
-                ExprType.Lambda, ExprType.LogicBinary, ExprType.And, ExprType.Or,
-                ExprType.Not, ExprType.ValueBinary, ExprType.ValueSet, ExprType.Unary,
-                ExprType.Property, ExprType.Value, ExprType.GenericSql, ExprType.Update,
-                ExprType.Delete, ExprType.GroupBy, ExprType.OrderBy,
-                ExprType.Having, ExprType.Section
-            };
+            var allTypes = (ExprType[])Enum.GetValues(typeof(ExprType));
 
             // Act
             var validator = new ExprTypeValidator(allTypes);
@@ -557,17 +542,17 @@ namespace LiteOrm.Common.UnitTests
         {
             // Arrange & Act
             var validator = new ExprTypeValidator(
-                ExprType.Select,
-                ExprType.From,
-                ExprType.Select,
-                ExprType.OrderBy,
-                ExprType.From);
+                ExprType.Query,
+                ExprType.Table,
+                ExprType.Query,
+                ExprType.SelectItem,
+                ExprType.Table);
 
             // Assert
             Assert.Equal(3, validator.AllowedTypes.Count);
-            Assert.Contains(ExprType.Select, validator.AllowedTypes);
-            Assert.Contains(ExprType.From, validator.AllowedTypes);
-            Assert.Contains(ExprType.OrderBy, validator.AllowedTypes);
+            Assert.Contains(ExprType.Query, validator.AllowedTypes);
+            Assert.Contains(ExprType.Table, validator.AllowedTypes);
+            Assert.Contains(ExprType.SelectItem, validator.AllowedTypes);
         }
 
         /// <summary>
@@ -583,7 +568,7 @@ namespace LiteOrm.Common.UnitTests
 
             yield return new object[]
             {
-                new[] { ExprType.Select, ExprType.From, ExprType.OrderBy },
+                new[] { ExprType.Query, ExprType.Table, ExprType.SelectItem },
                 3
             };
 

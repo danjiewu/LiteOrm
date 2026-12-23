@@ -137,7 +137,12 @@ namespace LiteOrm
         /// <returns>值结果对象，可通过GetValue()和GetValueAsync()获取结果</returns>
         public virtual ValueResult<int> Count(Expr expr)
         {
-            var selectExpr = new SelectExpr(expr.ToSource<T>(), Expr.Aggregate("Count", Expr.Const(1)));
+            QueryExpr query = expr.ToSource<T>();
+            var countItem = new SelectItemExpr(Expr.Aggregate("Count", Expr.Const(1)));
+            QueryExpr selectExpr = query.SetBranches.Count > 0
+                ? new QueryExpr { Source = query, Selects = new List<SelectItemExpr> { countItem } }
+                : query;
+            if (selectExpr == query) query.Selects = new List<SelectItemExpr> { countItem };
             var prepared = selectExpr.ToPreparedSql(CreateSqlBuildContext());
             return new ValueResult<int>(this, prepared);
         }
@@ -189,7 +194,12 @@ namespace LiteOrm
         /// <returns>值结果对象，可通过GetValue()和GetValueAsync()获取结果</returns>
         public virtual ValueResult<bool> Exists(Expr expr)
         {
-            var selectExpr = new SelectExpr(expr.ToSource<T>(), Expr.Const(1));
+            QueryExpr query = expr.ToSource<T>();
+            var existsItem = new SelectItemExpr(Expr.Const(1));
+            QueryExpr selectExpr = query.SetBranches.Count > 0
+                ? new QueryExpr { Source = query, Selects = new List<SelectItemExpr> { existsItem } }
+                : query;
+            if (selectExpr == query) query.Selects = new List<SelectItemExpr> { existsItem };
             var prepared = selectExpr.ToPreparedSql(CreateSqlBuildContext());
             return new ValueResult<bool>(this, prepared, (obj) => obj != null);
         }
@@ -202,7 +212,7 @@ namespace LiteOrm
         /// <returns>符合条件的对象集合。</returns>
         public virtual EnumerableResult<T> Search(Expr? expr = null)
         {
-            expr = ToSelectExpr(expr!);
+            expr = ToQueryExpr(expr!);
             var prepared = expr.ToPreparedSql(CreateSqlBuildContext());
             return new EnumerableResult<T>(this, prepared, DataReaderConverter.GetConverterByTable<T>(SqlBuilder));
         }
@@ -215,7 +225,7 @@ namespace LiteOrm
         public virtual EnumerableResult<T> Search(Expression<Func<IQueryable<T>, IQueryable<T>>> expr)
         {
             var seg = LambdaExprConverter.ToSqlSegment(expr);
-            seg = ToSelectExpr(seg);
+            seg = ToQueryExpr(seg);
             var prepared = seg.ToPreparedSql(CreateSqlBuildContext());
             return new EnumerableResult<T>(this, prepared, DataReaderConverter.GetConverterByTable<T>(SqlBuilder));
         }
@@ -227,9 +237,9 @@ namespace LiteOrm
         /// <param name="selectExpr">SELECT 表达式。</param>
         /// <param name="readerFunc">读取器转换函数，为 null 时使用默认转换。</param>
         /// <returns>自定义类型的集合。</returns>
-        public virtual EnumerableResult<TResult> SearchAs<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(SelectExpr selectExpr, Func<AutoLockDataReader, TResult>? readerFunc = null)
+        public virtual EnumerableResult<TResult> SearchAs<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(QueryExpr selectExpr, Func<AutoLockDataReader, TResult>? readerFunc = null)
         {
-            selectExpr = ToSelectExpr(selectExpr);
+            selectExpr = ToQueryExpr(selectExpr);
             var prepared = selectExpr.ToPreparedSql(CreateSqlBuildContext());
             return new EnumerableResult<TResult>(this, prepared, readerFunc);
         }
@@ -239,9 +249,9 @@ namespace LiteOrm
         /// </summary>
         /// <param name="selectExpr">SELECT 表达式。</param>
         /// <returns>每行一个按列名/别名作为 key 的字典集合。</returns>
-        public virtual EnumerableResult<Dictionary<string, object?>> SearchAsDict(SelectExpr selectExpr)
+        public virtual EnumerableResult<Dictionary<string, object?>> SearchAsDict(QueryExpr selectExpr)
         {
-            selectExpr = ToSelectExpr(selectExpr);
+            selectExpr = ToQueryExpr(selectExpr);
             var prepared = selectExpr.ToPreparedSql(CreateSqlBuildContext());
             return new EnumerableResult<Dictionary<string, object?>>(this, prepared, DataReaderConverter.CreateDictionaryRowReader());
         }
@@ -256,7 +266,7 @@ namespace LiteOrm
         public virtual EnumerableResult<TResult> SearchAs<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>(Expression<Func<IQueryable<T>, IQueryable<TResult>>> expr, Func<AutoLockDataReader, TResult>? readerFunc = null)
         {
             var seg = LambdaExprConverter.ToSqlSegment(expr);
-            seg = ToSelectExpr(seg);
+            seg = ToQueryExpr(seg);
             var prepared = seg.ToPreparedSql(CreateSqlBuildContext());
             return new EnumerableResult<TResult>(this, prepared, readerFunc);
         }
@@ -276,8 +286,9 @@ namespace LiteOrm
 
             SqlSegment segment = QuerySourceExprConverter.ToExpr(query);
             EnsureQueryRootType(segment);
-            bool mapAsEntity = typeof(TResult) == ObjectType && segment is not SelectExpr;
-            SelectExpr selectExpr = segment as SelectExpr ?? ToSelectExpr(segment);
+            bool hasExplicitSelect = segment is QueryExpr q && (q.Selects.Count > 0 || q.SetBranches.Count > 0);
+            bool mapAsEntity = typeof(TResult) == ObjectType && !hasExplicitSelect;
+            QueryExpr selectExpr = ToQueryExpr(segment);
             var prepared = selectExpr.ToPreparedSql(CreateSqlBuildContext());
             readerFunc ??= mapAsEntity ? DataReaderConverter.GetConverterByTable<TResult>(SqlBuilder) : null;
             return new EnumerableResult<TResult>(this, prepared, readerFunc);
@@ -302,10 +313,11 @@ namespace LiteOrm
         {
             EnsureQueryRootType(query);
 
-            // 未显式 Select 时 ToSelectExpr 会用全列补齐，此时 TResult 是实体，必须按列位置映射；
+            // 未显式 Select 时 ToQueryExpr 会用全列补齐，此时 TResult 是实体，必须按列位置映射；
             // 按列名映射（GetConverterBySchema）在 [Column("USER_NAME")] Name 这类映射上会失配
-            bool mapAsEntity = typeof(TResult) == ObjectType && query is not SelectExpr;
-            SelectExpr selectExpr = ToSelectExpr(query);
+            bool hasExplicitSelect = query is QueryExpr q && (q.Selects.Count > 0 || q.SetBranches.Count > 0);
+            bool mapAsEntity = typeof(TResult) == ObjectType && !hasExplicitSelect;
+            QueryExpr selectExpr = ToQueryExpr(query);
             PreparedSql prepared = selectExpr.ToPreparedSql(CreateSqlBuildContext());
             Func<AutoLockDataReader, TResult>? readerFunc =
                 mapAsEntity ? DataReaderConverter.GetConverterByTable<TResult>(SqlBuilder) : null;

@@ -124,14 +124,14 @@ namespace LiteOrm.Tests
 
         #endregion
 
-        #region ExprType.From - FromExpr
+        #region ExprType.From - QueryExpr
 
         [Fact]
-        public void FromExpr_Tests()
+        public void QueryExpr_Tests()
         {
-            var f1 = new FromExpr(typeof(TestUser));
-            var f2 = new FromExpr(typeof(TestUser));
-            var f3 = new FromExpr(typeof(TestDepartment));
+            var f1 = new QueryExpr(typeof(TestUser));
+            var f2 = new QueryExpr(typeof(TestUser));
+            var f3 = new QueryExpr(typeof(TestDepartment));
 
             Assert.True(f1.Equals(f2));
             Assert.False(f1.Equals(f3));
@@ -139,11 +139,11 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public void FromExpr_WithAlias_Tests()
+        public void QueryExpr_WithAlias_Tests()
         {
-            var f1 = new FromExpr(typeof(TestUser)) { Source = new TableExpr(typeof(TestUser)) { Alias = "u" } };
-            var f2 = new FromExpr(typeof(TestUser)) { Source = new TableExpr(typeof(TestUser)) { Alias = "u" } };
-            var f3 = new FromExpr(typeof(TestUser)) { Source = new TableExpr(typeof(TestUser)) { Alias = "t" } };
+            var f1 = new QueryExpr(typeof(TestUser)) { Source = new TableExpr(typeof(TestUser)) { Alias = "u" } };
+            var f2 = new QueryExpr(typeof(TestUser)) { Source = new TableExpr(typeof(TestUser)) { Alias = "u" } };
+            var f3 = new QueryExpr(typeof(TestUser)) { Source = new TableExpr(typeof(TestUser)) { Alias = "t" } };
 
             Assert.True(f1.Equals(f2));
             Assert.False(f1.Equals(f3));
@@ -151,11 +151,11 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public void FromExpr_WithTableArgs_Tests()
+        public void QueryExpr_WithTableArgs_Tests()
         {
-            var f1 = new FromExpr(new TableExpr(typeof(TestUser)) { TableArgs = new[] { "arg1" } });
-            var f2 = new FromExpr(new TableExpr(typeof(TestUser)) { TableArgs = new[] { "arg1" } });
-            var f3 = new FromExpr(new TableExpr(typeof(TestUser)) { TableArgs = new[] { "arg2" } });
+            var f1 = new QueryExpr(new TableExpr(typeof(TestUser)) { TableArgs = new[] { "arg1" } });
+            var f2 = new QueryExpr(new TableExpr(typeof(TestUser)) { TableArgs = new[] { "arg1" } });
+            var f3 = new QueryExpr(new TableExpr(typeof(TestUser)) { TableArgs = new[] { "arg2" } });
 
             Assert.True(f1.Equals(f2));
             Assert.False(f1.Equals(f3));
@@ -164,15 +164,15 @@ namespace LiteOrm.Tests
 
         #endregion
 
-        #region ExprType.Select - SelectExpr
+        #region Query Select projection
 
         [Fact]
-        public void SelectExpr_Tests()
+        public void QueryExpr_Select_Tests()
         {
-            var from = new FromExpr(typeof(TestUser));
-            var s1 = new SelectExpr(from, Expr.Prop("Id"), Expr.Prop("Name"));
-            var s2 = new SelectExpr(from, Expr.Prop("Id"), Expr.Prop("Name"));
-            var s3 = new SelectExpr(from, Expr.Prop("Id"), Expr.Prop("Age"));
+            var from = new QueryExpr(typeof(TestUser));
+            var s1 = new QueryExpr(from, Expr.Prop("Id"), Expr.Prop("Name"));
+            var s2 = new QueryExpr(from, Expr.Prop("Id"), Expr.Prop("Name"));
+            var s3 = new QueryExpr(from, Expr.Prop("Id"), Expr.Prop("Age"));
 
             Assert.True(s1.Equals(s2));
             Assert.False(s1.Equals(s3));
@@ -181,12 +181,12 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public void SelectExpr_WithAlias_Tests()
+        public void QueryExpr_SelectWithAlias_Tests()
         {
-            var from = new FromExpr(typeof(TestUser));
-            var s1 = new SelectExpr(from, Expr.Prop("Id").As("UserId"));
-            var s2 = new SelectExpr(from, Expr.Prop("Id").As("UserId"));
-            var s3 = new SelectExpr(from, Expr.Prop("Id").As("Id"));
+            var from = new QueryExpr(typeof(TestUser));
+            var s1 = new QueryExpr(from, Expr.Prop("Id").As("UserId"));
+            var s2 = new QueryExpr(from, Expr.Prop("Id").As("UserId"));
+            var s3 = new QueryExpr(from, Expr.Prop("Id").As("Id"));
 
             Assert.True(s1.Equals(s2));
             Assert.False(s1.Equals(s3));
@@ -755,15 +755,15 @@ namespace LiteOrm.Tests
 
         #endregion
 
-        #region FromExpr.Where
+        #region QueryExpr.Where
 
         [Fact]
-        public void FromExpr_Where_Tests()
+        public void QueryExpr_Where_Tests()
         {
-            var from = new FromExpr(typeof(TestUser));
-            var f1 = new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 };
-            var f2 = new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 };
-            var f3 = new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 20 };
+            var from = new QueryExpr(typeof(TestUser));
+            var f1 = new QueryExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 };
+            var f2 = new QueryExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 };
+            var f3 = new QueryExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 20 };
 
             Assert.True(f1.Equals(f2));
             Assert.False(f1.Equals(f3));
@@ -771,9 +771,9 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public void FromExpr_Where_Chained_Tests()
+        public void QueryExpr_Where_Chained_Tests()
         {
-            var from = new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 };
+            var from = new QueryExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 };
             from.Where = from.Where.And(Expr.Prop("Name") == "John");
 
             Assert.IsType<AndExpr>(from.Where);
@@ -782,15 +782,14 @@ namespace LiteOrm.Tests
 
         #endregion
 
-        #region ExprType.GroupBy - GroupByExpr
+        #region Query GroupBy
 
         [Fact]
-        public void GroupByExpr_Tests()
+        public void QueryExpr_GroupBy_Tests()
         {
-            var from = new FromExpr(typeof(TestUser));
-            var g1 = new GroupByExpr(from, Expr.Prop("DeptId"), Expr.Prop("Sex"));
-            var g2 = new GroupByExpr(from, Expr.Prop("DeptId"), Expr.Prop("Sex"));
-            var g3 = new GroupByExpr(from, Expr.Prop("DeptId"));
+            var g1 = new QueryExpr(typeof(TestUser)) { GroupBys = { Expr.Prop("DeptId"), Expr.Prop("Sex") } };
+            var g2 = new QueryExpr(typeof(TestUser)) { GroupBys = { Expr.Prop("DeptId"), Expr.Prop("Sex") } };
+            var g3 = new QueryExpr(typeof(TestUser)) { GroupBys = { Expr.Prop("DeptId") } };
 
             Assert.True(g1.Equals(g2));
             Assert.False(g1.Equals(g3));
@@ -799,10 +798,9 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public void GroupByExpr_SingleColumn_Tests()
+        public void QueryExpr_GroupBySingleColumn_Tests()
         {
-            var from = new FromExpr(typeof(TestUser));
-            var groupBy = new GroupByExpr(from, Expr.Prop("DeptId"));
+            var groupBy = new QueryExpr(typeof(TestUser)) { GroupBys = { Expr.Prop("DeptId") } };
 
             Assert.Single(groupBy.GroupBys);
             TestSerialization(groupBy);
@@ -810,15 +808,14 @@ namespace LiteOrm.Tests
 
         #endregion
 
-        #region ExprType.OrderBy - OrderByExpr
+        #region Query OrderBy
 
         [Fact]
-        public void OrderByExpr_Tests()
+        public void QueryExpr_OrderBy_Tests()
         {
-            var from = new FromExpr(typeof(TestUser));
-            var o1 = new OrderByExpr(from, Expr.Prop("Age").Asc(), Expr.Prop("Name").Desc());
-            var o2 = new OrderByExpr(from, Expr.Prop("Age").Asc(), Expr.Prop("Name").Desc());
-            var o3 = new OrderByExpr(from, Expr.Prop("Age").Asc());
+            var o1 = new QueryExpr(typeof(TestUser)) { OrderBys = { Expr.Prop("Age").Asc(), Expr.Prop("Name").Desc() } };
+            var o2 = new QueryExpr(typeof(TestUser)) { OrderBys = { Expr.Prop("Age").Asc(), Expr.Prop("Name").Desc() } };
+            var o3 = new QueryExpr(typeof(TestUser)) { OrderBys = { Expr.Prop("Age").Asc() } };
 
             Assert.True(o1.Equals(o2));
             Assert.False(o1.Equals(o3));
@@ -827,10 +824,9 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public void OrderByExpr_TupleConstructor_Tests()
+        public void QueryExpr_OrderByTuple_Tests()
         {
-            var from = new FromExpr(typeof(TestUser));
-            var orderBy = new OrderByExpr(from, ("Age", true), ("Name", false));
+            var orderBy = new QueryExpr(typeof(TestUser)) { OrderBys = { ("Age", true), ("Name", false) } };
 
             Assert.Equal(2, orderBy.OrderBys.Count);
             Assert.True(orderBy.OrderBys[0].Ascending);
@@ -840,16 +836,14 @@ namespace LiteOrm.Tests
 
         #endregion
 
-        #region ExprType.Having - HavingExpr
+        #region Query Having
 
         [Fact]
-        public void HavingExpr_Tests()
+        public void QueryExpr_Having_Tests()
         {
-            var from = new FromExpr(typeof(TestUser));
-            var groupBy = new GroupByExpr(from, Expr.Prop("DeptId"));
-            var h1 = new HavingExpr(groupBy, Expr.Prop("Id").Count() > 5);
-            var h2 = new HavingExpr(groupBy, Expr.Prop("Id").Count() > 5);
-            var h3 = new HavingExpr(groupBy, Expr.Prop("Id").Count() > 10);
+            var h1 = new QueryExpr(typeof(TestUser)) { GroupBys = { Expr.Prop("DeptId") }, Having = Expr.Prop("Id").Count() > 5 };
+            var h2 = new QueryExpr(typeof(TestUser)) { GroupBys = { Expr.Prop("DeptId") }, Having = Expr.Prop("Id").Count() > 5 };
+            var h3 = new QueryExpr(typeof(TestUser)) { GroupBys = { Expr.Prop("DeptId") }, Having = Expr.Prop("Id").Count() > 10 };
 
             Assert.True(h1.Equals(h2));
             Assert.False(h1.Equals(h3));
@@ -859,15 +853,14 @@ namespace LiteOrm.Tests
 
         #endregion
 
-        #region ExprType.Section - SectionExpr
+        #region Query Section
 
         [Fact]
-        public void SectionExpr_Tests()
+        public void QueryExpr_Section_Tests()
         {
-            var from = new FromExpr(typeof(TestUser));
-            var s1 = new SectionExpr(from, 10, 20);
-            var s2 = new SectionExpr(from, 10, 20);
-            var s3 = new SectionExpr(from, 5, 20);
+            var s1 = new QueryExpr(typeof(TestUser)) { Skip = 10, Take = 20 };
+            var s2 = new QueryExpr(typeof(TestUser)) { Skip = 10, Take = 20 };
+            var s3 = new QueryExpr(typeof(TestUser)) { Skip = 5, Take = 20 };
 
             Assert.True(s1.Equals(s2));
             Assert.False(s1.Equals(s3));
@@ -877,15 +870,19 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public void SectionExpr_Chained_Tests()
+        public void QueryExpr_ChainedSection_Tests()
         {
-            var from = new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 };
-            var orderBy = new OrderByExpr(from, Expr.Prop("Age").Asc());
-            var section = new SectionExpr(orderBy, 0, 10);
+            var query = new QueryExpr(typeof(TestUser))
+            {
+                Where = Expr.Prop("Age") > 18,
+                OrderBys = { Expr.Prop("Age").Asc() },
+                Skip = 0,
+                Take = 10
+            };
 
-            Assert.Equal(0, section.Skip);
-            Assert.Equal(10, section.Take);
-            TestSerialization(section);
+            Assert.Equal(0, query.Skip);
+            Assert.Equal(10, query.Take);
+            TestSerialization(query);
         }
 
         #endregion
@@ -952,12 +949,12 @@ namespace LiteOrm.Tests
                 Expr.Const(42),
                 new GenericSqlExpr("TestKey"),
                 Expr.From(typeof(TestUser)),
-                new SelectExpr(new FromExpr(typeof(TestUser)), Expr.Prop("Id")),
-                new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 },
-                new GroupByExpr(new FromExpr(typeof(TestUser)), Expr.Prop("DeptId")),
-                new OrderByExpr(new FromExpr(typeof(TestUser)), Expr.Prop("Age").Asc()),
-                new HavingExpr(new GroupByExpr(new FromExpr(typeof(TestUser)), Expr.Prop("DeptId")), Expr.Prop("Id").Count() > 1),
-                new SectionExpr(new FromExpr(typeof(TestUser)), 0, 10),
+                new QueryExpr(typeof(TestUser)) { Selects = { new SelectItemExpr(Expr.Prop("Id")) } },
+                new QueryExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 },
+                new QueryExpr(typeof(TestUser)) { GroupBys = { Expr.Prop("DeptId") } },
+                new QueryExpr(typeof(TestUser)) { OrderBys = { Expr.Prop("Age").Asc() } },
+                new QueryExpr(typeof(TestUser)) { GroupBys = { Expr.Prop("DeptId") }, Having = Expr.Prop("Id").Count() > 1 },
+                new QueryExpr(typeof(TestUser)) { Skip = 0, Take = 10 },
                 new UpdateExpr(new TableExpr(typeof(TestUser)), Expr.Prop("Id") == 1).Set(("Name", Expr.Const("Test"))),
                 new DeleteExpr(new TableExpr(typeof(TestUser)), Expr.Prop("Age") > 100),
                 new TableJoinExpr(new TableExpr(typeof(TestDepartment)), Expr.Prop("u", "DeptId") == Expr.Prop("d", "Id")) { JoinType = TableJoinType.Left }

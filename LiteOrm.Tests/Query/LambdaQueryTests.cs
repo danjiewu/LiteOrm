@@ -22,7 +22,7 @@ namespace LiteOrm.Tests
             Expression<Func<IQueryable<TestUser>, IQueryable<TestUser>>> queryExpr = q => q.Where(u => u.Age > 18);
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
 
-            var from = Assert.IsType<FromExpr>(expr);
+            var from = Assert.IsType<QueryExpr>(expr);
             Assert.IsType<TableExpr>(from.Source);
             Assert.IsType<LogicBinaryExpr>(from.Where);
         }
@@ -38,17 +38,13 @@ namespace LiteOrm.Tests
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
 
-            Assert.IsType<SectionExpr>(expr);
-            var section = (SectionExpr)expr;
-            Assert.Equal(10, section.Skip);
-            Assert.Equal(20, section.Take);
-
-            Assert.IsType<OrderByExpr>(section.Source);
-            var orderBy = (OrderByExpr)section.Source;
-            Assert.Single(orderBy.OrderBys);
-            Assert.True(orderBy.OrderBys[0].Ascending);
-
-            Assert.IsType<FromExpr>(orderBy.Source);
+            var query = Assert.IsType<QueryExpr>(expr);
+            Assert.Equal(10, query.Skip);
+            Assert.Equal(20, query.Take);
+            Assert.Single(query.OrderBys);
+            Assert.True(query.OrderBys[0].Ascending);
+            Assert.NotNull(query.Where);
+            Assert.IsType<TableExpr>(query.Source);
         }
 
         [Fact]
@@ -59,13 +55,14 @@ namespace LiteOrm.Tests
                 .Select(g => g.Key);
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
-            Assert.IsType<SelectExpr>(expr);
-            var select = (SelectExpr)expr;
-            Assert.IsType<GroupByExpr>(select.Source);
+            var select = Assert.IsType<QueryExpr>(expr);
+            Assert.Single(select.GroupBys);
+            Assert.Single(select.Selects);
+            Assert.IsType<TableExpr>(select.Source);
         }
 
         [Fact]
-        public void DoubleWhereAfterGroupBy_MergesIntoSingleHavingExpr()
+        public void DoubleWhereAfterGroupBy_MergesIntoSingleQueryExpr()
         {
             Expression<Func<IQueryable<TestUser>, IQueryable<IGrouping<int, TestUser>>>> queryExpr = q => q
                 .GroupBy(u => u.DeptId)
@@ -74,8 +71,9 @@ namespace LiteOrm.Tests
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
 
-            var having = Assert.IsType<HavingExpr>(expr);
-            Assert.IsType<GroupByExpr>(having.Source);
+            var having = Assert.IsType<QueryExpr>(expr);
+            Assert.Single(having.GroupBys);
+            Assert.IsType<TableExpr>(having.Source);
             var andExpr = Assert.IsType<AndExpr>(having.Having);
             Assert.Equal(2, andExpr.Count);
         }
@@ -88,8 +86,8 @@ namespace LiteOrm.Tests
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
 
-            Assert.IsType<SelectExpr>(expr);
-            var select = (SelectExpr)expr;
+            Assert.IsType<QueryExpr>(expr);
+            var select = (QueryExpr)expr;
             Assert.Equal(2, select.Selects.Count);
             Assert.Equal("Name", (select.Selects[0].Value as PropertyExpr)!.PropertyName);
             Assert.Equal("Age", (select.Selects[1].Value as PropertyExpr)!.PropertyName);
@@ -104,10 +102,10 @@ namespace LiteOrm.Tests
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
 
-            var from = Assert.IsType<FromExpr>(expr);
+            var from = Assert.IsType<QueryExpr>(expr);
 
             // Where 的源应该是 Select 表达式
-            var select = Assert.IsType<SelectExpr>(from.Source);
+            var select = Assert.IsType<QueryExpr>(from.Source);
             Assert.Equal(2, select.Selects.Count);
             Assert.Equal("Name", select.Selects[0].Alias);
             Assert.Equal("Age", select.Selects[1].Alias);
@@ -127,8 +125,8 @@ namespace LiteOrm.Tests
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
 
-            // 多个 Where 应该合并为一个 FromExpr
-            var from = Assert.IsType<FromExpr>(expr);
+            // 多个 Where 应该合并为一个 QueryExpr
+            var from = Assert.IsType<QueryExpr>(expr);
 
             // 条件应该合并为 AndExpr（AND 连接）
             Assert.IsType<AndExpr>(from.Where);
@@ -150,32 +148,23 @@ namespace LiteOrm.Tests
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
 
-            Assert.IsType<SectionExpr>(expr);
-            var section = (SectionExpr)expr;
-            Assert.Equal(10, section.Skip);
-            Assert.Equal(20, section.Take);
-
-            var orderBy = Assert.IsType<OrderByExpr>(section.Source);
-            Assert.Single(orderBy.OrderBys);
+            var outer = Assert.IsType<QueryExpr>(expr);
+            Assert.Equal(10, outer.Skip);
+            Assert.Equal(20, outer.Take);
+            Assert.Single(outer.OrderBys);
             // 验证 OrderBy 中使用了别名
-            var orderByValue = orderBy.OrderBys[0].Field;
+            var orderByValue = outer.OrderBys[0].Field;
             Assert.IsType<PropertyExpr>(orderByValue);
             Assert.Equal("Total", (orderByValue as PropertyExpr)!.PropertyName);
 
-            var select = Assert.IsType<SelectExpr>(orderBy.Source);
+            var select = Assert.IsType<QueryExpr>(outer.Source);
             Assert.Equal(2, select.Selects.Count);
             Assert.Equal("DeptId", select.Selects[0].Alias);
             Assert.Equal("Total", select.Selects[1].Alias);
-
-            var having = Assert.IsType<HavingExpr>(select.Source);
-            Assert.IsType<LogicBinaryExpr>(having.Having);
-
-            var groupBy = Assert.IsType<GroupByExpr>(having.Source);
-            Assert.Single(groupBy.GroupBys);
-
-            var from = Assert.IsType<FromExpr>(groupBy.Source);
-            Assert.IsType<TableExpr>(from.Source);
-            Assert.NotNull(from.Where);
+            Assert.IsType<LogicBinaryExpr>(select.Having);
+            Assert.Single(select.GroupBys);
+            Assert.NotNull(select.Where);
+            Assert.IsType<TableExpr>(select.Source);
         }
 
         [Fact]
@@ -188,7 +177,7 @@ namespace LiteOrm.Tests
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
 
-            var from = Assert.IsType<FromExpr>(expr);
+            var from = Assert.IsType<QueryExpr>(expr);
 
             // 条件应该是 ForeignExpr（它是一个 LogicExpr）
             var condition = from.Where;
@@ -209,7 +198,7 @@ namespace LiteOrm.Tests
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
 
-            var from = Assert.IsType<FromExpr>(expr);
+            var from = Assert.IsType<QueryExpr>(expr);
 
             // 条件应该是带 AND 的 AndExpr
             Assert.IsType<AndExpr>(from.Where);
@@ -226,7 +215,7 @@ namespace LiteOrm.Tests
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
 
-            var from = Assert.IsType<FromExpr>(expr);
+            var from = Assert.IsType<QueryExpr>(expr);
 
             var condition = from.Where;
             Assert.IsType<ForeignExpr>(condition);
@@ -248,16 +237,12 @@ namespace LiteOrm.Tests
                 .Skip(0)
                 .Take(10);
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
-            Assert.IsType<SectionExpr>(expr);
-            var section = (SectionExpr)expr;
-            Assert.Equal(0, section.Skip);
-            Assert.Equal(10, section.Take);
-
-            var orderBy = Assert.IsType<OrderByExpr>(section.Source);
-            Assert.Single(orderBy.OrderBys);
-
-            var from = Assert.IsType<FromExpr>(orderBy.Source);
-            Assert.IsType<ForeignExpr>(from.Where);
+            var query = Assert.IsType<QueryExpr>(expr);
+            Assert.Equal(0, query.Skip);
+            Assert.Equal(10, query.Take);
+            Assert.Single(query.OrderBys);
+            Assert.IsType<ForeignExpr>(query.Where);
+            Assert.IsType<TableExpr>(query.Source);
         }
 
         [Fact]
@@ -270,7 +255,7 @@ namespace LiteOrm.Tests
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
 
-            var from = Assert.IsType<FromExpr>(expr);
+            var from = Assert.IsType<QueryExpr>(expr);
 
             Assert.IsType<AndExpr>(from.Where);
             var andExpr = (AndExpr)from.Where;
@@ -307,12 +292,12 @@ namespace LiteOrm.Tests
             var lambdaGeneratedExpr = LambdaExprConverter.ToSqlSegment(lambdaExpr);
 
             // 2. 验证从 Lambda 生成的表达式的结构
-            var lambdaFrom = Assert.IsType<FromExpr>(lambdaGeneratedExpr);
+            var lambdaFrom = Assert.IsType<QueryExpr>(lambdaGeneratedExpr);
             Assert.IsType<TableExpr>(lambdaFrom.Source);
             Assert.IsType<AndExpr>(lambdaFrom.Where);
 
             // 3. 手动构造等效的 Expr
-            var manualExpr = new FromExpr
+            var manualExpr = new QueryExpr
             {
                 Source = new TableExpr(typeof(TestUser)).As(Constants.DefaultTableAlias),
                 Where = (Expr.Prop("Age") > 18).And(
@@ -321,7 +306,7 @@ namespace LiteOrm.Tests
             };
 
             // 4. 验证手动构造的表达式的结构
-            var manualFrom = Assert.IsType<FromExpr>(manualExpr);
+            var manualFrom = Assert.IsType<QueryExpr>(manualExpr);
             Assert.IsType<TableExpr>(manualFrom.Source);
             Assert.IsType<AndExpr>(manualFrom.Where);
 
@@ -338,54 +323,32 @@ namespace LiteOrm.Tests
             var lambdaGeneratedExpr2 = LambdaExprConverter.ToSqlSegment(lambdaExpr2);
 
             // 7. 验证复杂的 Lambda 生成表达式的结构
-            Assert.IsType<SectionExpr>(lambdaGeneratedExpr2);
-            var lambdaSection = (SectionExpr)lambdaGeneratedExpr2;
-            Assert.Equal(10, lambdaSection.Skip);
-            Assert.Equal(5, lambdaSection.Take);
-
-            Assert.IsType<OrderByExpr>(lambdaSection.Source);
-            var lambdaOrderBy = (OrderByExpr)lambdaSection.Source;
-            Assert.Single(lambdaOrderBy.OrderBys);
-
-            var lambdaFrom2 = Assert.IsType<FromExpr>(lambdaOrderBy.Source);
-            Assert.IsType<TableExpr>(lambdaFrom2.Source);
-            Assert.IsType<AndExpr>(lambdaFrom2.Where);
+            var lambdaQuery = Assert.IsType<QueryExpr>(lambdaGeneratedExpr2);
+            Assert.Equal(10, lambdaQuery.Skip);
+            Assert.Equal(5, lambdaQuery.Take);
+            Assert.Single(lambdaQuery.OrderBys);
+            Assert.IsType<TableExpr>(lambdaQuery.Source);
+            Assert.IsType<AndExpr>(lambdaQuery.Where);
 
             // 8. 为复杂情况手动构造等效的 Expr
-            var manualExpr2 = new SectionExpr
+            var manualExpr2 = new QueryExpr
             {
-                Source = new OrderByExpr
-                {
-                    Source = new FromExpr
-                    {
-                        Source = new TableExpr(typeof(TestUser)).As(Constants.DefaultTableAlias),
-                        Where = (Expr.Prop("Age") > 18).And(
-                            Expr.Prop("Name").Contains("Test")
-                        )
-                    },
-                    OrderBys = new List<OrderByItemExpr> { new OrderByItemExpr(Expr.Prop("Name"), true) }
-                },
+                Source = new TableExpr(typeof(TestUser)).As(Constants.DefaultTableAlias),
+                Where = (Expr.Prop("Age") > 18).And(
+                    Expr.Prop("Name").Contains("Test")
+                ),
+                OrderBys = new List<OrderByItemExpr> { new OrderByItemExpr(Expr.Prop("Name"), true) },
                 Skip = 10,
                 Take = 5
             };
 
             // 9. 验证手动构造的复杂表达式的结构
-            Assert.IsType<SectionExpr>(manualExpr2);
-            var manualSection = (SectionExpr)manualExpr2;
-            Assert.Equal(10, manualSection.Skip);
-            Assert.Equal(5, manualSection.Take);
+            Assert.Equal(10, manualExpr2.Skip);
+            Assert.Equal(5, manualExpr2.Take);
 
             // 10. 比较两个复杂表达式是否相等
             Assert.True(lambdaGeneratedExpr2.Equals(manualExpr2),
                 "Complex lambda-generated Expr should equal manually constructed Expr");
-
-            Assert.IsType<OrderByExpr>(manualSection.Source);
-            var manualOrderBy = (OrderByExpr)manualSection.Source;
-            Assert.Single(manualOrderBy.OrderBys);
-
-            var manualFrom2 = Assert.IsType<FromExpr>(manualOrderBy.Source);
-            Assert.IsType<TableExpr>(manualFrom2.Source);
-            Assert.IsType<AndExpr>(manualFrom2.Where);
         }
 
         #region TimeSpan
@@ -398,7 +361,7 @@ namespace LiteOrm.Tests
                 .Where(u => (u.CreateTime - baseDate).TotalDays > 30);
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
-            var where = Assert.IsType<FromExpr>(expr);
+            var where = Assert.IsType<QueryExpr>(expr);
             var condition = Assert.IsType<LogicBinaryExpr>(where.Where);
             Assert.Equal(LogicOperator.GreaterThan, condition.Operator);
             var func = Assert.IsType<FunctionExpr>(condition.Left);
@@ -415,7 +378,7 @@ namespace LiteOrm.Tests
                 .Where(u => (u.CreateTime - baseDate).TotalHours > 720);
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
-            var where = Assert.IsType<FromExpr>(expr);
+            var where = Assert.IsType<QueryExpr>(expr);
             var condition = Assert.IsType<LogicBinaryExpr>(where.Where);
             var func = Assert.IsType<FunctionExpr>(condition.Left);
             Assert.Equal("DateDiffHours", func.FunctionName);
@@ -430,7 +393,7 @@ namespace LiteOrm.Tests
                 .Select(u => new { Minutes = (u.CreateTime - baseDate).TotalMinutes });
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
-            var select = Assert.IsType<SelectExpr>(expr);
+            var select = Assert.IsType<QueryExpr>(expr);
             Assert.Single(select.Selects);
             Assert.Equal("Minutes", select.Selects[0].Alias);
             var func = Assert.IsType<FunctionExpr>(select.Selects[0].Value);
@@ -447,7 +410,7 @@ namespace LiteOrm.Tests
                 .OrderBy(u => (u.CreateTime - baseDate).TotalMilliseconds);
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
-            var orderBy = Assert.IsType<OrderByExpr>(expr);
+            var orderBy = Assert.IsType<QueryExpr>(expr);
             Assert.Single(orderBy.OrderBys);
             var func = Assert.IsType<FunctionExpr>(orderBy.OrderBys[0].Field);
             Assert.Equal("DateDiffMilliseconds", func.FunctionName);
@@ -462,13 +425,12 @@ namespace LiteOrm.Tests
                 .Select(u => new { u.Name, DaysSince = (u.CreateTime - baseDate).TotalDays });
 
             var expr = LambdaExprConverter.ToSqlSegment(queryExpr);
-            var select = Assert.IsType<SelectExpr>(expr);
+            var select = Assert.IsType<QueryExpr>(expr);
             Assert.Equal(2, select.Selects.Count);
             var dayFunc = Assert.IsType<FunctionExpr>(select.Selects[1].Value);
             Assert.Equal("DateDiffDays", dayFunc.FunctionName);
 
-            var where = Assert.IsType<FromExpr>(select.Source);
-            var condition = Assert.IsType<LogicBinaryExpr>(where.Where);
+            var condition = Assert.IsType<LogicBinaryExpr>(select.Where);
             var whereFunc = Assert.IsType<FunctionExpr>(condition.Left);
             Assert.Equal("DateDiffDays", whereFunc.FunctionName);
         }

@@ -14,13 +14,13 @@ namespace LiteOrm.Tests.Mcp
             var exprTypes = new[]
             {
                 typeof(Expr), typeof(LogicExpr), typeof(ValueTypeExpr), typeof(SqlSegment), typeof(SourceExpr),
-                typeof(SelectExpr), typeof(SelectItemExpr), typeof(UpdateExpr), typeof(DeleteExpr), typeof(TableExpr),
-                typeof(TableJoinExpr), typeof(FromExpr), typeof(OrderByExpr), typeof(OrderByItemExpr),
-                typeof(SectionExpr), typeof(GroupByExpr), typeof(HavingExpr), typeof(CommonTableExpr), typeof(AndExpr),
+                typeof(QueryExpr), typeof(SelectItemExpr), typeof(UpdateExpr), typeof(DeleteExpr), typeof(TableExpr),
+                typeof(TableJoinExpr), typeof(QueryExpr), typeof(QueryExpr), typeof(OrderByItemExpr),
+                typeof(QueryExpr), typeof(QueryExpr), typeof(QueryExpr), typeof(CommonTableExpr), typeof(AndExpr),
                 typeof(OrExpr), typeof(NotExpr), typeof(LogicBinaryExpr), typeof(GenericSqlExpr), typeof(ForeignExpr),
                 typeof(LambdaExpr), typeof(ValueExpr), typeof(ValueBinaryExpr), typeof(UnaryExpr), typeof(PropertyExpr),
                 typeof(FunctionExpr), typeof(List<LogicExpr>), typeof(HashSet<LogicExpr>), typeof(List<Expr>),
-                typeof(List<ValueTypeExpr>), typeof(List<SelectItemExpr>), typeof(List<SelectExpr>), typeof(List<TableJoinExpr>),
+                typeof(List<ValueTypeExpr>), typeof(List<SelectItemExpr>), typeof(List<QueryExpr>), typeof(List<TableJoinExpr>),
             };
 
             var factory = new ExprJsonConverterFactory();
@@ -63,12 +63,12 @@ namespace LiteOrm.Tests.Mcp
         }
 
         [Fact]
-        public void DynamicQueryRequest_WithTypedSelectExpr_ShouldRoundTripThroughMcpJsonContext()
+        public void DynamicQueryRequest_WithTypedQueryExpr_ShouldRoundTripThroughMcpJsonContext()
         {
-            var selectExpr = new SelectExpr(
-                new SectionExpr(
-                    new OrderByExpr(
-                        new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Age") >= 18 },
+            var selectExpr = new QueryExpr(
+                new QueryExpr(
+                    new QueryExpr(
+                        new QueryExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Age") >= 18 },
                         new OrderByItemExpr(Expr.Prop("Age"), false)),
                     0, 10),
                 Expr.Prop("Name").As("UserName"),
@@ -76,7 +76,7 @@ namespace LiteOrm.Tests.Mcp
             var request = new DynamicQueryRequest
             {
                 Entity = "SqliteTestUser",
-                SelectExpr = selectExpr,
+                QueryExpr = selectExpr,
                 ResultType = typeof(Models.TestUser).FullName,
                 IncludeTotal = true,
             };
@@ -88,11 +88,11 @@ namespace LiteOrm.Tests.Mcp
             Assert.NotNull(roundTripped);
             Assert.Equal("SqliteTestUser", roundTripped!.Entity);
             Assert.Equal(request.ResultType, roundTripped.ResultType);
-            Assert.NotNull(roundTripped.SelectExpr);
-            Assert.Equal(2, roundTripped.SelectExpr!.Selects.Count);
-            Assert.Equal("UserName", roundTripped.SelectExpr.Selects[0].Alias);
-            Assert.Equal("UserAge", roundTripped.SelectExpr.Selects[1].Alias);
-            Assert.IsType<SectionExpr>(roundTripped.SelectExpr.Source);
+            Assert.NotNull(roundTripped.QueryExpr);
+            Assert.Equal(2, roundTripped.QueryExpr!.Selects.Count);
+            Assert.Equal("UserName", roundTripped.QueryExpr.Selects[0].Alias);
+            Assert.Equal("UserAge", roundTripped.QueryExpr.Selects[1].Alias);
+            Assert.IsType<QueryExpr>(roundTripped.QueryExpr.Source);
         }
     }
 }

@@ -110,7 +110,7 @@ var summary = await userService.SearchAsAsync(
           .Select(u => new { u.Id, u.UserName })
 );
 
-// Use SelectExpr only when you need SelectExpr-only features (runtime column names, If(...).As("Level"), etc.)
+// Use QueryExpr only when you need QueryExpr-only features (runtime column names, If(...).As("Level"), etc.)
 var summary2 = await userService.SearchAsAsync<UserSummary>(
     From(typeof(UserView))
         .Where(Prop("Age") >= 18)
@@ -122,7 +122,7 @@ Important notes here:
 
 - `ObjectDAO<T>` handles entity write operations and itself **does not** have `Search(...)` query entry points.
 - `ObjectViewDAO<T>` exposes the broadest query surface, including `Search(...)`, `SearchAs(...)`, and `ExprString` entry points.
-- The Service query side also exposes `Search(...)`, plus `SearchAs(...)` / `SearchAsAsync(...)` based on `SelectExpr`, and the `IQueryable<T>` overloads `SearchAs(...)` / `SearchOneAs(...)` / `SearchAsAsync(...)` / `SearchOneAsAsync(...)` for service-layer projections. Start the chain with `Expr.From<T>()` and pass it straight in, or keep using the IQueryable Lambda form.
+- The Service query side also exposes `Search(...)`, plus `SearchAs(...)` / `SearchAsAsync(...)` based on `QueryExpr`, and the `IQueryable<T>` overloads `SearchAs(...)` / `SearchOneAs(...)` / `SearchAsAsync(...)` / `SearchOneAsAsync(...)` for service-layer projections. Start the chain with `Expr.From<T>()` and pass it straight in, or keep using the IQueryable Lambda form.
 - If you need both entity writes and view reads, you typically combine `ObjectDAO<T>` and `ObjectViewDAO<TView>` within a Service.
 
 ## When to Use Which

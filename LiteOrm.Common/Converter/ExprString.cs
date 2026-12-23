@@ -46,8 +46,8 @@ namespace LiteOrm.Common
     /// <remarks>
     /// 插值字符串处理器按顺序处理插值字符串中的文本和格式化项。对于每个格式化项，如果是 Expr 类型，则调用其 ToSql 方法将其转换为 SQL 片段；如果是普通值，则生成一个参数占位符并将值添加到参数列表中。最终生成的 SQL 字符串和参数列表可以通过 GetSqlResult 和 GetParams 方法获取。
     /// <strong>注意：</strong>Expr 对象依赖构建上下文来处理表达式中的表别名、参数命名等细节，而插值字符串是按顺序访问格式化项，没有作用域概念，因此可能造成表别名不能按作用域自动匹配。
-    /// 例如 SelectExpr 在 FromExpr 之前插入，造成解析 SelectExpr 时无法预测对应 FromExpr 自动分配到的表别名。因此对于涉及多个表的复杂查询，建议预先设置好 FromExpr、PropertyExpr 等 Expr 对象的表别名，避免由上下文自动分配。
-    /// ExprString创建时已经在上下文中注册主表及别名"T0"，直接在格式化项中再插入主表可能造成主表分配到的表别名错误，可给要插入的主表FromExpr对象预先设定别名"T0"，也可以改用{{From}}占位符。
+    /// 例如 QueryExpr 在 TableExpr 之前插入，造成解析 QueryExpr 时无法预测对应 TableExpr 自动分配到的表别名。因此对于涉及多个表的复杂查询，建议预先设置好 QueryExpr、TableExpr、PropertyExpr 等 Expr 对象的表别名，避免由上下文自动分配。
+    /// ExprString创建时已经在上下文中注册主表及别名"T0"，直接在格式化项中再插入主表可能造成主表分配到的表别名错误，可给要插入的主表 TableExpr 对象预先设定别名"T0"，也可以改用{{From}}占位符。
     /// </remarks>
     [InterpolatedStringHandler]
     public ref struct ExprString

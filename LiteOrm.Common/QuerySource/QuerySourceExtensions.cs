@@ -43,7 +43,7 @@ namespace LiteOrm.Common
         }
 
         /// <summary>
-        /// 把查询表达式转换为 <see cref="SqlSegment"/>，等价于 <see cref="QuerySource{T1}.GetQueryExpr"/>。
+        /// 把查询表达式转换为 <see cref="QueryExpr"/>，等价于 <see cref="QuerySource{T1}.GetQueryExpr"/>。
         /// </summary>
         /// <remarks>
         /// <see cref="Queryable"/> 算子之后静态类型退回 <see cref="IQueryable{T}"/> / <see cref="IOrderedQueryable{T}"/>，
@@ -54,7 +54,7 @@ namespace LiteOrm.Common
         /// <param name="query">查询对象，根必须是 <see cref="IQueryable{T}"/> 查询源。</param>
         /// <returns>解析后的查询段。</returns>
         /// <exception cref="ArgumentNullException"><paramref name="query"/> 为 null。</exception>
-        public static SqlSegment GetQueryExpr<T>(this IQueryable<T> query)
+        public static QueryExpr GetQueryExpr<T>(this IQueryable<T> query)
         {
             if (query is null) throw new ArgumentNullException(nameof(query));
             return QuerySourceExprConverter.ToExpr(query.Expression);

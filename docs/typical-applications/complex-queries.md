@@ -42,30 +42,26 @@ public class SaleOrder
 
 ### 1.3 查询输入：一份查询 JSON
 
-列表接口只接收一个 JSON 字符串。下面直接给出本文最终执行的完整查询：部门树、最近 7 天、三个可选条件、排序与分页都在这同一份 JSON 里。它不需要 `$table`，也不需要 `$select`，表与查询列由 Service 的实体类型补齐。
+列表接口只接收一个 JSON 字符串。下面直接给出本文最终执行的完整查询：部门树、最近 7 天、三个可选条件、排序与分页都在这同一份 JSON 里。它不需要 `$table`，也不需要显式 `selects`，表与查询列由 Service 的实体类型补齐。
 
 ```json
 {
-  "$section": {
-    "$orderBy": {
-      "$from": null,
-      "where": {
-        "&": [
-          { "in": [ { "#": "DeptId" },
-            { "$": "sql", "key": "DeptSubTree", "arg": { "@": 1001 } } ] },
-          { ">=": [ { "#": "CreatedTime" },
-            { "$fn": [ "AddDays", { "$fn": [ "NOW" ] }, { "@": -7 } ] } ] },
-          { "==": [ { "#": "Status" }, { "@": 1 } ] },
-          { ">=": [ { "#": "Amount" }, { "@": 100 } ] },
-          { "contains": [ { "#": "OrderNo" }, { "@": "SO2026" } ] }
-        ]
-      }
-    },
-    "orderBys": [
-      { "field": { "#": "Amount" }, "asc": false },
-      { "field": { "#": "Id" }, "asc": false }
+  "$query": null,
+  "where": {
+    "&": [
+      { "in": [ { "#": "DeptId" },
+        { "$": "sql", "key": "DeptSubTree", "arg": { "@": 1001 } } ] },
+      { ">=": [ { "#": "CreatedTime" },
+        { "$fn": [ "AddDays", { "$fn": [ "NOW" ] }, { "@": -7 } ] } ] },
+      { "==": [ { "#": "Status" }, { "@": 1 } ] },
+      { ">=": [ { "#": "Amount" }, { "@": 100 } ] },
+      { "contains": [ { "#": "OrderNo" }, { "@": "SO2026" } ] }
     ]
   },
+  "orderBys": [
+    { "field": { "#": "Amount" }, "asc": false },
+    { "field": { "#": "Id" }, "asc": false }
+  ],
   "skip": 20,
   "take": 20
 }
@@ -83,8 +79,8 @@ List<SaleOrder> items = await orderService.SearchAsync(query, cancellationToken:
 
 关键点：
 
-- `$` 开头的键表示片段或特殊表达式（`$section`、`$fn`、`$sql` 等），`#` 表示列，`@` 表示参数，`&` / `|` / `!` 组合逻辑，二元运算写作 `{"<op>":[Left,Right]}`，常量标量直接裸写；完整的形状见 [Expr JSON 序列化格式](../extensibility/expr-serialization.md)。
-- 片段按层嵌套：`$section` 包住 `$orderBy`，`$orderBy` 包住 `$from`；每层的内层片段放在 `$标记` 对应的键上，自己的属性与标记同级，`where` 是 `FromExpr` 的属性，与 `$from`、`joins` 同级。
+- `$` 开头的键表示片段或特殊表达式（`$query`、`$fn`、`$sql` 等），`#` 表示列，`@` 表示参数，`&` / `|` / `!` 组合逻辑，二元运算写作 `{"<op>":[Left,Right]}`，常量标量直接裸写；完整的形状见 [Expr JSON 序列化格式](../extensibility/expr-serialization.md)。
+- 查询是单个 `QueryExpr`：`$query` 的值表示数据源（表、子查询或 `null`），`where`、`joins`、`orderBys`、`skip`、`take`、`selects` 等子句与 `$query` 同级。
 - 可选条件不存在时，`&` 数组里就没有对应节点，生成的 SQL 自然也不会多出条件。
 - 部门树使用 `{"$":"sql",...}` 片段（见 §3），最近 7 天使用 `NOW` / `AddDays` 函数（`{"$fn":[...]}`，见 2.2）；它们和其它条件一样最终参数化为 `@0`、`@1`。`DeptSubTree` 处理器必须已在当前进程注册，否则片段会被渲染为空（见 5.4）。
 - 排序在 `Amount` 之后追加 `Id` 作为唯一列兜底，避免翻页出现重复行或漏行。
@@ -93,16 +89,16 @@ List<SaleOrder> items = await orderService.SearchAsync(query, cancellationToken:
 
 ### 1.4 从查询中提取过滤条件
 
-分页查询需要整条查询，而计算总数只需要其中的筛选条件。查询只有条件时，条件本身就是 `filter`；查询带排序或分页时，各层片段通过 `Source` 串成 `SectionExpr`、`OrderByExpr`、`FromExpr` 的链，只要沿着 `Source` 逐层向内走，遇到第一个 `FromExpr` 就找到了条件 `Where`：
+分页查询需要整条查询，而计算总数只需要其中的筛选条件。查询只有条件时，条件本身就是 `filter`；查询带排序或分页时，`Where` 仍在同一个 `QueryExpr` 上；若存在投影外层查询块，可沿 `Source` 找到内层查询块：
 
 ```csharp
 static LogicExpr? GetFilter(Expr? query)
 {
     if (query is LogicExpr logic) return logic;
 
-    for (Expr? node = query; node is not null; node = (node as SqlSegment)?.Source)
+    for (SqlSegment? node = query as SqlSegment; node is not null; node = node.Source)
     {
-        if (node is FromExpr from) return from.Where;
+        if (node is QueryExpr target && target.Where is not null) return target.Where;
     }
     return null;
 }
@@ -218,15 +214,15 @@ public static class DeptSubTree
 
     // 递归 CTE 直接用 Expr 构造：锚点 + UNION ALL 自引用，最后 With("DeptTree")
     // internal 是为了让 3.2 的 FunctionExpr 版本复用同一段构造逻辑
-    internal static SelectExpr BuildRecursiveQuery(ValueTypeExpr rootId)
+    internal static QueryExpr BuildRecursiveQuery(ValueTypeExpr rootId)
     {
-        SelectExpr anchor = Expr.From(typeof(Department))
+        QueryExpr anchor = Expr.From(typeof(Department))
             .Where(Expr.Prop(nameof(Department.Id)) == rootId)
             .Select(new SelectItemExpr(Expr.Prop(nameof(Department.Id)), nameof(Department.Id)));
 
         var selfRef = new CommonTableExpr { Alias = "DeptTree" };
 
-        SelectExpr recursive = Expr.From(typeof(Department))
+        QueryExpr recursive = Expr.From(typeof(Department))
             .Join(selfRef, Expr.Prop(nameof(Department.ParentId)) == Expr.Prop("DeptTree", nameof(Department.Id)))
             .Select(new SelectItemExpr(Expr.Prop(nameof(Department.Id)), nameof(Department.Id)));
 
@@ -397,26 +393,22 @@ LambdaExprConverter.RegisterMethodHandler(
 
 ### 4.1 排序与分页的 JSON 形状
 
-排序和分页在查询 JSON 里各自占一个片段层，不属于普通请求参数。查询不需要 `$select` 和 `$table`，最外层直接是分页片段 `$section`，它的源是排序片段 `$orderBy`，排序片段的源是数据源片段 `$from`；筛选条件 `where` 是 `FromExpr` 的属性，与 `$from` 同级。由于没有指定表，`$from` 的值写成 `null`，交给 `Search` 用实体类型补上：
+排序和分页直接写在查询对象上，不属于普通请求参数。查询不需要显式 `selects` 和 `$table`；由于没有指定表，`$query` 写成 `null`，交给 `Search` 用实体类型补上：
 
 ```json
 {
-  "$section": {
-    "$orderBy": {
-      "$from": null,
-      "where": { "&": [ ... ] }
-    },
-    "orderBys": [
-      { "field": { "#": "Amount" }, "asc": false },
-      { "field": { "#": "Id" }, "asc": false }
-    ]
-  },
+  "$query": null,
+  "where": { "&": [ ... ] },
+  "orderBys": [
+    { "field": { "#": "Amount" }, "asc": false },
+    { "field": { "#": "Id" }, "asc": false }
+  ],
   "skip": 20,
   "take": 20
 }
 ```
 
-每个片段都把内层片段放在 `$` 标记对应的键上，自己的属性与这个键同级：`skip` 和 `take` 与 `$section` 同级，`orderBys` 与 `$orderBy` 同级，`where` 与 `$from` 同级。`asc` 省略时按升序处理，写 `false` 表示降序；`skip` 为 0 时可以省略，`take` 为 0 表示不限制数量。
+`skip`、`take`、`orderBys`、`where` 都与 `$query` 同级。`asc` 省略时按升序处理，写 `false` 表示降序；`skip` 为 0 时可以省略，`take` 为 0 表示不限制数量。
 
 当 `OrderBys` 为 `Amount` 降序并取第 2 页（每页 20 条）时，渲染出的排序与分页部分如下：
 
@@ -483,7 +475,7 @@ LIMIT 20 OFFSET 20
 
 ### 5.1 保存条件而不是整份查询
 
-列表接口收到的 JSON 同时包含条件、排序和分页，但需要长期保存的只有条件：排序和分页属于「本次浏览」，应该跟随用户当前的界面状态，而不是被固化进历史记录。因此保存时从查询中提取 `Where` 并序列化，重载时再把它放回查询 JSON 中 `FromExpr` 的 `Where` 属性；如果查询本身就是条件，则直接使用这条条件：
+列表接口收到的 JSON 同时包含条件、排序和分页，但需要长期保存的只有条件：排序和分页属于「本次浏览」，应该跟随用户当前的界面状态，而不是被固化进历史记录。因此保存时从查询中提取 `Where` 并序列化，重载时再把它放回查询 JSON 中 `QueryExpr` 的 `Where` 属性；如果查询本身就是条件，则直接使用这条条件：
 
 ```csharp
 static Expr SetFilter(Expr query, LogicExpr? filter)
@@ -492,9 +484,9 @@ static Expr SetFilter(Expr query, LogicExpr? filter)
 
     for (SqlSegment? node = query as SqlSegment; node is not null; node = node.Source)
     {
-        if (node is FromExpr from) { from.Where = filter; return query; }
+        if (node is QueryExpr target) { target.Where = filter; return query; }
     }
-    throw new ArgumentException("查询 JSON 中没有 $from 节点。");
+    throw new ArgumentException("查询 JSON 中没有 QueryExpr 节点。");
 }
 
 // 保存：只存条件
@@ -612,7 +604,7 @@ public async Task<OrderPage> QueryByLambdaAsync(OrderCriteria criteria, Cancella
 - **计数与当页仍然同源。** 可选条件通过追加 `Where` 实现，重复 `Where` 在解析时原地合并成一个条件，因此 `GetFilter(queryExpr)` 拿到的是完整条件，计数不会漏掉其中任何一层。
 - **「最近 7 天」的语义由写法决定。** `DateTime.Now.AddDays(-7)` 在解析阶段变成 `Now()` 与 `AddDays` 函数，等价于 2.2 的函数形式；如果要冻结时间窗口，先在 Lambda 外把时间算好，再用闭包变量捕获，它会成为参数。
 - **部门树依赖 Lambda 处理器。** `InDeptSubTree` 需要按 3.1.3 注册方法处理器；未注册时解析器无法识别这个调用。
-- **动态排序仍要收口。** 排序列来自前端时，把它映射成固定的 `switch` 分支（每个分支写一条 Lambda 排序），不要让用户字符串直接进入查询；JSON 入口则继续交给 `$orderBy` 与 `ExprValidator` 校验。
+- **动态排序仍要收口。** 排序列来自前端时，把它映射成固定的 `switch` 分支（每个分支写一条 Lambda 排序），不要让用户字符串直接进入查询；JSON 入口则继续交给 `orderBys` 与 `ExprValidator` 校验。
 - **与 JSON 入口的分工。** Lambda 入口的字段名由编译期成员访问确定，不需要字段白名单，适合服务端固定条件；JSON 入口适合前端动态组装条件。两条路径最终生成同一棵 `Expr` 树，可以按调用方混用，也可以按 §5 的方式把 Lambda 产生的 `filter` 序列化保存。
 
 ## 7. 和其他 ORM 的对照
@@ -620,7 +612,7 @@ public async Task<OrderPage> QueryByLambdaAsync(OrderCriteria criteria, Cancella
 | 场景 | LiteOrm 的做法 | 常见 ORM 的额外工作 |
 | --- | --- | --- |
 | 查询条件传入 | 前端 Expr JSON 直接反序列化 | 为每类查询定义 DTO，再映射成查询 |
-| 排序与分页传入 | 同一份 JSON 的 `$orderBy` / `$section` 层 | 分别接收排序和分页参数，再拼进查询 |
+| 排序与分页传入 | 同一份 JSON 的 `orderBys` / `skip` / `take` 字段 | 分别接收排序和分页参数，再拼进查询 |
 | 部门树过滤 | 一个 Expr 片段生成方言 `CONNECT BY` 或递归 CTE | 先递归查 Id 列表，再拼 `IN`；或写原生 SQL |
 | 同一条件 count + 当页 | 从同一个 `Expr` 提取 `Where` 用于计数 | 手写两套 SQL 或两次表达式树 |
 | 表头动态排序 | `OrderBys` 直接写在查询 JSON 里 | 大量 `switch` 或字符串拼接 |
@@ -660,7 +652,7 @@ Console.WriteLine(oracle.ToSql(treeFilter).Sql);   // START WITH ... CONNECT BY
 
 ```csharp
 // 与 CountAsync 内部构造的计数查询等价
-SelectExpr countExpr = new SelectExpr(
+QueryExpr countExpr = new QueryExpr(
     GetFilter(query)!.ToSource<SaleOrder>(),
     new SelectItemExpr(Expr.Aggregate("Count", Expr.Const(1))));
 
@@ -681,7 +673,7 @@ Console.WriteLine(sqlGen.ToSql(GetFilter(query)!).Sql == sqlGen.ToSql(reloaded).
 - 树形 SQL 为空：`DeptSubTree` 的 key 没有注册，或者 `GenericSqlExpr` 没有走 `AsValue()`。
 - SQLite 出现 `CONNECT BY`：`RegisterFunctionSqlHandler` 没有注册到 `OracleBuilder` 这类具体类型上。
 - 重载后 SQL 变了：保存的是函数还是参数，先看 JSON 里是 `$fn`（如 `NOW` / `AddDays`）还是 `"$datetime"`。
-- 排序或分页没有生效：确认 JSON 中存在 `$orderBy` / `$section` 层，并且它们位于正确的层级。
+- 排序或分页没有生效：确认 JSON 中存在 `orderBys` / `skip` / `take` 字段，并且位于查询对象上。
 - 重载失败：检查 `Arg` 是否按 Expr JSON 书写，数值参数应写成 `{"@": 1001}`。
 - 翻页重复：排序缺少唯一列兜底。
 

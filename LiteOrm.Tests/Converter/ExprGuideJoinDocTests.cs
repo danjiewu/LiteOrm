@@ -30,7 +30,7 @@ namespace LiteOrm.Common.UnitTests
                     .Join<TestDepartment>((x, d) => x.DeptId == d.Id)
                     .Where(t => t.Item1.Age > 100 && t.Item2.Name != null));
 
-            var from = Assert.IsType<FromExpr>(query);
+            var from = Assert.IsType<QueryExpr>(query);
             Assert.IsType<TableExpr>(from.Source);
             Assert.NotNull(from.Where);
             Assert.Single(from.Joins);
@@ -58,7 +58,7 @@ namespace LiteOrm.Common.UnitTests
             var query = Expr.Query<TestUser, IEnumerable<(TestUser, TestDepartment)>>(u =>
                 Expr.From<TestUser>().JoinRelated<TestDepartment>());
 
-            var from = Assert.IsType<FromExpr>(query);
+            var from = Assert.IsType<QueryExpr>(query);
             Assert.NotNull(from.Joins[0].On);
             Assert.Contains("DeptId", from.Joins[0].On!.ToString()!);
         }
@@ -70,7 +70,7 @@ namespace LiteOrm.Common.UnitTests
             var query = Expr.Query<TestUser, IEnumerable<(TestUser, TestDepartment)>>(u =>
                 Expr.From<TestUser>().JoinRelated<TestDepartment>((x, d) => d.Name != null));
 
-            var from = Assert.IsType<FromExpr>(query);
+            var from = Assert.IsType<QueryExpr>(query);
             var on = Assert.IsType<AndExpr>(from.Joins[0].On);
             Assert.Equal(2, on.Count);
         }
@@ -85,8 +85,8 @@ namespace LiteOrm.Common.UnitTests
                         .Join<TestDepartment>((x, d) => x.DeptId == d.Id)
                         .Select(x => new { x.Item1.Id, x.Item2.Name })));
 
-            var select = Assert.IsType<SelectExpr>(converter.ToSqlSegment());
-            var from = Assert.IsType<FromExpr>(select.Source);
+            var select = Assert.IsType<QueryExpr>(converter.ToSqlSegment());
+            var from = select;
 
             // 别名按分配顺序生成，不写死 T0/T1，从表达式实际别名断言
             string mainAlias = from.Source!.Alias!;
@@ -115,9 +115,9 @@ namespace LiteOrm.Common.UnitTests
             Expr maxAge = Expr.Query<TestUser, int>(q => q.Max(u => u.Age));
             Expr avgAge = Expr.Query<TestUser, double>(q => q.Average(u => (double)u.Age));
 
-            Assert.Equal("COUNT", ((FunctionExpr)((SelectExpr)count).Selects[0].Value!).FunctionName);
-            Assert.Equal("MAX", ((FunctionExpr)((SelectExpr)maxAge).Selects[0].Value!).FunctionName);
-            Assert.Equal("AVG", ((FunctionExpr)((SelectExpr)avgAge).Selects[0].Value!).FunctionName);
+            Assert.Equal("COUNT", ((FunctionExpr)((QueryExpr)count).Selects[0].Value!).FunctionName);
+            Assert.Equal("MAX", ((FunctionExpr)((QueryExpr)maxAge).Selects[0].Value!).FunctionName);
+            Assert.Equal("AVG", ((FunctionExpr)((QueryExpr)avgAge).Selects[0].Value!).FunctionName);
 
             // 标量子查询示例：From<T>() 写在 Lambda 内
             Expr? scalar = Expr.Lambda<TestUser>(u => u.Age > Expr.From<TestUser>().Average(x => x.Age));

@@ -34,7 +34,7 @@ namespace LiteOrm.Demo.Demos
 
             try
             {
-                var activeUsersDefinition = new SelectExpr(
+                var activeUsersDefinition = new QueryExpr(
                     From(typeof(User)).Where(Prop("Age") >= 18),
                     Prop("Id").As("Id"),
                     Prop("UserName").As("Name"),
@@ -72,7 +72,7 @@ namespace LiteOrm.Demo.Demos
 
             try
             {
-                var adultUsersDefinition = new SelectExpr(
+                var adultUsersDefinition = new QueryExpr(
                     From(typeof(User)).Where(Prop("Age") >= 18),
                     Prop("Id").As("Id"),
                     Prop("UserName").As("Name"),

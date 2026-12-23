@@ -96,14 +96,14 @@ namespace LiteOrm.Tests.Mcp
                 Assert.Equal(1, query.Total);
                 Assert.Equal("alice", query.Items[0].GetProperty("name").GetString());
 
-                var projectionSelect = new SelectExpr(
-                    new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Age") >= 18 },
+                var projectionSelect = new QueryExpr(
+                    new QueryExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Age") >= 18 },
                     Expr.Prop("Name").As("UserName"),
                     Expr.Prop("Age").As("UserAge"));
                 var projected = await remote.QueryDynamicEntitiesAsync(new DynamicQueryRequest
                 {
                     Entity = SqliteTestUser,
-                    SelectExpr = projectionSelect,
+                    QueryExpr = projectionSelect,
                     IncludeTotal = true,
                 }, ct);
                 Assert.Equal(1, projected.Count);

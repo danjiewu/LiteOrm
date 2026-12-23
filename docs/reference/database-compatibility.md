@@ -81,7 +81,7 @@ LiteOrm 内置以下 6 个国产 / 兼容数据库构建器。开发指南（基
 | SQLite | `LIMIT take OFFSET skip` |
 | Oracle 11g 及更早 | 需 `ROW_NUMBER()` 嵌套子查询，须自定义 `SqlBuilder` |
 
-> Demo 项目中的 [Oracle11gBuilder.cs](https://github.com/danjiewu/LiteOrm/tree/master/LiteOrm.Demo/Demos/Oracle11gBuilder.cs) 继承 `OracleBuilder` 并重写 `BuildSelectSql`，演示了如何为 Oracle 11g 实现嵌套分页。
+> Demo 项目中的 [Oracle11gBuilder.cs](https://github.com/danjiewu/LiteOrm/tree/master/LiteOrm.Demo/Demos/Oracle11gBuilder.cs) 继承 `OracleBuilder` 并重写 `BuildQuerySql`，演示了如何为 Oracle 11g 实现嵌套分页。
 
 参考文档：
 - [自定义分页](../advanced-topics/custom-paging.md)

@@ -67,7 +67,7 @@ var users2 = await userService.SearchAsAsync(
 // 3. 条件需要动态累加时用 Expr
 var users3 = await userService.SearchAsync(Prop("Age") >= 18);
 
-// 4. 需要 If(...).As("Level") 这类 Expr 投影能力时用 SelectExpr
+// 4. 需要 If(...).As("Level") 这类 Expr 投影能力时用 QueryExpr
 var users4 = await userService.SearchAsAsync<UserSummary>(
     From(typeof(UserView))
         .Where(Prop("Age") >= 18)
@@ -79,7 +79,7 @@ var users4 = await userService.SearchAsAsync<UserSummary>(
 );
 ```
 
-- Service 查询入口以 Lambda 为主、`Expr` 为辅：固定条件、投影优先写 Lambda / `IQueryable<T>`；只有条件动态累加或需要 Expr 专属能力（如 `If(...).As(...)` 列别名）时才用 `Expr` / `SelectExpr`。适合业务语义清晰、需要事务/AOP/服务封装的场景。
+- Service 查询入口以 Lambda 为主、`Expr` 为辅：固定条件、投影优先写 Lambda / `IQueryable<T>`；只有条件动态累加或需要 Expr 专属能力（如 `If(...).As(...)` 列别名）时才用 `Expr` / `QueryExpr`。适合业务语义清晰、需要事务/AOP/服务封装的场景。
 - `From<T>()` 返回 `QuerySource<T>`，用于 IQueryable / Lambda 链；需要 `Where(Prop(...))`、`Select(...)` 这类 Expr 链时用 `From(typeof(T))`，它返回 `TableExpr`。两者不要混用。
 - 需要跨层拼装查询时，可以用 `Expr.From<T>()` 起链（返回 `QuerySource<T>`），链尾调用 `GetQueryExpr()` 转成 `Expr`，或直接传给 `Search` / `SearchAs` 的 `IQueryable<T>` 重载。`Expr.Query` 与 IQueryable Lambda 写法同样保持可用。
 - Service **不提供** `ExprString` 查询重载；如果需求已经变成"手写 SQL"，就应该切到 DAO。
@@ -169,7 +169,7 @@ var multi = From<Order>()
 | 维度 | `Search` / `SearchAsync` | `SearchAs<TResult>` / `SearchAsAsync<TResult>` |
 |------|--------------------------|------------------------------------------------|
 | 返回类型 | 实体类型 `T`（或视图 `TView`） | **任意** `TResult`：实体、匿名类型、标量、自定义投影类 |
-| 查询构造 | `Expr` / Lambda / `IQueryable<T>` / `ExprString`（仅 DAO） | `SelectExpr`（Service+DAO）/ Lambda 投影 / `IQueryable<T>` / `ExprString`（仅 DAO） |
+| 查询构造 | `Expr` / Lambda / `IQueryable<T>` / `ExprString`（仅 DAO） | `QueryExpr`（Service+DAO）/ Lambda 投影 / `IQueryable<T>` / `ExprString`（仅 DAO） |
 | 字段映射 | 按 `TableInfoProvider` 注册的 `SelectColumns` 位置映射 | 见下方注意事项 |
 | 典型场景 | 「查这张表的数据」 | 「跨表投影、聚合、计算列、换类型」 |
 
@@ -187,7 +187,7 @@ var anonSummaries = await viewService.SearchAsAsync(
           .Select(u => new { u.UserName, u.Age })
 );
 
-// SearchAs：需要 Expr 专属能力（如 If(...).As("Level") 精确控制列别名）时才用 SelectExpr
+// SearchAs：需要 Expr 专属能力（如 If(...).As("Level") 精确控制列别名）时才用 QueryExpr
 var summaries2 = await viewService.SearchAsAsync<UserSummary>(
     From(typeof(UserView))
         .Where(Prop("Age") >= 18)
@@ -199,7 +199,7 @@ var summaries2 = await viewService.SearchAsAsync<UserSummary>(
 );
 ```
 
-- 投影到具名类型时同样优先用 Lambda 的 `new T { ... }` 形式（要求 `T` 有公共无参构造函数）；`T` 只有带参构造函数、或需要精确控制列别名（如 `If(...).As("Level")`）时，再用 `SelectExpr`。
+- 投影到具名类型时同样优先用 Lambda 的 `new T { ... }` 形式（要求 `T` 有公共无参构造函数）；`T` 只有带参构造函数、或需要精确控制列别名（如 `If(...).As("Level")`）时，再用 `QueryExpr`。
 
 ### 3.2 `SearchAs` 使用的注意事项
 
@@ -272,7 +272,7 @@ var count = await viewService.SearchAsAsync<int>(
 
 | 重载 | Service | DAO |
 |------|---------|-----|
-| `SearchAs<TResult>(SelectExpr)` | ✅ 返回 `List<TResult>` | ✅ 返回 `EnumerableResult<TResult>` |
+| `SearchAs<TResult>(QueryExpr)` | ✅ 返回 `List<TResult>` | ✅ 返回 `EnumerableResult<TResult>` |
 | `SearchAs<TResult>(Expression<Func<IQueryable<T>, IQueryable<TResult>>>)` | ✅ 返回 `List<TResult>`（Lambda 投影扩展） | ✅ Lambda 投影 |
 | `SearchAs<TResult>(ref ExprString sqlBody)` | ❌ | ✅ 原生 SQL 投影 |
 
@@ -297,9 +297,9 @@ foreach (var row in rows)
 }
 ```
 
-- 字典 key 为结果列名（`SelectExpr` 的别名优先），比较器为 `StringComparer.OrdinalIgnoreCase`；重复列名时后出现的列覆盖先出现的列。
+- 字典 key 为结果列名（`QueryExpr` 的别名优先），比较器为 `StringComparer.OrdinalIgnoreCase`；重复列名时后出现的列覆盖先出现的列。
 - value 固定为 `object?`，直接取数据库原始列值；`DBNull` 转为 `null`，且该 key 始终存在。
-- DAO 提供 `SearchAsDict(SelectExpr)` 与 `SearchAsDict(ref ExprString)`，单行可用 `FirstOrDefault()` / `FirstOrDefaultAsync()` 获取。
+- DAO 提供 `SearchAsDict(QueryExpr)` 与 `SearchAsDict(ref ExprString)`，单行可用 `FirstOrDefault()` / `FirstOrDefaultAsync()` 获取。
 
 ## 4. 一次查询内部走了哪些路
 
@@ -315,7 +315,7 @@ sequenceDiagram
     participant M as DataReaderConverter
 
     C->>V: Search(expr)
-    V->>V: ToSelectExpr(expr)
+    V->>V: ToQueryExpr(expr)
     V->>X: expr.ToPreparedSql(SqlBuildContext)
     X-->>V: PreparedSql(SQL, Param[])
     V->>S: GetDaoContext(source, readOnly=true)
@@ -333,7 +333,7 @@ sequenceDiagram
     M-->>C: EnumerableResult#lt;T#gt; 惰性产出行映射对象
 ```
 
-1. 表达式转 SQL。 `Search(expr)` 先经 `ToSelectExpr` 补全 SELECT 列表，再 `ToPreparedSql` 产出 `PreparedSql`。
+1. 表达式转 SQL。 `Search(expr)` 先经 `ToQueryExpr` 补全 SELECT 列表，再 `ToPreparedSql` 产出 `PreparedSql`。
 2. 取连接。 默认走只读池；会话在事务里，则强制回主库（`SessionManager.cs:534`）。
 3. 命令缓存。 按 `(ObjectType, methodName)` 命中即复用；`Insert` 与 `BatchInsert` 恒走缓存，带固定切片条件的语句和含计算列 `Expr` 的 `GetObject` 每次新建。
 4. 执行并持锁。 `ExecuteReader` 返回 `AutoLockDataReader`，锁一直拿到结果读完。

@@ -44,7 +44,7 @@ namespace LiteOrm.Mcp
         /// <summary>按实体查询数据（支持 LogicExpr 条件、排序、分页、分表参数）。</summary>
         Task<QueryResponse> QueryEntitiesAsync(QueryRequest request, CancellationToken cancellationToken = default);
 
-        /// <summary>按 SelectExpr 执行动态投影查询；未指定 ResultType 时按字典读取。</summary>
+        /// <summary>按 QueryExpr 执行动态投影查询；未指定 ResultType 时按字典读取。</summary>
         Task<QueryResponse> QueryDynamicEntitiesAsync(DynamicQueryRequest request, CancellationToken cancellationToken = default);
 
         /// <summary>按实体与条件统计记录数。</summary>
@@ -536,7 +536,7 @@ namespace LiteOrm.Mcp
         public string Entity { get; set; } = string.Empty;
 
         /// <summary>完整动态查询表达式（包含来源、过滤、排序、分页与投影列）。</summary>
-        public SelectExpr? SelectExpr { get; set; }
+        public QueryExpr? QueryExpr { get; set; }
 
         /// <summary>SearchAs 目标类型名称；未指定或空白时按字典读取（SearchAsDict）。</summary>
         public string? ResultType { get; set; }
@@ -544,7 +544,7 @@ namespace LiteOrm.Mcp
         /// <summary>分表表名参数。</summary>
         public string[]? TableArgs { get; set; }
 
-        /// <summary>是否同时统计符合 SelectExpr 过滤条件的总数。</summary>
+        /// <summary>是否同时统计符合 QueryExpr 过滤条件的总数。</summary>
         public bool IncludeTotal { get; set; }
     }
 

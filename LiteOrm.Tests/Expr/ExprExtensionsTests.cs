@@ -600,187 +600,187 @@ namespace LiteOrm.Common.UnitTests
         }
 
         [Fact]
-        public void Union_CombinesSelectExpr()
+        public void Union_CombinesQueryExpr()
         {
-            var s1 = new SelectExpr(null, Expr.Prop("Id").As("Id"));
-            var s2 = new SelectExpr(null, Expr.Prop("Name").As("Name"));
+            var s1 = new QueryExpr(null, Expr.Prop("Id").As("Id"));
+            var s2 = new QueryExpr(null, Expr.Prop("Name").As("Name"));
 
             var result = s1.Union(s2);
 
-            Assert.Single(result.NextSelects);
-            Assert.Equal(SelectSetType.Union, result.NextSelects[0].SetType);
+            Assert.Single(result.SetBranches);
+            Assert.Equal(SetOperator.Union, result.SetBranches[0].SetOperator);
         }
 
         [Fact]
-        public void UnionAll_CombinesSelectExpr()
+        public void UnionAll_CombinesQueryExpr()
         {
-            var s1 = new SelectExpr(null, Expr.Prop("Id").As("Id"));
-            var s2 = new SelectExpr(null, Expr.Prop("Name").As("Name"));
+            var s1 = new QueryExpr(null, Expr.Prop("Id").As("Id"));
+            var s2 = new QueryExpr(null, Expr.Prop("Name").As("Name"));
 
             var result = s1.UnionAll(s2);
 
-            Assert.Single(result.NextSelects);
-            Assert.Equal(SelectSetType.UnionAll, result.NextSelects[0].SetType);
+            Assert.Single(result.SetBranches);
+            Assert.Equal(SetOperator.UnionAll, result.SetBranches[0].SetOperator);
         }
 
         [Fact]
-        public void Intersect_CombinesSelectExpr()
+        public void Intersect_CombinesQueryExpr()
         {
-            var s1 = new SelectExpr(null, Expr.Prop("Id").As("Id"));
-            var s2 = new SelectExpr(null, Expr.Prop("Name").As("Name"));
+            var s1 = new QueryExpr(null, Expr.Prop("Id").As("Id"));
+            var s2 = new QueryExpr(null, Expr.Prop("Name").As("Name"));
 
             var result = s1.Intersect(s2);
 
-            Assert.Single(result.NextSelects);
-            Assert.Equal(SelectSetType.Intersect, result.NextSelects[0].SetType);
+            Assert.Single(result.SetBranches);
+            Assert.Equal(SetOperator.Intersect, result.SetBranches[0].SetOperator);
         }
 
         [Fact]
         public void Intersect_NullSource_Throws()
         {
-            var s2 = new SelectExpr(null, Expr.Prop("Name").As("Name"));
+            var s2 = new QueryExpr(null, Expr.Prop("Name").As("Name"));
 
-            Assert.Throws<ArgumentNullException>(() => ((SelectExpr)null!).Intersect(s2));
+            Assert.Throws<ArgumentNullException>(() => ((QueryExpr)null!).Intersect(s2));
         }
 
         [Fact]
-        public void Except_CombinesSelectExpr()
+        public void Except_CombinesQueryExpr()
         {
-            var s1 = new SelectExpr(null, Expr.Prop("Id").As("Id"));
-            var s2 = new SelectExpr(null, Expr.Prop("Name").As("Name"));
+            var s1 = new QueryExpr(null, Expr.Prop("Id").As("Id"));
+            var s2 = new QueryExpr(null, Expr.Prop("Name").As("Name"));
 
             var result = s1.Except(s2);
 
-            Assert.Single(result.NextSelects);
-            Assert.Equal(SelectSetType.Except, result.NextSelects[0].SetType);
+            Assert.Single(result.SetBranches);
+            Assert.Equal(SetOperator.Except, result.SetBranches[0].SetOperator);
         }
 
         [Fact]
         public void Except_NullSource_Throws()
         {
-            var s2 = new SelectExpr(null, Expr.Prop("Name").As("Name"));
+            var s2 = new QueryExpr(null, Expr.Prop("Name").As("Name"));
 
-            Assert.Throws<ArgumentNullException>(() => ((SelectExpr)null!).Except(s2));
+            Assert.Throws<ArgumentNullException>(() => ((QueryExpr)null!).Except(s2));
         }
 
         [Fact]
-        public void Where_OnSourceAnchor_CreatesFromExprWithWhere()
+        public void Where_OnSourceAnchor_CreatesQueryExprWithWhere()
         {
-            var source = new FromExpr(typeof(TestEntity));
+            var source = new QueryExpr(typeof(TestEntity));
             var condition = Expr.Prop("Id") == 1;
 
             var result = source.Where(condition);
 
             Assert.Same(source, result);
-            Assert.IsAssignableFrom<ISourceAnchor>(result);
+            Assert.IsType<QueryExpr>(result);
             Assert.Same(condition, result.Where);
         }
 
         [Fact]
-        public void GroupBy_OnGroupByAnchor_CreatesGroupByExpr()
+        public void GroupBy_OnGroupByAnchor_CreatesQueryExpr()
         {
-            var source = new FromExpr(typeof(TestEntity));
+            var source = new QueryExpr(typeof(TestEntity));
             var result = source.GroupBy(Expr.Prop("DeptId"));
 
-            Assert.IsType<GroupByExpr>(result);
+            Assert.IsType<QueryExpr>(result);
         }
 
         [Fact]
-        public void OrderBy_OnOrderByAnchor_CreatesOrderByExpr()
+        public void OrderBy_OnOrderByAnchor_CreatesQueryExpr()
         {
-            var source = new FromExpr(typeof(TestEntity));
+            var source = new QueryExpr(typeof(TestEntity));
             var result = source.OrderBy(Expr.Prop("Name").Asc());
 
-            Assert.IsType<OrderByExpr>(result);
+            Assert.IsType<QueryExpr>(result);
         }
 
         [Fact]
-        public void Section_OnSectionAnchor_CreatesSectionExpr()
+        public void Section_OnSectionAnchor_CreatesQueryExpr()
         {
-            var source = new FromExpr(typeof(TestEntity));
+            var source = new QueryExpr(typeof(TestEntity));
             var result = source.Section(0, 10);
 
-            var sec = Assert.IsType<SectionExpr>(result);
+            var sec = Assert.IsType<QueryExpr>(result);
             Assert.Equal(0, sec.Skip);
             Assert.Equal(10, sec.Take);
         }
 
         [Fact]
-        public void Select_OnSelectAnchor_CreatesSelectExpr()
+        public void Select_OnSelectAnchor_CreatesQueryExpr()
         {
-            var source = new FromExpr(typeof(TestEntity));
+            var source = new QueryExpr(typeof(TestEntity));
             var result = source.Select(Expr.Prop("Name").As("Name"));
 
-            Assert.IsType<SelectExpr>(result);
+            Assert.IsType<QueryExpr>(result);
         }
 
         [Fact]
-        public void Having_OnHavingAnchor_CreatesHavingExpr()
+        public void Having_OnHavingAnchor_CreatesQueryExpr()
         {
-            var source = new GroupByExpr(new FromExpr(typeof(TestEntity)));
+            var source = new QueryExpr(new QueryExpr(typeof(TestEntity)));
             var result = source.Having(Expr.Prop("Count") > 1);
 
-            Assert.IsType<HavingExpr>(result);
+            Assert.IsType<QueryExpr>(result);
         }
 
         [Fact]
-        public void Where_Repeated_MergesIntoExistingFromExpr()
+        public void Where_Repeated_MergesIntoExistingQueryExpr()
         {
-            var source = new FromExpr(typeof(TestEntity));
+            var source = new QueryExpr(typeof(TestEntity));
             var first = source.Where(Expr.Prop("Id") > 1);
             var result = first.Where(Expr.Prop("Name") == "a");
 
             Assert.Same(first, result);
-            var from = Assert.IsType<FromExpr>(result);
+            var from = Assert.IsType<QueryExpr>(result);
             Assert.IsType<AndExpr>(from.Where);
         }
 
         [Fact]
-        public void Having_Repeated_MergesIntoExistingHavingExpr()
+        public void Having_Repeated_MergesIntoExistingQueryExpr()
         {
-            var source = new GroupByExpr(new FromExpr(typeof(TestEntity)), Expr.Prop("DeptId"));
+            var source = new QueryExpr(new QueryExpr(typeof(TestEntity)), Expr.Prop("DeptId"));
             var first = source.Having(Expr.Prop("Count") > 1);
             var result = first.Having(Expr.Prop("Count") < 10);
 
             Assert.Same(first, result);
-            var having = Assert.IsType<HavingExpr>(result);
+            var having = Assert.IsType<QueryExpr>(result);
             Assert.IsType<AndExpr>(having.Having);
         }
 
         [Fact]
-        public void GroupBy_Repeated_AppendsToExistingGroupByExpr()
+        public void GroupBy_Repeated_AppendsToExistingQueryExpr()
         {
-            var source = new FromExpr(typeof(TestEntity));
+            var source = new QueryExpr(typeof(TestEntity));
             var first = source.GroupBy(Expr.Prop("DeptId"));
             var result = first.GroupBy(Expr.Prop("Status"));
 
             Assert.Same(first, result);
-            var groupBy = Assert.IsType<GroupByExpr>(result);
+            var groupBy = Assert.IsType<QueryExpr>(result);
             Assert.Equal(2, groupBy.GroupBys.Count);
         }
 
         [Fact]
-        public void Section_Repeated_UpdatesExistingSectionExpr()
+        public void Section_Repeated_UpdatesExistingQueryExpr()
         {
-            var source = new FromExpr(typeof(TestEntity));
+            var source = new QueryExpr(typeof(TestEntity));
             var first = source.Section(0, 10);
             var result = first.Section(5, 20);
 
             Assert.Same(first, result);
-            var section = Assert.IsType<SectionExpr>(result);
+            var section = Assert.IsType<QueryExpr>(result);
             Assert.Equal(5, section.Skip);
             Assert.Equal(20, section.Take);
         }
 
         [Fact]
-        public void OrderBy_Repeated_AppendsToExistingOrderByExpr()
+        public void OrderBy_Repeated_AppendsToExistingQueryExpr()
         {
-            var source = new FromExpr(typeof(TestEntity));
+            var source = new QueryExpr(typeof(TestEntity));
             var first = source.OrderBy(Expr.Prop("Name").Asc());
             var result = first.OrderBy(Expr.Prop("Id").Desc());
 
             Assert.Same(first, result);
-            var orderBy = Assert.IsType<OrderByExpr>(result);
+            var orderBy = Assert.IsType<QueryExpr>(result);
             Assert.Equal(2, orderBy.OrderBys.Count);
         }
 

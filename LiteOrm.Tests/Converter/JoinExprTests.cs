@@ -9,7 +9,7 @@ using Xunit;
 namespace LiteOrm.Common.UnitTests
 {
     /// <summary>
-    /// 覆盖 <c>Join</c> / <c>JoinRelated</c> 的 lambda 解析：<see cref="FromExpr"/> 承载连接表，
+    /// 覆盖 <c>Join</c> / <c>JoinRelated</c> 的 lambda 解析：<see cref="QueryExpr"/> 承载连接表，
     /// <see cref="TableJoinExpr"/> 只描述 JOIN 段本身。
     /// lambda 连接只有 <c>From&lt;T1&gt;().Join&lt;T2&gt;(...)</c> 一种入口。
     /// </summary>
@@ -46,7 +46,7 @@ namespace LiteOrm.Common.UnitTests
         #region Join 结构
 
         [Fact]
-        public void Convert_JoinWithExplicitOn_ProducesFromExprWithOneJoin()
+        public void Convert_JoinWithExplicitOn_ProducesQueryExprWithOneJoin()
         {
             var converter = new LambdaExprConverter(
                 (Expression<Func<IQueryable<JoinOrder>, IEnumerable<(JoinOrder, JoinCustomer)>>>)(
@@ -54,8 +54,8 @@ namespace LiteOrm.Common.UnitTests
 
             var expr = converter.ToSqlSegment();
 
-            // Join 构造 FromExpr，TableJoinExpr 只作为 Joins 的一项
-            var from = Assert.IsType<FromExpr>(expr);
+            // Join 构造 QueryExpr，TableJoinExpr 只作为 Joins 的一项
+            var from = Assert.IsType<QueryExpr>(expr);
             Assert.IsType<TableExpr>(from.Source);
             var join = Assert.Single(from.Joins);
             Assert.IsType<TableExpr>(join.Source);
@@ -73,7 +73,7 @@ namespace LiteOrm.Common.UnitTests
 
             string sql = ToSql(converter.ToSqlSegment()).Sql;
 
-            // FromExpr 作为根源只输出「主表 + JOIN 段」，FROM 关键字由上层 SelectExpr 补齐
+            // QueryExpr 作为根源只输出「主表 + JOIN 段」，FROM 关键字由上层 QueryExpr 补齐
             Assert.Contains("JoinOrders", sql);
             Assert.Contains("LEFT JOIN", sql);
             Assert.Contains("JoinCustomers", sql);
@@ -87,7 +87,7 @@ namespace LiteOrm.Common.UnitTests
                 (Expression<Func<IQueryable<JoinOrder>, IEnumerable<(JoinOrder, JoinCustomer)>>>)(
                     q => Expr.From<JoinOrder>().JoinRelated<JoinCustomer>()));
 
-            var from = Assert.IsType<FromExpr>(converter.ToSqlSegment());
+            var from = Assert.IsType<QueryExpr>(converter.ToSqlSegment());
             var join = Assert.Single(from.Joins);
 
             // 自动推断出来的 ON 条件必须包含外键列 CustomerId
@@ -102,7 +102,7 @@ namespace LiteOrm.Common.UnitTests
                 (Expression<Func<IQueryable<JoinOrder>, IEnumerable<(JoinOrder, JoinCustomer)>>>)(
                     q => Expr.From<JoinOrder>().JoinRelated<JoinCustomer>((o, c) => o.Amount > 10)));
 
-            var from = Assert.IsType<FromExpr>(converter.ToSqlSegment());
+            var from = Assert.IsType<QueryExpr>(converter.ToSqlSegment());
             var join = Assert.Single(from.Joins);
 
             // 自动关联条件与显式条件按 AND 合并
@@ -132,7 +132,7 @@ namespace LiteOrm.Common.UnitTests
                           .Join<JoinCustomer>((o, c) => o.CustomerId == c.Id)
                           .Join<JoinRegion>((o, c, r) => o.RegionId == r.Id)));
 
-            var from = Assert.IsType<FromExpr>(converter.ToSqlSegment());
+            var from = Assert.IsType<QueryExpr>(converter.ToSqlSegment());
 
             Assert.Equal(2, from.Joins.Count);
             Assert.Equal(typeof(JoinCustomer), ((TableExpr)from.Joins[0].Source!).Type);
@@ -161,7 +161,7 @@ namespace LiteOrm.Common.UnitTests
                           .Join<JoinCustomer>((o, c) => o.CustomerId == c.Id)
                           .Where(x => x.Item1.Amount > 10 && x.Item2.Name == "VIP")));
 
-            var from = Assert.IsType<FromExpr>(converter.ToSqlSegment());
+            var from = Assert.IsType<QueryExpr>(converter.ToSqlSegment());
             var logic = Assert.IsType<AndExpr>(from.Where);
 
             // Item1 应落到主表别名，Item2 应落到连接表别名，不能出现 [Item1] / [Item2] 这样的列名
@@ -188,7 +188,7 @@ namespace LiteOrm.Common.UnitTests
                           .Join<JoinCustomer>((o, c) => o.CustomerId == c.Id)
                           .Where(x => x.Item2.Name == "VIP")));
 
-            var from = Assert.IsType<FromExpr>(converter.ToSqlSegment());
+            var from = Assert.IsType<QueryExpr>(converter.ToSqlSegment());
             var condition = Assert.IsType<LogicBinaryExpr>(from.Where);
             var left = Assert.IsType<PropertyExpr>(condition.Left);
 
@@ -213,7 +213,7 @@ namespace LiteOrm.Common.UnitTests
 
             Assert.Equal(itemAccess.ToString(), twoParameter.ToString());
 
-            string sql = ToSql(new SelectExpr(twoParameter, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(twoParameter, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.Contains("Amount", sql);
             Assert.Contains("Name", sql);
             Assert.DoesNotContain("Item1", sql);
@@ -237,7 +237,7 @@ namespace LiteOrm.Common.UnitTests
 
             Assert.Equal(itemAccess.ToString(), parameterized.ToString());
 
-            string sql = ToSql(new SelectExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.DoesNotContain("Item1", sql);
             Assert.DoesNotContain("Item2", sql);
             Assert.DoesNotContain("Item3", sql);
@@ -268,7 +268,7 @@ namespace LiteOrm.Common.UnitTests
 
             Assert.Equal(itemAccess.ToString(), parameterized.ToString());
 
-            string sql = ToSql(new SelectExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.DoesNotContain("Item1", sql);
             Assert.DoesNotContain("Item7", sql);
         }
@@ -312,7 +312,7 @@ namespace LiteOrm.Common.UnitTests
 
             Assert.Equal(itemAccess.ToString(), parameterized.ToString());
 
-            string sql = ToSql(new SelectExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.Contains("ORDER BY", sql);
             Assert.Contains("Amount", sql);
             Assert.Contains("Name", sql);
@@ -335,7 +335,7 @@ namespace LiteOrm.Common.UnitTests
 
             Assert.Equal(itemAccess.ToString(), parameterized.ToString());
 
-            string sql = ToSql(new SelectExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.Contains("DESC", sql);
             Assert.DoesNotContain("Item1", sql);
         }
@@ -355,7 +355,7 @@ namespace LiteOrm.Common.UnitTests
 
             Assert.Equal(itemAccess.ToString(), parameterized.ToString());
 
-            string sql = ToSql(new SelectExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.Contains("GROUP BY", sql);
             Assert.Contains("CustomerId", sql);
             Assert.DoesNotContain("Item1", sql);
@@ -426,7 +426,7 @@ namespace LiteOrm.Common.UnitTests
 
             Assert.Equal(itemAccess.ToString(), parameterized.ToString());
 
-            string sql = ToSql(new SelectExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.Contains("ORDER BY", sql);
             Assert.Contains("Amount", sql);
             Assert.Contains("Name", sql);
@@ -451,7 +451,7 @@ namespace LiteOrm.Common.UnitTests
 
             Assert.Equal(itemAccess.ToString(), parameterized.ToString());
 
-            string sql = ToSql(new SelectExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.Contains("GROUP BY", sql);
             Assert.DoesNotContain("Item3", sql);
         }
@@ -495,7 +495,7 @@ namespace LiteOrm.Common.UnitTests
                 .OrderBy(g => g.Key)
                 .GetQueryExpr();
 
-            string sql = ToSql(new SelectExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.Contains("ORDER BY", sql);
             Assert.DoesNotContain("Key", sql);
         }
@@ -510,7 +510,7 @@ namespace LiteOrm.Common.UnitTests
                 .ThenByDescending(g => g.Count())
                 .GetQueryExpr();
 
-            string sql = ToSql(new SelectExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.Contains("ORDER BY", sql);
             Assert.Contains("COUNT", sql.ToUpperInvariant());
             Assert.DoesNotContain("Key", sql);
@@ -526,7 +526,7 @@ namespace LiteOrm.Common.UnitTests
                 .ThenBy(g => g.Key.Name)
                 .GetQueryExpr();
 
-            string sql = ToSql(new SelectExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.Contains("ORDER BY", sql);
             Assert.DoesNotContain("Key", sql);
             Assert.DoesNotContain("Item1", sql);
@@ -543,7 +543,7 @@ namespace LiteOrm.Common.UnitTests
                 .Where(g => g.Count() > 1)
                 .GetQueryExpr();
 
-            string sql = ToSql(new SelectExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
             int having = sql.IndexOf("HAVING");
             int orderBy = sql.IndexOf("ORDER BY");
             Assert.True(having >= 0, sql);
@@ -608,7 +608,7 @@ namespace LiteOrm.Common.UnitTests
 
             Assert.Equal(itemAccess.ToString(), parameterized.ToString());
 
-            string sql = ToSql(new SelectExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(parameterized, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.Contains("GROUP BY", sql);
             Assert.DoesNotContain("Item1", sql);
             Assert.DoesNotContain("Item2", sql);
@@ -623,7 +623,7 @@ namespace LiteOrm.Common.UnitTests
                 .OrderBy(g => g.Key)
                 .GetQueryExpr();
 
-            string sql = ToSql(new SelectExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.Contains("ORDER BY", sql);
             Assert.DoesNotContain("Key", sql);
             Assert.DoesNotContain("Item1", sql);
@@ -705,7 +705,7 @@ namespace LiteOrm.Common.UnitTests
                 .Where(g => g.Sum(x => x.Item2.Id) > 0)
                 .GetQueryExpr();
 
-            string sql = ToSql(new SelectExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.Contains("Sum(\"T1\".\"Id\")", sql);
             Assert.DoesNotContain("Item2", sql);
         }
@@ -719,7 +719,7 @@ namespace LiteOrm.Common.UnitTests
                 .OrderBy(g => g.Sum(x => x.Item2.Id))
                 .GetQueryExpr();
 
-            string sql = ToSql(new SelectExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.Contains("Sum(\"T1\".\"Id\")", sql);
             Assert.DoesNotContain("Item2", sql);
         }
@@ -797,7 +797,7 @@ namespace LiteOrm.Common.UnitTests
                 .OrderBy((o, c) => new { o.Amount, c.Name })
                 .GetQueryExpr();
 
-            string sql = ToSql(new SelectExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
+            string sql = ToSql(new QueryExpr(query, new SelectItemExpr(Expr.Const(1)))).Sql;
             Assert.Contains("ORDER BY", sql);
             Assert.DoesNotContain("Item1", sql);
             Assert.DoesNotContain("Item2", sql);
@@ -812,7 +812,7 @@ namespace LiteOrm.Common.UnitTests
                           .Join<JoinCustomer>((o, c) => o.CustomerId == c.Id)
                           .Select(x => new { x.Item1.Amount, x.Item2.Name })));
 
-            var select = Assert.IsType<SelectExpr>(converter.ToSqlSegment());
+            var select = Assert.IsType<QueryExpr>(converter.ToSqlSegment());
 
             Assert.Equal(2, select.Selects.Count);
             Assert.Equal("Amount", select.Selects[0].Alias);
@@ -833,7 +833,7 @@ namespace LiteOrm.Common.UnitTests
                           .Join<JoinRegion>((o, c, r) => o.RegionId == r.Id)
                           .Join<JoinZone>((o, c, r, z) => r.Id == z.RegionId)));
 
-            var from = Assert.IsType<FromExpr>(converter.ToSqlSegment());
+            var from = Assert.IsType<QueryExpr>(converter.ToSqlSegment());
 
             Assert.Equal(3, from.Joins.Count);
             Assert.Equal(typeof(JoinCustomer), ((TableExpr)from.Joins[0].Source!).Type);
@@ -877,7 +877,7 @@ namespace LiteOrm.Common.UnitTests
                           .Join<JoinCustomer>((o, c) => o.CustomerId == c.Id)
                           .Join<JoinRegion>((o, c, r) => c.Id == r.Id)));
 
-            var from = Assert.IsType<FromExpr>(converter.ToSqlSegment());
+            var from = Assert.IsType<QueryExpr>(converter.ToSqlSegment());
 
             Assert.Equal(2, from.Joins.Count);
             Assert.Equal(typeof(JoinCustomer), ((TableExpr)from.Joins[0].Source!).Type);
@@ -908,8 +908,8 @@ namespace LiteOrm.Common.UnitTests
                           .Where(x => x.Item3.Name == "North")
                           .Select(x => new { CustomerName = x.Item2.Name, RegionName = x.Item3.Name })));
 
-            var select = Assert.IsType<SelectExpr>(converter.ToSqlSegment());
-            var from = Assert.IsType<FromExpr>(select.Source);
+            var select = Assert.IsType<QueryExpr>(converter.ToSqlSegment());
+            var from = select;
             string regionAlias = ((TableExpr)from.Joins[1].Source!).Alias!;
 
             var condition = Assert.IsType<LogicBinaryExpr>(from.Where);
@@ -928,7 +928,7 @@ namespace LiteOrm.Common.UnitTests
                 (Expression<Func<IQueryable<JoinOrder>, IEnumerable<(JoinOrder, JoinCustomer, JoinRegion)>>>)(
                     q => Expr.From<JoinOrder>().JoinRelated<JoinCustomer>().JoinRelated<JoinRegion>()));
 
-            var from = Assert.IsType<FromExpr>(converter.ToSqlSegment());
+            var from = Assert.IsType<QueryExpr>(converter.ToSqlSegment());
 
             Assert.Equal(2, from.Joins.Count);
             Assert.All(from.Joins, join => Assert.NotNull(join.On));
@@ -945,7 +945,7 @@ namespace LiteOrm.Common.UnitTests
                           .JoinRelated<JoinCustomer>((o, c) => o.Amount > 10)
                           .JoinRelated<JoinRegion>((o, c, r) => r.Name != null)));
 
-            var from = Assert.IsType<FromExpr>(converter.ToSqlSegment());
+            var from = Assert.IsType<QueryExpr>(converter.ToSqlSegment());
 
             var customerOn = Assert.IsType<AndExpr>(from.Joins[0].On);
             Assert.Equal(2, customerOn.Count);
@@ -969,7 +969,7 @@ namespace LiteOrm.Common.UnitTests
                           .JoinRelated<JoinChainUser>()
                           .JoinRelated<JoinChainDept>()));
 
-            var from = Assert.IsType<FromExpr>(converter.ToSqlSegment());
+            var from = Assert.IsType<QueryExpr>(converter.ToSqlSegment());
 
             Assert.Equal(2, from.Joins.Count);
             string userAlias = ((TableExpr)from.Joins[0].Source!).Alias!;
@@ -990,7 +990,7 @@ namespace LiteOrm.Common.UnitTests
         public void QuerySource_ChainedJoinRelated_OutsideLambda_MatchesFromLastJoinedTableFirst()
         {
             // 同样的多级推断在 Lambda 外的 QuerySource 实例链路上也必须生效
-            var from = Assert.IsType<FromExpr>(
+            var from = Assert.IsType<QueryExpr>(
                 Expr.From<JoinChainOrder>()
                     .JoinRelated<JoinChainUser>()
                     .JoinRelated<JoinChainDept>()
@@ -1021,8 +1021,8 @@ namespace LiteOrm.Common.UnitTests
                           .Where(x => x.Item7.Id > 0)
                           .Select(x => new { x.Item7.Id })));
 
-            var select = Assert.IsType<SelectExpr>(converter.ToSqlSegment());
-            var from = Assert.IsType<FromExpr>(select.Source);
+            var select = Assert.IsType<QueryExpr>(converter.ToSqlSegment());
+            var from = select;
             string countryAlias = ((TableExpr)from.Joins[5].Source!).Alias!;
 
             Assert.Equal(6, from.Joins.Count);
@@ -1059,7 +1059,7 @@ namespace LiteOrm.Common.UnitTests
         [Fact]
         public void Convert_JoinRelatedWithExplicitJoinType_OverridesMetadata()
         {
-            var from = Assert.IsType<FromExpr>(new LambdaExprConverter(
+            var from = Assert.IsType<QueryExpr>(new LambdaExprConverter(
                 (Expression<Func<IQueryable<JoinOrder>, IEnumerable<(JoinOrder, JoinCustomer)>>>)(
                     q => Expr.From<JoinOrder>().JoinRelated<JoinCustomer>(TableJoinType.Right)))
                 .ToSqlSegment());
@@ -1072,11 +1072,11 @@ namespace LiteOrm.Common.UnitTests
         [Fact]
         public void InstanceJoin_BuildsJoinExpressionAtRuntime()
         {
-            // Lambda 外直接调用实例方法拼装连接，GetQueryExpr 得到真实 FromExpr
+            // Lambda 外直接调用实例方法拼装连接，GetQueryExpr 得到真实 QueryExpr
             QuerySource<JoinOrder, JoinCustomer> source = Expr.From<JoinOrder>()
                 .Join<JoinCustomer>((o, c) => o.CustomerId == c.Id, TableJoinType.Inner);
 
-            var from = Assert.IsType<FromExpr>(source.GetQueryExpr());
+            var from = Assert.IsType<QueryExpr>(source.GetQueryExpr());
             var join = Assert.Single(from.Joins);
 
             Assert.Equal(TableJoinType.Inner, join.JoinType);
@@ -1094,7 +1094,7 @@ namespace LiteOrm.Common.UnitTests
                 .Join<JoinCustomer>((o, c) => o.CustomerId == c.Id)
                 .Join<JoinRegion>((o, c, r) => o.RegionId == r.Id);
 
-            var from = Assert.IsType<FromExpr>(source.GetQueryExpr());
+            var from = Assert.IsType<QueryExpr>(source.GetQueryExpr());
 
             Assert.Equal(2, from.Joins.Count);
             Assert.Equal(typeof(JoinCustomer), ((TableExpr)from.Joins[0].Source!).Type);
@@ -1107,7 +1107,7 @@ namespace LiteOrm.Common.UnitTests
             Expression<Func<IQueryable<JoinOrder>, IEnumerable<(JoinOrder, JoinCustomer)>>> query,
             TableJoinType expected)
         {
-            var from = Assert.IsType<FromExpr>(new LambdaExprConverter(query).ToSqlSegment());
+            var from = Assert.IsType<QueryExpr>(new LambdaExprConverter(query).ToSqlSegment());
             var join = Assert.Single(from.Joins);
 
             Assert.Equal(expected, join.JoinType);

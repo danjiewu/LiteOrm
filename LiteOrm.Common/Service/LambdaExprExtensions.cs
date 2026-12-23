@@ -297,7 +297,7 @@ namespace LiteOrm.Common
             string[]? tableArgs = null)
         {
             var selectExpr = LambdaExprConverter.ToSqlSegment(expression);
-            return entityViewService.SearchAs<TResult>(ToSelectExpr<T>(selectExpr), tableArgs!);
+            return entityViewService.SearchAs<TResult>(ToQueryExpr<T>(selectExpr), tableArgs!);
         }
 
         /// <summary>
@@ -314,7 +314,7 @@ namespace LiteOrm.Common
             IQueryable<TResult> query,
             string[]? tableArgs = null)
         {
-            return entityViewService.SearchAs<TResult>(ToSelectExpr<T>(query.GetQueryExpr()), tableArgs!);
+            return entityViewService.SearchAs<TResult>(ToQueryExpr<T>(query.GetQueryExpr()), tableArgs!);
         }
 
         /// <summary>
@@ -332,7 +332,7 @@ namespace LiteOrm.Common
             string[]? tableArgs = null)
         {
             var selectExpr = LambdaExprConverter.ToSqlSegment(expression);
-            return entityViewService.SearchOneAs<TResult>(ToSelectExpr<T>(selectExpr), tableArgs!);
+            return entityViewService.SearchOneAs<TResult>(ToQueryExpr<T>(selectExpr), tableArgs!);
         }
 
         /// <summary>
@@ -349,7 +349,7 @@ namespace LiteOrm.Common
             IQueryable<TResult> query,
             string[]? tableArgs = null)
         {
-            return entityViewService.SearchOneAs<TResult>(ToSelectExpr<T>(query.GetQueryExpr()), tableArgs!);
+            return entityViewService.SearchOneAs<TResult>(ToQueryExpr<T>(query.GetQueryExpr()), tableArgs!);
         }
 
         /// <summary>
@@ -369,7 +369,7 @@ namespace LiteOrm.Common
             CancellationToken cancellationToken = default)
         {
             var selectExpr = LambdaExprConverter.ToSqlSegment(expression);
-            return entityViewService.SearchAsAsync<TResult>(ToSelectExpr<T>(selectExpr), tableArgs!, cancellationToken);
+            return entityViewService.SearchAsAsync<TResult>(ToQueryExpr<T>(selectExpr), tableArgs!, cancellationToken);
         }
 
         /// <summary>
@@ -388,7 +388,7 @@ namespace LiteOrm.Common
             string[]? tableArgs = null,
             CancellationToken cancellationToken = default)
         {
-            return entityViewService.SearchAsAsync<TResult>(ToSelectExpr<T>(query.GetQueryExpr()), tableArgs!, cancellationToken);
+            return entityViewService.SearchAsAsync<TResult>(ToQueryExpr<T>(query.GetQueryExpr()), tableArgs!, cancellationToken);
         }
 
         /// <summary>
@@ -408,7 +408,7 @@ namespace LiteOrm.Common
             CancellationToken cancellationToken = default)
         {
             var selectExpr = LambdaExprConverter.ToSqlSegment(expression);
-            return entityViewService.SearchOneAsAsync<TResult>(ToSelectExpr<T>(selectExpr), tableArgs!, cancellationToken);
+            return entityViewService.SearchOneAsAsync<TResult>(ToQueryExpr<T>(selectExpr), tableArgs!, cancellationToken);
         }
 
         /// <summary>
@@ -427,15 +427,15 @@ namespace LiteOrm.Common
             string[]? tableArgs = null,
             CancellationToken cancellationToken = default)
         {
-            return entityViewService.SearchOneAsAsync<TResult>(ToSelectExpr<T>(query.GetQueryExpr()), tableArgs!, cancellationToken);
+            return entityViewService.SearchOneAsAsync<TResult>(ToQueryExpr<T>(query.GetQueryExpr()), tableArgs!, cancellationToken);
         }
 
         /// <summary>
-        /// 将 Lambda 转换得到的片段包装为 <see cref="SelectExpr"/>（若本身已是 <see cref="SelectExpr"/> 则直接返回）。
+        /// 将 Lambda 转换得到的片段包装为 <see cref="QueryExpr"/>（若本身已是 <see cref="QueryExpr"/> 则直接返回）。
         /// </summary>
-        private static SelectExpr ToSelectExpr<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(Expr expr)
+        private static QueryExpr ToQueryExpr<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(Expr expr)
         {
-            if (expr is SelectExpr selectExpr) return selectExpr;
+            if (expr is QueryExpr queryExpr) return queryExpr;
             var selects = new List<SelectItemExpr>();
             TableView? view = TableInfoProvider.Instance.GetTableView(typeof(T));
             if (view != null)
@@ -445,7 +445,13 @@ namespace LiteOrm.Common
                     selects.Add(new SelectItemExpr(Expr.Prop(col.PropertyName), col.PropertyName));
                 }
             }
-            return new SelectExpr { Source = expr.ToSource(typeof(T)), Selects = selects };
+            QueryExpr query = expr.ToSource(typeof(T));
+            if (query.Selects.Count == 0 && query.SetBranches.Count == 0)
+            {
+                query.Selects = selects;
+                return query;
+            }
+            return new QueryExpr { Source = query, Selects = selects };
         }
     }
 }

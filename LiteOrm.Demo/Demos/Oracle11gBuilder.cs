@@ -16,7 +16,7 @@ namespace LiteOrm.Demo.Demos
         /// 将结构化的 SQL 片段组装成最终的 SELECT 语句 (Oracle 实现)。 
         /// 使用 ROW_NUMBER() OVER(...) 双层嵌套子查询实现分页，兼容所有 Oracle 版本。 
         /// </summary> 
-        public override void BuildSelectSql(ref SqlValueStringBuilder subSelect, ref ValueStringBuilder result, int indent)
+        public override void BuildQuerySql(ref SqlValueStringBuilder subSelect, ref ValueStringBuilder result, int indent)
         {
             bool hasPaging = subSelect.Take > 0;
 

@@ -79,7 +79,7 @@ public abstract class EntityControllerBase<T, TView> : ControllerBase
 
         int skip = 0, take = 20;
 
-        if (expr is SectionExpr section)
+        if (expr is QueryExpr section)
         {
             skip = Math.Max(0, section.Skip);
             take = section.Take;
@@ -103,21 +103,21 @@ public abstract class EntityControllerBase<T, TView> : ControllerBase
         return Ok(new { skip, take, total, items });
     }
 
-    private static SectionExpr RebuildSection(SectionExpr section, int skip, int take)
+    private static QueryExpr RebuildSection(QueryExpr section, int skip, int take)
     {
         var source = section.Source;
-        var rebuilt = (source as ISectionAnchor)?.Section(skip, take)
+        var rebuilt = (source as QueryExpr)?.Section(skip, take)
             ?? From(typeof(TView)).Section(skip, take);
-        return (rebuilt as SectionExpr)!;
+        return (rebuilt as QueryExpr)!;
     }
 
     private static Expr? ExtractFilter(Expr? expr)
     {
         return expr switch
         {
-            SectionExpr s => ExtractFilter(s.Source),
-            OrderByExpr o => ExtractFilter(o.Source),
-            FromExpr f => f.Where,
+            QueryExpr s => ExtractFilter(s.Source),
+            QueryExpr o => ExtractFilter(o.Source),
+            QueryExpr f => f.Where,
             LogicExpr l => l,
             _ => null
         };
@@ -172,17 +172,13 @@ POST /api/DemoDepartments/page
 Content-Type: application/json
 
 {
-  "$section": {
-    "$orderBy": {
-      "$from": null,
-      "where": {
-        "==": [{"#": "Name"}, {"@": "IT"}]
-      }
-    },
-    "orderBys": [
-      {"field": {"#": "Name"}, "asc": true}
-    ]
+  "$query": null,
+  "where": {
+    "==": [{"#": "Name"}, {"@": "IT"}]
   },
+  "orderBys": [
+    {"field": {"#": "Name"}, "asc": true}
+  ],
   "skip": 0,
   "take": 20
 }

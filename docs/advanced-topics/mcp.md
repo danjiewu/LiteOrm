@@ -233,7 +233,7 @@ app.MapLiteOrmMcp("/mcp");
 | 工具 | 写操作 | 参数 | 返回 |
 |-|-|-|-|
 | `liteorm_query` | 否 | `entity`（必填）、`filter?`（LogicExpr JSON）、`orderBy?`（`[{field, descending?}]` 或 `"Age:desc,Name"`）、`skip?`、`take?`、`tableArgs?`、`includeTotal?` | `items`、`count`、`total?`、`skip`、`take` |
-| `liteorm_query_dynamic` | 否 | `entity`（必填）、`selectExpr`（完整 SelectExpr JSON，必填）、`resultType?`（可选标量结果类型：仅支持基础标量白名单，如 `string`/`int`/`DateTime`；省略、空白或其他值均按字典读取）、`tableArgs?`、`includeTotal?` | `items`、`count`、`total?`、`skip`、`take` |
+| `liteorm_query_dynamic` | 否 | `entity`（必填）、`selectExpr`（完整 QueryExpr JSON，必填）、`resultType?`（可选标量结果类型：仅支持基础标量白名单，如 `string`/`int`/`DateTime`；省略、空白或其他值均按字典读取）、`tableArgs?`、`includeTotal?` | `items`、`count`、`total?`、`skip`、`take` |
 | `liteorm_count` | 否 | `entity`（必填）、`filter?`、`tableArgs?` | `count` |
 | `liteorm_get` | 否 | `entity`（必填）、`id`（单主键标量或复合主键数组，必填）、`tableArgs?` | `found`、`entity?` |
 | `liteorm_insert` | **是** | `entity`（必填）、`data`（实体 JSON 对象，必填）、`tableArgs?` | `success`、`entity`（含回写自增主键） |
@@ -247,7 +247,7 @@ app.MapLiteOrmMcp("/mcp");
 - **分页**：`skip` 默认 0；`take` 未传时取 `MaxRows`（默认 200），传入值超过上限时截断到上限；`liteorm_query_dynamic` 同样受 `MaxRows` 约束，`selectExpr` 未包含 `Section` 时自动附加 `Section(0, MaxRows)`，已有 `Section` 时 `skip` 不小于 0、`take` 截断到上限。
 - **分表**：`tableArgs` 透传到 Common 异步接口的 `IEntityViewServiceAsync<T>.SearchAsync/CountAsync/SearchOneAsync/GetObjectAsync` 与 `IEntityServiceAsync.DeleteIDAsync/DeleteAllAsync/UpdateAllAsync`；`insert`/`update` 仅当实体实现 `IArged` 时按其 `TableArgs` 分表。
 - **过滤/排序**：工具入参 `filter` 在 MCP 边界解析并校验为强类型 `LogicExpr`（仅接受逻辑表达式，非法 JSON、属性/常量等非逻辑表达式会返回明确错误）；`orderBy` 的字段名会按实体/视图属性校验，未知字段返回错误并列出可用字段，合法的 `orderBy` 转为 `OrderByItemExpr`；查询表达式按 `Expr.From(type) → Where(filter) → OrderBy(...) → Section(skip, take)` 组合后交给 `IEntityViewServiceAsync<T>.SearchAsync` 执行。
-- **动态投影查询**：常规查询与动态查询分离。`liteorm_query_dynamic` 的 `selectExpr` 为完整强类型 `SelectExpr`（包含来源、过滤、排序、分页与投影列），且必须至少包含一个 `SelectItemExpr`；`$table`/来源可省略，省略时默认使用 `entity` 解析出的查询类型（存在 `viewType` 时优先视图类型）；未指定 `resultType`、为空白或不是内部基础标量类型时，调用 `SearchAsDictAsync` 返回按列名/别名索引的字典行；仅当 `resultType` 命中基础标量白名单（C# 别名如 `string`/`int`/`decimal`/`bool`/`long`，`System.*` 简单名如 `Int32`/`DateTime`/`Guid`/`Decimal`，或 CLR 全名；大小写不敏感，不含 `Stream`/`object`/`void` 等）时调用 `SearchAsAsync<TResult>` 返回标量投影结果，并要求 `SelectExpr.Selects` 恰好一项（否则明确报错），标量投影仅读取结果集第 0 列；自定义 DTO、实体类型名、未知类型等不解析为 CLR 类型，而是回退字典模式。动态查询的投影项总数（含 `NextSelects` 集合运算）不能超过 `MaxSelectItems`（默认 64）；所有数据工具（`liteorm_query`、`liteorm_query_dynamic`、`liteorm_count`、`liteorm_get`）的输出与所有 MCP 资源读取（含自定义资源）序列化为 JSON/文本后的字符数不能超过 `MaxOutputCharacters`（默认 1,000,000），超限统一返回 `output_too_large` 错误而不截断。`MaxRows`、`MaxSelectItems`、`MaxOutputCharacters` 在注册时校验必须为正数。`includeTotal` 按 `selectExpr` 中的 `Where` 条件统计总数；返回的 `skip` 默认 0，`take` 始终为实际生效值（无 `Section` 或未提供有效 `Take` 时取 `MaxRows` 上限，有 `Section` 时截断到上限）。
+- **动态投影查询**：常规查询与动态查询分离。`liteorm_query_dynamic` 的 `selectExpr` 为完整强类型 `QueryExpr`（包含来源、过滤、排序、分页与投影列），且必须至少包含一个 `SelectItemExpr`；`$table`/来源可省略，省略时默认使用 `entity` 解析出的查询类型（存在 `viewType` 时优先视图类型）；未指定 `resultType`、为空白或不是内部基础标量类型时，调用 `SearchAsDictAsync` 返回按列名/别名索引的字典行；仅当 `resultType` 命中基础标量白名单（C# 别名如 `string`/`int`/`decimal`/`bool`/`long`，`System.*` 简单名如 `Int32`/`DateTime`/`Guid`/`Decimal`，或 CLR 全名；大小写不敏感，不含 `Stream`/`object`/`void` 等）时调用 `SearchAsAsync<TResult>` 返回标量投影结果，并要求 `QueryExpr.Selects` 恰好一项（否则明确报错），标量投影仅读取结果集第 0 列；自定义 DTO、实体类型名、未知类型等不解析为 CLR 类型，而是回退字典模式。动态查询的投影项总数（含 `SetBranches` 集合运算）不能超过 `MaxSelectItems`（默认 64）；所有数据工具（`liteorm_query`、`liteorm_query_dynamic`、`liteorm_count`、`liteorm_get`）的输出与所有 MCP 资源读取（含自定义资源）序列化为 JSON/文本后的字符数不能超过 `MaxOutputCharacters`（默认 1,000,000），超限统一返回 `output_too_large` 错误而不截断。`MaxRows`、`MaxSelectItems`、`MaxOutputCharacters` 在注册时校验必须为正数。`includeTotal` 按 `selectExpr` 中的 `Where` 条件统计总数；返回的 `skip` 默认 0，`take` 始终为实际生效值（无 `Section` 或未提供有效 `Take` 时取 `MaxRows` 上限，有 `Section` 时截断到上限）。
 - **工具筛选（ToolFilter）**：`LiteOrmMcpOptions.ToolFilter`（`Func<string, bool>?`）默认 `null`，此时只读：放行内置只读工具与用户注册的自定义工具，拒绝内置写工具（`liteorm_insert`/`liteorm_update`/`liteorm_delete`/`liteorm_update_where`）与 `liteorm_service_invoke`——这些工具不会出现在 `tools/list`，对应网关方法也会抛出 `McpToolException`（`errorCode = tool_disabled`）拒绝调用。配置 `ToolFilter` 后按工具名判断是否允许；工具暴露与**所有**网关方法（元数据/数据读、写、服务调用，如 `liteorm_list_entities`、`liteorm_query`、`liteorm_count`、`liteorm_get` 等）的调用守卫共用同一筛选。`ToolFilter` 仅做静态工具名筛选，不提供按请求的用户/角色授权。CLI 侧保留 `--allow-write` 用于本地显式确认（对应本机 stdio 宿主设置 `ToolFilter = _ => true`），没有单独的 `--allow-service-invoke` 开关。
 - **自定义服务方法调用**：`liteorm_service_invoke` 通过 `service`（支持非泛型短名/全名/`[Service].Name` 及 `IEntityViewService<User>` 等泛型服务名）定位 `[Service]` 接口，通过 `method`（`liteorm_describe_service` 的 `methods[].name`；泛型方法写成 `Name<Type,...>`）按与 `RemoteServiceDispatcher` 相同的规则解析方法，并在独立 DI 作用域解析服务实现（实现需已注册）。`arguments` 支持按参数名（大小写不敏感）的对象或按声明顺序的数组，`CancellationToken` 参数由服务端自动注入且不应传入，可选参数省略时使用默认值；未知参数、缺少必填参数、重载歧义与类型反序列化失败返回明确错误。支持同步方法以及 `Task`/`Task<T>`/`ValueTask`/`ValueTask<T>` 返回，返回值序列化为 `result`（`void`/`Task` 为 `null`）；带 `[ArgumentOut]` 标记的参数输出以 `outArguments[]`（`name`、`value`）返回。调用前按 `[ServicePermission]` 校验权限（fail-closed）：`AllowAnonymous=true` 放行；声明 `[ServicePermission]` 且非 `AllowAnonymous` 时，若 `IUserContext` 未注册或在当前作用域不可用则直接拒绝；否则要求 `UserPrincipal.Identity.IsAuthenticated` 为 true，且声明 `AllowRoles` 时命中任一角色。`IUserContext` 定义在 `LiteOrm.Common`（命名空间 `LiteOrm.Service`），网关在服务调用所在的同一 DI 作用域内直接解析用户上下文，与目标服务实例共享 scoped 生命周期。MCP 网关进程内调用无需依赖 AOP 代理。
 - **删除保护**：`delete` 未提供 `id` 且未提供 `filter` 时直接拒绝，不执行整表删除；`update_where` 必须提供完整 `UpdateExpr`，其 `$table` 可省略，更新操作始终强制以 `entity` 对应的基础实体为目标表。
@@ -342,7 +342,7 @@ var invocation = await client.CallToolAsync(new CallToolRequestParams
 | `liteorm://services/{service}` | 服务结构（等同 `liteorm_describe_service`） |
 | `liteorm://skills` | 技能目录摘要（等同 `liteorm_list_skills`，`application/json`） |
 | `liteorm://skills/{name}` | 指定技能的文本内容（等同 `liteorm_get_skill` 的 `content`，`text/markdown`） |
-| `liteorm://expr-format` | Expr JSON 极简格式说明与示例（`text/plain`，含属性/变量/逻辑/函数/`$select`/`$update` 等极简示例） |
+| `liteorm://expr-format` | Expr JSON 极简格式说明与示例（`text/plain`，含属性/变量/逻辑/函数/`$query`/`$update` 等极简示例） |
 
 内置资源共 8 个：`resources/list` 返回 4 个精确资源（`entities`、`services`、`skills`、`expr-format`），`resources/templates/list` 返回 4 个模板（`entities/{entity}`、`relations/{entity}`、`services/{service}`、`skills/{name}`）；`resources/read` 返回文本（`contents[0].text`），`expr-format` 为 `text/plain`，`skills/{name}` 为 `text/markdown`，其余为 `application/json`。资源读取失败（实体不存在、技能不存在等）按 `-32602` 参数错误返回；读取输出超过 `MaxOutputCharacters` 时返回 `output_too_large` 协议错误（消息包含 `MaxOutputCharacters`）而不截断。可通过 `LiteOrmMcpOptions.Resources` / `AddResource` 注册自定义资源，同名 URI/模板覆盖内置资源。资源列表/模板暴露不按 `ToolFilter` 过滤，但内置资源通过网关读方法实现，因此读取时同样受对应工具名筛选约束（例如禁用 `liteorm_list_entities` 后读取 `liteorm://entities` 会返回 `tool_disabled` 错误）。
 
@@ -353,7 +353,7 @@ var invocation = await client.CallToolAsync(new CallToolRequestParams
 | 选项 | 默认值 | 说明 |
 |-|-|-|
 | `ServerName` | `liteorm-mcp` | MCP `serverInfo.name` |
-| `ServerVersion` | 程序集版本（如 `8.2.9`） | MCP `serverInfo.version` |
+| `ServerVersion` | 程序集版本（如 `8.3.0`） | MCP `serverInfo.version` |
 | `Instructions` | 内置精简引导说明 | 返回给客户端的 `initialize.instructions`；可覆盖，设为 `null` 关闭 |
 | `Assemblies` | 调用方程序集 | 扫描 `[Table]` / `[Service]` 的程序集 |
 | `EntityTypes` | 无 | 显式指定实体类型，避免全程序集扫描 |
@@ -366,7 +366,7 @@ var invocation = await client.CallToolAsync(new CallToolRequestParams
 | `Resources` | 空集合 | 自定义 MCP 资源定义集合（`LiteOrmMcpResourceDefinition`），可用 `AddResource` 添加；同名资源覆盖内置资源 |
 | `Skills` | 空集合 | 自定义 MCP 技能定义集合（`LiteOrmMcpSkillDefinition`），可用 `AddSkill` 添加；同名技能覆盖内置技能 |
 | `MaxRows` | `200` | 单次查询最大返回行数上限；同时约束 `liteorm_query_dynamic`；必须为正整数，注册时校验 |
-| `MaxSelectItems` | `64` | 动态查询 `SelectExpr` 允许的最大投影项数量（含 `NextSelects`）；必须为正整数，注册时校验 |
+| `MaxSelectItems` | `64` | 动态查询 `QueryExpr` 允许的最大投影项数量（含 `SetBranches`）；必须为正整数，注册时校验 |
 | `MaxOutputCharacters` | `1000000` | 所有数据工具（`liteorm_query` / `liteorm_query_dynamic` / `liteorm_count` / `liteorm_get`）与资源读取输出序列化后的最大字符数，超限返回 `output_too_large` 错误而不截断；必须为正整数，注册时校验 |
 | `JsonSerializerOptions` | Web/camelCase + `LiteOrmMcpJsonContext` | 实体与结果 JSON 序列化选项；默认同时保留 JIT 反射解析器以支持任意实体类型 |
 
@@ -635,7 +635,7 @@ await provider.RunStdioAsync();
 `ILiteOrmMcpGateway` 的每个方法对应一个工具能力，方法名唯一（无重载），每个方法接收单一请求 DTO 与可选的 `CancellationToken`，返回响应 DTO 的 `Task<T>`：
 
 - 远程分发器按方法名即可唯一定位；`RemoteInvocationRequestConverter` 自动过滤 `CancellationToken` 参数，调用参数数组只包含 DTO，`RemoteServiceDispatcher` 在调用时注入服务端 `CancellationToken`。
-- 请求/响应 DTO 使用基本类型、`List<T>`、`string[]`、`JsonElement` 以及强类型 `LogicExpr`/`SelectExpr`；所有 JSON 负载字段统一为 `JsonElement`/`JsonElement?` 并去掉 `Json` 后缀：`ServiceInvokeRequest.Arguments`、`ExprValidateRequest.Expr`、`GetRequest.Key`、`InsertRequest.Data`、`UpdateRequest.Data`、`DeleteRequest.Key`、`UpdateWhereRequest.UpdateExpr`；`ServiceInvokeResponse.Result`/`OutArguments` 也以 `JsonElement` 返回；工具入口仍兼容对象/数组/JSON 字符串，但统一归一化为 `JsonElement`。`LiteOrmMcpJsonContext` 源生成上下文已注册 `Expr` 及其常用子类（`LogicExpr`、`SelectExpr`、`SelectItemExpr`、`FromExpr`、`OrderByExpr`、`SectionExpr`、`UpdateExpr` 等）、集合类型和 `ExprJsonConverterFactory` 的预创建转换器，保证 NativeAOT 下嵌套表达式可序列化。
+- 请求/响应 DTO 使用基本类型、`List<T>`、`string[]`、`JsonElement` 以及强类型 `LogicExpr`/`QueryExpr`；所有 JSON 负载字段统一为 `JsonElement`/`JsonElement?` 并去掉 `Json` 后缀：`ServiceInvokeRequest.Arguments`、`ExprValidateRequest.Expr`、`GetRequest.Key`、`InsertRequest.Data`、`UpdateRequest.Data`、`DeleteRequest.Key`、`UpdateWhereRequest.UpdateExpr`；`ServiceInvokeResponse.Result`/`OutArguments` 也以 `JsonElement` 返回；工具入口仍兼容对象/数组/JSON 字符串，但统一归一化为 `JsonElement`。`LiteOrmMcpJsonContext` 源生成上下文已注册 `Expr` 及其常用子类（`LogicExpr`、`QueryExpr`、`SelectItemExpr`、`QueryExpr`、`QueryExpr`、`QueryExpr`、`UpdateExpr` 等）、集合类型和 `ExprJsonConverterFactory` 的预创建转换器，保证 NativeAOT 下嵌套表达式可序列化。
 - 客户端适配器 `RemoteLiteOrmMcpGateway` 使用 `HttpClient` 直接 POST `RemoteInvocationRequest` JSON；请求参数与响应 DTO 通过 `LiteOrmMcpJsonContext` 源生成 `JsonTypeInfo` 序列化/反序列化（PascalCase/camelCase 均兼容），失败时读取 `RemoteInvocationResponse.Error.Message` 并抛出 `ServiceException`。
 - 实体与查询结果 JSON 在网关服务端用 `LiteOrmMcpOptions.JsonSerializerOptions`（默认 Web/camelCase + `LiteOrmMcpJsonContext` 源生成上下文；JIT 宿主同时保留反射解析器支持任意实体类型）生成 `JsonElement`，因此进程内与远程两条链路返回内容一致。
 

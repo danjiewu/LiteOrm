@@ -76,7 +76,7 @@ namespace LiteOrm.Service
         /// <returns>结果列表</returns>
         [ServiceMethod]
         [Description("Asynchronously queries using the full select expression and projects results into a list of the specified type.")]
-        Task<List<TResult>> SearchAsAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>([Description("Full query expression")] SelectExpr? selectExpr = null, [Description("Sharding table name arguments")] string[]? tableArgs = null, [Description("Cancellation token")] CancellationToken cancellationToken = default);
+        Task<List<TResult>> SearchAsAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>([Description("Full query expression")] QueryExpr? selectExpr = null, [Description("Sharding table name arguments")] string[]? tableArgs = null, [Description("Cancellation token")] CancellationToken cancellationToken = default);
 
         /// <summary>
         /// 异步获取单个符合条件的实体，并将结果转换为指定类型的对象。
@@ -88,7 +88,7 @@ namespace LiteOrm.Service
         /// <returns>结果对象</returns>
         [ServiceMethod]
         [Description("Asynchronously queries using the full select expression and projects a single result into the specified type; returns default if not found.")]
-        Task<TResult?> SearchOneAsAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>([Description("Full query expression")] SelectExpr? selectExpr = null, [Description("Sharding table name arguments")] string[]? tableArgs = null, [Description("Cancellation token")] CancellationToken cancellationToken = default);
+        Task<TResult?> SearchOneAsAsync<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] TResult>([Description("Full query expression")] QueryExpr? selectExpr = null, [Description("Sharding table name arguments")] string[]? tableArgs = null, [Description("Cancellation token")] CancellationToken cancellationToken = default);
 
         /// <summary>
         /// 异步查询并获取字典投影结果列表。
@@ -100,7 +100,7 @@ namespace LiteOrm.Service
         [ServiceMethod]
         [Description("Asynchronously queries using the full select expression and returns rows as dictionaries keyed by column name or alias.")]
         Task<List<Dictionary<string, object?>>> SearchAsDictAsync(
-            [Description("Full query expression")] SelectExpr? selectExpr = null,
+            [Description("Full query expression")] QueryExpr? selectExpr = null,
             [Description("Sharding table name arguments")] string[]? tableArgs = null,
             [Description("Cancellation token")] CancellationToken cancellationToken = default);
 
@@ -114,7 +114,7 @@ namespace LiteOrm.Service
         [ServiceMethod]
         [Description("Asynchronously queries using the full select expression and returns the first matching row as a dictionary keyed by column name or alias; returns null if not found.")]
         Task<Dictionary<string, object?>?> SearchOneAsDictAsync(
-            [Description("Full query expression")] SelectExpr? selectExpr = null,
+            [Description("Full query expression")] QueryExpr? selectExpr = null,
             [Description("Sharding table name arguments")] string[]? tableArgs = null,
             [Description("Cancellation token")] CancellationToken cancellationToken = default);
     }

@@ -326,7 +326,7 @@ namespace LiteOrm
         /// </summary>
         private static void RegisterQuerySourceMethodHandlers()
         {
-            // ToList 的语义就是结果集本身，列由执行侧的 ToSelectExpr 补全
+            // ToList 的语义就是结果集本身，列由执行侧的 ToQueryExpr 补全
             LambdaExprConverter.RegisterMethodHandler(typeof(QuerySource<>), nameof(QuerySource<object>.ToList),
                 (node, converter) => converter.Convert(node.Object!)
             );
@@ -336,8 +336,17 @@ namespace LiteOrm
                 (node, converter) =>
                 {
                     Expr source = converter.Convert(node.Object!);
-                    if (source is SelectExpr select && select.Source is not null) source = select.Source;
-                    return new SelectExpr(source as SqlSegment, new SelectItemExpr(Expr.Aggregate("COUNT", Expr.Const(1))));
+                    var aggregate = new SelectItemExpr(Expr.Aggregate("COUNT", Expr.Const(1)));
+                    if (source is QueryExpr query && query.SetBranches.Count == 0)
+                    {
+                        query.Selects = new List<SelectItemExpr> { aggregate };
+                        return query;
+                    }
+                    if (source is QueryExpr setQuery)
+                        return new QueryExpr { Source = setQuery, Selects = new List<SelectItemExpr> { aggregate } };
+                    if (source is SourceExpr sourceExpr)
+                        return new QueryExpr { Source = sourceExpr, Selects = new List<SelectItemExpr> { aggregate } };
+                    return new QueryExpr { Selects = new List<SelectItemExpr> { aggregate } };
                 }
             );
 
@@ -345,11 +354,10 @@ namespace LiteOrm
             LambdaExprConverter.RegisterMethodHandler(typeof(QuerySource<>), nameof(QuerySource<object>.FirstOrDefault),
                 (node, converter) =>
                 {
-                    var source = converter.Convert(node.Object!) as ISectionAnchor;
-                    if (source is null)
-                        throw new NotSupportedException(
-                            $"FirstOrDefault requires a query source that supports paging, but got {node.Object!.Type.Name}.");
-                    return source.Section(0, 1);
+                    var source = converter.Convert(node.Object!);
+                    if (source is SourceExpr sourceExpr) return sourceExpr.Section(0, 1);
+                    throw new NotSupportedException(
+                        $"FirstOrDefault requires a query source that supports paging, but got {node.Object!.Type.Name}.");
                 }
             );
         }

@@ -224,10 +224,10 @@ var results = await saleDAO
     ).ToListAsync();
 ```
 
-**Approach 2: SelectExpr chain building**
+**Approach 2: QueryExpr chain building**
 
 ```csharp
-var selectExpr = new FromExpr(typeof(SalesRecord))
+var selectExpr = new QueryExpr(typeof(SalesRecord))
     .OrderBy(new OrderByItemExpr(Prop(nameof(SalesRecord.ProductId)), ascending: true))
     .Select(
         new SelectItemExpr(Prop(nameof(SalesRecord.Id)), nameof(SalesWindowView.Id)),

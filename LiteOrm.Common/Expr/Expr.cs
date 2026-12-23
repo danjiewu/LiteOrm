@@ -522,16 +522,16 @@ namespace LiteOrm.Common
         /// 每个 TableJoinExpr 包含关联表的 TableExpr 和 ON 条件表达式，ON 条件根据 JoinedTable 定义的外键关系自动生成。
         /// 此方法适用于从实体类型推断关联关系并构建完整的 FROM 子句结构。
         /// </summary>
-        /// <param name="fromExpr">From 表达式</param>
-        /// <returns>From 表达式实例</returns>
-        public static FromExpr InitJoins(FromExpr fromExpr)
+        /// <param name="queryExpr">查询表达式</param>
+        /// <returns>查询表达式实例</returns>
+        public static QueryExpr InitJoins(QueryExpr queryExpr)
         {
-            if (fromExpr.Source is TableExpr tableExpr)
+            if (queryExpr.Source is TableExpr tableExpr)
             {
                 var view = TableInfoProvider.Instance.GetTableView(tableExpr.Type ?? throw new InvalidOperationException("TableExpr.Type is null"));
                 if (view != null)
                 {
-                    fromExpr.Joins.Clear();
+                    queryExpr.Joins.Clear();
                     foreach (var jt in view.JoinedTables)
                     {
                         if (jt.Used)
@@ -553,12 +553,12 @@ namespace LiteOrm.Common
                                 on = on is null ? eq : on & eq;
                             }
                             join.On = on;
-                            fromExpr.Joins.Add(join);
+                            queryExpr.Joins.Add(join);
                         }
                     }
                 }
             }
-            return fromExpr;
+            return queryExpr;
         }
 
         /// <summary>

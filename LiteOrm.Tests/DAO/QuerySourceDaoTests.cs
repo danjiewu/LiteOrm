@@ -234,7 +234,7 @@ namespace LiteOrm.Tests
                 .Join<TestDepartment>((u, d) => u.DeptId == d.Id)
                 .GetQueryExpr();
 
-            var from = Assert.IsType<FromExpr>(expr);
+            var from = Assert.IsType<QueryExpr>(expr);
             var join = Assert.Single(from.Joins);
             Assert.Equal(TableJoinType.Left, join.JoinType);
             Assert.IsType<TableExpr>(join.Source);

@@ -325,16 +325,15 @@ namespace LiteOrm.Common
                 case OrExpr oe: ToSql(ref sb, oe, context); break;
                 case ValueSet vs: ToSql(ref sb, vs, context); break;
                 case OrderByItemExpr obi: ToSql(ref sb, obi, context); break;
-                case FromExpr from: ToSql(ref sb, from, context); break;
                 case TableExpr table: ToSql(ref sb, table, context); break;
-                case SelectExpr select:
+                case QueryExpr query:
                     if (priority > RootPriority)// 只有在当前表达式作为子表达式才启用作用域，以避免不必要的作用域嵌套
                         using (var scope = context.BeginScope())
                         {
-                            ToSql(ref sb, select, context);
+                            ToSql(ref sb, query, context);
                         }
                     else
-                        ToSql(ref sb, select, context);
+                        ToSql(ref sb, query, context);
                     break;
                 case SelectItemExpr selectItem: ToSql(ref sb, selectItem, context); break;
                 case DeleteExpr delete: ToSql(ref sb, delete, context); break;
@@ -357,7 +356,7 @@ namespace LiteOrm.Common
         {
             return expr switch
             {
-                SelectExpr select => select.NextSelects?.Count > 0 ? SelectSetPriority : SelectPriority,
+                QueryExpr query => query.SetBranches?.Count > 0 ? SelectSetPriority : SelectPriority,
                 ValueSet vs when vs.JoinType != ValueJoinType.Concat => ValueListPriority,
                 ValueSet vs when vs.JoinType == ValueJoinType.Concat => ConcatPriority,
                 OrExpr _ => OrPriority,
@@ -387,26 +386,10 @@ namespace LiteOrm.Common
 
             switch (sqlSegment)
             {
-                case SelectExpr select:
-                    AddSqlSegment(ref sql, select, context);
-                    break;
-                case GroupByExpr groupBy:
-                    AddSqlSegment(ref sql, groupBy, context);
-                    break;
-                case HavingExpr having:
-                    AddSqlSegment(ref sql, having, context);
-                    break;
-                case OrderByExpr orderBy:
-                    AddSqlSegment(ref sql, orderBy, context);
-                    break;
-                case SectionExpr section:
-                    AddSqlSegment(ref sql, section, context);
-                    break;
-                case FromExpr from:
-                    AddSqlSegment(ref sql, from, context);
+                case QueryExpr query:
+                    AddSqlSegment(ref sql, query, context);
                     break;
                 case SourceExpr source:
-                    // SelectExpr 已在上方按更具体的类型匹配，此处覆盖 TableExpr、CommonTableExpr 等数据源
                     AddSqlSegment(ref sql, source, context);
                     break;
                 default:

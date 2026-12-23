@@ -14,7 +14,7 @@ This is the standalone reference for `ExprString`. For the overall choice betwee
 | Type safety | Runtime only; no compile-time column/type checking |
 | SQL injection | Plain values are auto-parameterized; `Expr` objects go through `Expr`'s own parameterization |
 
-`ExprString` does not replace structured `Expr`/`SelectExpr`. It is the low-friction entry point for cases where you have already decided to write SQL by hand, while still staying inside LiteOrm's parameterization pipeline and reusing `Expr` conditions you have already built.
+`ExprString` does not replace structured `Expr`/`QueryExpr`. It is the low-friction entry point for cases where you have already decided to write SQL by hand, while still staying inside LiteOrm's parameterization pipeline and reusing `Expr` conditions you have already built.
 
 ## 2. How it works
 
@@ -126,12 +126,12 @@ var users = await userViewDAO.Search(
 ).ToListAsync();
 ```
 
-**Embedding an `OrderByExpr`:**
+**Embedding an `QueryExpr`:**
 
 ```csharp
 using static LiteOrm.Common.Expr;
 
-var orderBy = new OrderByExpr(
+var orderBy = new QueryExpr(
     null,
     Prop("DeptId").Asc(),
     Prop("CreateTime").Desc()
@@ -294,10 +294,10 @@ All of these use `[InterpolatedStringHandlerArgument("")]` to pass the current D
 
 ## 10. Boundaries and caveats
 
-- **Order-sensitive**: `ExprString` consumes `Expr` holes in order of appearance, and parameter indices increment in that order. This differs from full `SelectExpr` traversal, so in complex queries table aliases may not bind by scope automatically.
-- **Main-table alias**: `ExprString` registers the main table with alias `T0` in the context at construction. Inserting the main table again as a `FromExpr` hole can cause duplicate alias assignment — either pre-set alias `T0` on that `FromExpr`, or use the `{From}` placeholder instead.
-- **SelectExpr before FromExpr**: inside `ExprString`, if a `SelectExpr` appears before a `FromExpr`, columns without an explicit table alias may not bind to the default table correctly (the main query already mitigates this by pre-creating the default main-table context, but subqueries still need care). For complex multi-table queries, pre-assign aliases on `FromExpr`/`PropertyExpr`.
-- **No automatic `CommonTableExpr` expansion**: `ExprString` does not translate `CommonTableExpr` into a `WITH` clause. When you need a CTE, write the full `WITH ... SELECT ...` directly, or build the CTE block via `SelectExpr.With(name)` and route through the structured pipeline.
+- **Order-sensitive**: `ExprString` consumes `Expr` holes in order of appearance, and parameter indices increment in that order. This differs from full `QueryExpr` traversal, so in complex queries table aliases may not bind by scope automatically.
+- **Main-table alias**: `ExprString` registers the main table with alias `T0` in the context at construction. Inserting the main table again as a `QueryExpr` hole can cause duplicate alias assignment — either pre-set alias `T0` on that `QueryExpr`, or use the `{From}` placeholder instead.
+- **QueryExpr before QueryExpr**: inside `ExprString`, if a `QueryExpr` appears before a `QueryExpr`, columns without an explicit table alias may not bind to the default table correctly (the main query already mitigates this by pre-creating the default main-table context, but subqueries still need care). For complex multi-table queries, pre-assign aliases on `QueryExpr`/`PropertyExpr`.
+- **No automatic `CommonTableExpr` expansion**: `ExprString` does not translate `CommonTableExpr` into a `WITH` clause. When you need a CTE, write the full `WITH ... SELECT ...` directly, or build the CTE block via `QueryExpr.With(name)` and route through the structured pipeline.
 
 ```csharp
 // CTE inside ExprString must be handwritten in full
@@ -347,9 +347,9 @@ Without `isFull: true`, the DAO auto-prepends `SELECT {AllFields} FROM {From}`, 
 ❌ Write a full `SELECT ... FROM ...` without `isFull: true`
 ✅ Declare `isFull: true` explicitly for full SQL
 
-### 11.5 Re-inserting the main-table FromExpr
+### 11.5 Re-inserting the main-table QueryExpr
 
-`ExprString` already registers the main table with alias `T0` at construction; inserting the main-table `FromExpr` again triggers duplicate alias allocation.
+`ExprString` already registers the main table with alias `T0` at construction; inserting the main-table `QueryExpr` again triggers duplicate alias allocation.
 
 ❌ `WHERE {mainFrom} {Prop("Age")} >= {minAge}` (`mainFrom` is the main table)
 ✅ Just write the condition `WHERE {Prop("Age")} >= {minAge}` — the main table is managed by the context
@@ -359,7 +359,7 @@ Without `isFull: true`, the DAO auto-prepends `SELECT {AllFields} FROM {From}`, 
 `ExprString` does not translate `CommonTableExpr` into a `WITH` clause.
 
 ❌ `SELECT * FROM {cte}` (`cte` is a `CommonTableExpr`)
-✅ Handwrite the full `WITH ... SELECT ...`, or use `SelectExpr.With(name)` via the structured pipeline
+✅ Handwrite the full `WITH ... SELECT ...`, or use `QueryExpr.With(name)` via the structured pipeline
 
 ### 11.7 Calling ExprString from the Service layer
 
@@ -368,12 +368,12 @@ Without `isFull: true`, the DAO auto-prepends `SELECT {AllFields} FROM {From}`, 
 ❌ `userViewService.SearchAsync($"WHERE ...")`
 ✅ Use the Service's `Expr`/Lambda overloads, or drop down to a custom DAO
 
-### 11.8 Subquery SelectExpr before FromExpr, no alias
+### 11.8 Subquery QueryExpr before QueryExpr, no alias
 
-`ExprString` consumes `Expr` holes in order; when a `SelectExpr` precedes a `FromExpr` inside a subquery, columns without an explicit table alias cannot bind to the default table.
+`ExprString` consumes `Expr` holes in order; when a `QueryExpr` precedes a `QueryExpr` inside a subquery, columns without an explicit table alias cannot bind to the default table.
 
-❌ Insert `SelectExpr` (columns without alias) before `FromExpr` in a subquery
-✅ Assign explicit table aliases on both `FromExpr` and `PropertyExpr`
+❌ Insert `QueryExpr` (columns without alias) before `QueryExpr` in a subquery
+✅ Assign explicit table aliases on both `QueryExpr` and `PropertyExpr`
 
 ### 11.9 Putting unvalidated input inside RawSql
 
@@ -389,9 +389,9 @@ Without `isFull: true`, the DAO auto-prepends `SELECT {AllFields} FROM {From}`, 
 1. For conditions expressible via `Expr`/Lambda, build the `Expr` first and interpolate it, instead of hardcoding column names and values in the string.
 2. Insert plain values via `{variable}` to let the framework parameterize them; never splice user input via string concatenation.
 3. Use `[ ]` as the identifier placeholder when handwriting; the framework replaces it per dialect.
-4. For complex multi-table queries, pre-assign table aliases on `FromExpr`/`PropertyExpr` instead of relying on automatic context allocation.
+4. For complex multi-table queries, pre-assign table aliases on `QueryExpr`/`PropertyExpr` instead of relying on automatic context allocation.
 5. Use `isFull: true` for full SQL, and combine with `{Table}`/`{From}`/`{AllFields}` to reuse the DAO's table definition.
-6. Write CTEs as full `WITH ... SELECT ...`, or use `SelectExpr.With(name)`.
+6. Write CTEs as full `WITH ... SELECT ...`, or use `QueryExpr.With(name)`.
 7. Use `RawSql` only for dynamic values unsuitable for parameterization (e.g. `LIMIT` row counts, validate as non-negative integers first) or trusted static dialect fragments; string-type user values must go through the `Expr` or parameterization path.
 
 ## 13. Related links

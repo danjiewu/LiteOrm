@@ -411,7 +411,7 @@ namespace LiteOrm.Tests
                 new TestUser { Name = "CteBasic_User3", Age = 38, DeptId = 2, CreateTime = DateTime.Now }
             ], ct);
 
-            var cteDef = new SelectExpr(
+            var cteDef = new QueryExpr(
                 Expr.From(typeof(TestUser)).Where(Expr.Prop("Name").StartsWith("CteBasic_")),
                 Expr.Prop("Name").As("Name"),
                 Expr.Prop("Age").As("Age"),

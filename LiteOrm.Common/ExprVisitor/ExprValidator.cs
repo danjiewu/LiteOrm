@@ -93,10 +93,8 @@ namespace LiteOrm.Common
             ExprType.And,
             ExprType.Or,
             ExprType.Not,
-            ExprType.From,
-            ExprType.OrderBy,
-            ExprType.OrderByItem,
-            ExprType.Section};
+            ExprType.Query,
+            ExprType.OrderByItem };
 
         /// <summary>
         /// 查询验证器集合，允许完整的 SELECT 查询相关表达式类型
@@ -111,12 +109,8 @@ namespace LiteOrm.Common
             ExprType.And,
             ExprType.Or,
             ExprType.Not,
-            ExprType.From,
-            ExprType.GroupBy,
-            ExprType.OrderBy,
+            ExprType.Query,
             ExprType.OrderByItem,
-            ExprType.Section,
-            ExprType.Select,
             ExprType.SelectItem,
             ExprType.GenericSql,
             ExprType.Function,

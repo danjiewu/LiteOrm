@@ -43,11 +43,11 @@ namespace LiteOrm
         /// <summary>
         /// 根据条件查询数据
         /// </summary>
-        /// <param name="expr">查询条件，可以是SelectExpr指定字段，或FromExpr指定条件</param>
+        /// <param name="expr">查询条件，可以是QueryExpr指定字段，或QueryExpr指定条件</param>
         /// <returns>查询结果数据表</returns>
         public virtual DataTableResult Search(Expr expr)
         {
-            expr = ToSelectExpr(expr);
+            expr = ToQueryExpr(expr);
             return new DataTableResult(this, expr.ToPreparedSql(CreateSqlBuildContext()));
         }
 
@@ -59,7 +59,7 @@ namespace LiteOrm
         /// <returns>查询结果数据表</returns>
         public virtual DataTableResult Search(string[] propertyNames, Expr expr)
         {
-            SelectExpr selectExpr = BuildSelectExpr(propertyNames, expr);
+            QueryExpr selectExpr = BuildQueryExpr(propertyNames, expr);
             return new DataTableResult(this, selectExpr.ToPreparedSql(CreateSqlBuildContext()));
         }
 
@@ -76,9 +76,9 @@ namespace LiteOrm
         }
 
         /// <summary>
-        /// 根据属性名列表和条件构建SelectExpr
+        /// 根据属性名列表和条件构建QueryExpr
         /// </summary>
-        private SelectExpr BuildSelectExpr(string[] propertyNames, Expr expr)
+        private QueryExpr BuildQueryExpr(string[] propertyNames, Expr expr)
         {
             List<SelectItemExpr> selects;
             if (propertyNames != null && propertyNames.Length > 0)
@@ -90,21 +90,9 @@ namespace LiteOrm
                 selects = SelectColumns.Select(p => new SelectItemExpr(Expr.Prop(p.Name!), p.Name)).ToList();
             }
 
-            SelectExpr selectExpr;
-            if (expr is SelectExpr selectExpr1)
-            {
-                selectExpr = selectExpr1;
-                selectExpr.Selects = selects;
-            }
-            else
-            {
-                selectExpr = new SelectExpr
-                {
-                    Source = expr.ToSource(ObjectType),
-                    Selects = selects
-                };
-            }
-            return selectExpr;
+            QueryExpr query = expr is QueryExpr ? expr.ToSource(ObjectType) : ToQueryExpr(expr);
+            query.Selects = selects;
+            return query;
         }
     }
 }

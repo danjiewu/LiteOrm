@@ -1,6 +1,6 @@
 # CTE 指南
 
-LiteOrm 支持使用 `SelectExpr.With(name)` 构建公共表表达式（CTE，`WITH` 子句）。这一章单独说明 CTE 的适用场景、构建方式，以及与 `ExprString` 的边界。
+LiteOrm 支持使用 `QueryExpr.With(name)` 构建公共表表达式（CTE，`WITH` 子句）。这一章单独说明 CTE 的适用场景、构建方式，以及与 `ExprString` 的边界。
 
 ## 1. 什么时候使用 CTE
 
@@ -8,17 +8,17 @@ CTE 适合以下场景：
 
 - 需要在主查询中多次引用同一段子查询结果
 - 希望把复杂查询拆成更清晰的多个步骤
-- 想保留 `Expr` / `SelectExpr` 的结构化构建能力，而不是完全手写 SQL
+- 想保留 `Expr` / `QueryExpr` 的结构化构建能力，而不是完全手写 SQL
 
-如果只是一次性子查询、简单过滤或简单分页，通常直接使用普通 `Expr` / `SelectExpr` 就够了。
+如果只是一次性子查询、简单过滤或简单分页，通常直接使用普通 `Expr` / `QueryExpr` 就够了。
 
 ## 2. 基础写法
 
-先定义一个 `SelectExpr`，再用 `.With(name)` 包装为 CTE：
+先定义一个 `QueryExpr`，再用 `.With(name)` 包装为 CTE：
 
 ```csharp
 using static LiteOrm.Common.Expr;
-var cteDef = new SelectExpr(
+var cteDef = new QueryExpr(
     From(typeof(User)),
     Prop("Id").As("Id"),
     Prop("UserName").As("Name"),
@@ -180,7 +180,7 @@ FROM [CategoryTree]
 
 ## 6. CTE 序列化规则
 
-当 `Expr` / `SelectExpr` 被序列化为 JSON 时：
+当 `Expr` / `QueryExpr` 被序列化为 JSON 时：
 
 - 第一个同别名 CTE 会完整序列化
 - 后续等价引用只会序列化别名
@@ -197,7 +197,7 @@ FROM [CategoryTree]
 
 `ExprString` **不支持把 CTE 结构当作 Expr 片段自动展开**。也就是说：
 
-- `SelectExpr.With(name)` / `CommonTableExpr` 是 **Expr / SelectExpr 查询模型**
+- `QueryExpr.With(name)` / `CommonTableExpr` 是 **Expr / QueryExpr 查询模型**
 - `ExprString` 只适合插入普通 `Expr` 条件片段或手写 SQL 片段
 - 如果你要通过 `ExprString` 使用 `WITH`，必须**手动写 WITH 部分**
 
@@ -233,7 +233,7 @@ var result = await dataViewDAO.Search(
 
 这里的 `WITH ...` 是你手写的 SQL，LiteOrm 只负责继续处理插值参数。
 
-也可通过插入 `SelectExpr` 方式构造：
+也可通过插入 `QueryExpr` 方式构造：
 
 ```csharp
 using static LiteOrm.Common.Expr;

@@ -308,7 +308,7 @@ namespace LiteOrm.Tests
             // 带别名的选择项（基于属性的序列化）
             var sie1 = new SelectItemExpr(Expr.Prop("DeptId")) { Alias = "Department" };
             var sie2 = new SelectItemExpr(Expr.Const(1)) { Alias = "Count" };
-            var selectExpr = new SelectExpr(new FromExpr(), sie1, sie2);
+            var selectExpr = new QueryExpr(new QueryExpr(), sie1, sie2);
 
             string json = JsonSerializer.Serialize<Expr>(selectExpr, _jsonOptions);
             // 验证格式包含 Alias 属性
@@ -316,7 +316,7 @@ namespace LiteOrm.Tests
             Assert.Contains("\"Department\"", json);
             Assert.Contains("\"Count\"", json);
 
-            var deserialized = JsonSerializer.Deserialize<Expr>(json, _jsonOptions) as SelectExpr;
+            var deserialized = JsonSerializer.Deserialize<Expr>(json, _jsonOptions) as QueryExpr;
             Assert.NotNull(deserialized);
             Assert.Equal(2, deserialized.Selects.Count);
             Assert.Equal("Department", deserialized.Selects[0].Alias);
@@ -355,27 +355,22 @@ namespace LiteOrm.Tests
         [Fact]
         public void StructuredQuery_Tests()
         {
-            var table = new FromExpr();
-
-            var query = table
+            var query = new QueryExpr()
                 .Where(Expr.Prop("Age") > 18)
                 .Select(Expr.Prop("Id"), Expr.Prop("Name"))
                 .OrderBy(Expr.Prop("CreateTime").Desc())
                 .Section(10, 5);
 
-            Assert.IsType<SectionExpr>(query);
-            Assert.IsType<OrderByExpr>(query.Source);
+            Assert.IsType<QueryExpr>(query);
+            Assert.Equal(10, query.Skip);
+            Assert.Equal(5, query.Take);
+            Assert.Single(query.OrderBys);
+            Assert.False(query.OrderBys[0].Ascending); // Desc
 
-            var orderBy = (OrderByExpr)query.Source;
-            Assert.Single(orderBy.OrderBys);
-            Assert.False(orderBy.OrderBys[0].Ascending); // Desc
-
-            var select = (SelectExpr)orderBy.Source!;
-            Assert.Equal(2, select.Selects.Count);
-
-            var from = (FromExpr)select.Source!;
-            Assert.Equal(Expr.Prop("Age") > 18, from.Where);
-            Assert.Equal(table, from);
+            var inner = Assert.IsType<QueryExpr>(query.Source);
+            Assert.Equal(2, inner.Selects.Count);
+            Assert.Equal(Expr.Prop("Age") > 18, inner.Where);
+            Assert.Null(inner.Source);
         }
 
         [Fact]
@@ -399,10 +394,12 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public void GroupByExpr_Constructor_params_Test()
+        public void QueryExpr_GroupBys_Test()
         {
-            var table = new FromExpr(typeof(TestUser));
-            var groupBy = new GroupByExpr(table, Expr.Prop("DeptId"), Expr.Prop("Sex"));
+            var groupBy = new QueryExpr(typeof(TestUser))
+            {
+                GroupBys = { Expr.Prop("DeptId"), Expr.Prop("Sex") }
+            };
             Assert.Equal(2, groupBy.GroupBys.Count);
             Assert.Equal("DeptId", (groupBy.GroupBys[0] as PropertyExpr)!.PropertyName);
             // 序列化和相等性测试
@@ -410,10 +407,12 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public void OrderByExpr_Constructor_params_Test()
+        public void QueryExpr_OrderBys_Test()
         {
-            var table = new FromExpr(typeof(TestUser));
-            var orderBy = new OrderByExpr(table, (Expr.Prop("Age"), true), (Expr.Prop("Name"), false));
+            var orderBy = new QueryExpr(typeof(TestUser))
+            {
+                OrderBys = { (Expr.Prop("Age"), true), (Expr.Prop("Name"), false) }
+            };
             Assert.Equal(2, orderBy.OrderBys.Count);
             Assert.True(orderBy.OrderBys[0].Ascending);
             Assert.False(orderBy.OrderBys[1].Ascending);
@@ -493,16 +492,16 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public void FromExpr_TableArgs_Alias_Tests()
+        public void QueryExpr_TableArgs_Alias_Tests()
         {
-            var from1 = new FromExpr(new TableExpr(typeof(TestUser)) { Alias = "u", TableArgs = new[] { "arg1", "arg2" } });
+            var from1 = new QueryExpr(new TableExpr(typeof(TestUser)) { Alias = "u", TableArgs = new[] { "arg1", "arg2" } });
 
-            var from2 = new FromExpr(new TableExpr(typeof(TestUser)) { Alias = "u", TableArgs = new[] { "arg1", "arg2" } });
+            var from2 = new QueryExpr(new TableExpr(typeof(TestUser)) { Alias = "u", TableArgs = new[] { "arg1", "arg2" } });
 
-            var from3 = new FromExpr(new TableExpr(typeof(TestUser)) { Alias = "u", TableArgs = new[] { "arg1", "arg3" } });
-            var from4 = new FromExpr(new TableExpr(typeof(TestUser)) { Alias = "u2", TableArgs = new[] { "arg1", "arg2" } });
+            var from3 = new QueryExpr(new TableExpr(typeof(TestUser)) { Alias = "u", TableArgs = new[] { "arg1", "arg3" } });
+            var from4 = new QueryExpr(new TableExpr(typeof(TestUser)) { Alias = "u2", TableArgs = new[] { "arg1", "arg2" } });
 
-            var from5 = new FromExpr(new TableExpr(typeof(TestUser)));
+            var from5 = new QueryExpr(new TableExpr(typeof(TestUser)));
             Assert.True(from1.Equals(from2));
             Assert.Equal(from1.GetHashCode(), from2.GetHashCode());
 
@@ -512,10 +511,10 @@ namespace LiteOrm.Tests
 
             TestSerialization(from1);
 
-            var fromWithAliasOnly = new FromExpr(new TableExpr(typeof(TestUser)) { Alias = "t" });
+            var fromWithAliasOnly = new QueryExpr(new TableExpr(typeof(TestUser)) { Alias = "t" });
             TestSerialization(fromWithAliasOnly);
 
-            var fromWithTableArgsOnly = new FromExpr(new TableExpr(typeof(TestUser)) { TableArgs = new[] { "2024" } });
+            var fromWithTableArgsOnly = new QueryExpr(new TableExpr(typeof(TestUser)) { TableArgs = new[] { "2024" } });
             TestSerialization(fromWithTableArgsOnly);
         }
     }

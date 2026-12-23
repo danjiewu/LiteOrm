@@ -1,6 +1,6 @@
 # CTE Guide
 
-LiteOrm supports Common Table Expressions (CTEs, `WITH` clauses) through `SelectExpr.With(name)`. This page explains when to use CTEs, how to build them, and where the boundary is between CTE expressions and `ExprString`.
+LiteOrm supports Common Table Expressions (CTEs, `WITH` clauses) through `QueryExpr.With(name)`. This page explains when to use CTEs, how to build them, and where the boundary is between CTE expressions and `ExprString`.
 
 ## 1. When to use CTE
 
@@ -8,17 +8,17 @@ CTE works well when:
 
 - the same subquery result needs to be referenced multiple times
 - a complex query is easier to understand when split into named steps
-- you want to stay in the structured `Expr` / `SelectExpr` model instead of writing the whole SQL manually
+- you want to stay in the structured `Expr` / `QueryExpr` model instead of writing the whole SQL manually
 
-For one-off subqueries or simple filtering/paging, plain `Expr` / `SelectExpr` is usually enough.
+For one-off subqueries or simple filtering/paging, plain `Expr` / `QueryExpr` is usually enough.
 
 ## 2. Basic usage
 
-Define a `SelectExpr`, then wrap it with `.With(name)`:
+Define a `QueryExpr`, then wrap it with `.With(name)`:
 
 ```csharp
 using static LiteOrm.Common.Expr;
-var cteDef = new SelectExpr(
+var cteDef = new QueryExpr(
     From(typeof(User)),
     Prop("Id").As("Id"),
     Prop("UserName").As("Name"),
@@ -180,7 +180,7 @@ For databases where `ExplicitRecursive` is `false`, only `WITH` is emitted (no `
 
 ## 6. CTE serialization rules
 
-When an `Expr` / `SelectExpr` tree is serialized to JSON:
+When an `Expr` / `QueryExpr` tree is serialized to JSON:
 
 - the first CTE with a given alias is serialized in full
 - later equivalent references serialize as alias-only
@@ -197,7 +197,7 @@ LiteOrm restores it back to the first full definition during deserialization.
 
 `ExprString` **does not support expanding a CTE structure from Expr objects automatically**. In other words:
 
-- `SelectExpr.With(name)` / `CommonTableExpr` belongs to the structured `Expr` / `SelectExpr` model
+- `QueryExpr.With(name)` / `CommonTableExpr` belongs to the structured `Expr` / `QueryExpr` model
 - `ExprString` is for regular `Expr` fragments or handwritten SQL fragments
 - if you need `WITH` while using `ExprString`, you must **write the WITH part manually**
 
@@ -233,7 +233,7 @@ var result = await dataViewDAO.Search(
 
 Here the `WITH ...` part is handwritten SQL, LiteOrm only continues handling interpolated parameters.
 
-It can also be constructed by inserting a `SelectExpr`:
+It can also be constructed by inserting a `QueryExpr`:
 
 ```csharp
 using static LiteOrm.Common.Expr;

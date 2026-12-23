@@ -52,12 +52,12 @@ namespace LiteOrm
         /// 将集合操作类型（UNION/UNION ALL/INTERSECT/EXCEPT）转换为数据库合法的 SQL 关键字。
         /// 子类可覆盖以提供数据库特定的关键字或语法差异。
         /// </summary>
-        /// <param name="selectSetType">集合操作类型。</param>
+        /// <param name="selectSetOperator">集合操作类型。</param>
         /// <returns>数据库合法的 SQL 关键字。</returns>
         /// <remarks>Oracle 不支持 EXCEPT 操作，使用 MINUS 替代。</remarks>
-        public override string ToSelectSetTypeSql(SelectSetType selectSetType)
+        public override string ToSetOperatorSql(SetOperator selectSetOperator)
         {
-            return selectSetType == SelectSetType.Except ? "MINUS" : base.ToSelectSetTypeSql(selectSetType);
+            return selectSetOperator == SetOperator.Except ? "MINUS" : base.ToSetOperatorSql(selectSetOperator);
         }
 
         /// <summary>

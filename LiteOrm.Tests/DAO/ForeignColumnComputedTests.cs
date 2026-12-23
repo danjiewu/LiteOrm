@@ -107,9 +107,9 @@ namespace LiteOrm.Tests
         public void SqlGen_SelectAndConditionExpandForeignComputedColumn()
         {
             var sqlGen = new SqlGen(typeof(ForeignComputedUserView));
-            var select = new SelectExpr
+            var select = new QueryExpr
             {
-                Source = new FromExpr(typeof(ForeignComputedUserView))
+                Source = new QueryExpr(typeof(ForeignComputedUserView))
                 {
                     Where = Expr.Prop(nameof(ForeignComputedUserView.DeptDisplayName)) == Expr.Value("Engineering-D001")
                 },

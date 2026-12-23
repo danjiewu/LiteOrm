@@ -6,7 +6,7 @@ namespace LiteOrm.Common
     /// 
     /// </summary>
     [JsonConverter(typeof(ExprJsonConverterFactory))]
-    public abstract class SourceExpr : SqlSegment, ISourceAnchor
+    public abstract class SourceExpr : SqlSegment
     {
         /// <summary>
         /// 别名

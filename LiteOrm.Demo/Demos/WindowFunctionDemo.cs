@@ -138,7 +138,7 @@ namespace LiteOrm.Demo.Demos
 
         /// <summary>
         /// 演示5.2：分区 + 排序的窗口函数（纯 Expr 方式）— PARTITION BY ProductId ORDER BY SaleTime
-        /// 直接构造 FunctionExpr + SelectExpr，无需扩展方法和 RegisterMethodHandler。
+        /// 直接构造 FunctionExpr + QueryExpr，无需扩展方法和 RegisterMethodHandler。
         /// </summary>
         private static async Task Demo2_PartitionAndOrderAsync(ServiceFactory factory)
         {
@@ -153,7 +153,7 @@ namespace LiteOrm.Demo.Demos
                 DemoHelper.PrintSection("📋 场景说明",
                     $"查询 Sales_{tableMonth} 分表，按产品分区、按销售时间升序排列，\n" +
                     "计算每条记录在同产品内的累计销售额（Running Total）。\n" +
-                    "纯 Expr 方式：直接构造 FunctionExpr + SelectExpr，无需扩展方法和 RegisterMethodHandler。");
+                    "纯 Expr 方式：直接构造 FunctionExpr + QueryExpr，无需扩展方法和 RegisterMethodHandler。");
 
                 DemoHelper.PrintSection("📝 代码实现",
                     "var runningTotalExpr = Over(\n" +

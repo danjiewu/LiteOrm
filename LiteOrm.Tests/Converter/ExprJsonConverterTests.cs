@@ -356,31 +356,31 @@ namespace LiteOrm.Common.UnitTests
         [Fact]
         public void Serialize_DefaultPropertyNames_AreCamelCase()
         {
-            Expr expr = new SelectExpr(
-                new SectionExpr(
-                    new OrderByExpr(
-                        new FromExpr(typeof(string)) { Where = Expr.Prop("Id") == 1 },
-                        new OrderByItemExpr(Expr.Prop("Age"), false)),
-                    5, 10),
-                Expr.Prop("Id").As("Id"));
+            var expr = new QueryExpr(typeof(string))
+            {
+                Where = Expr.Prop("Id") == 1,
+                OrderBys = new List<OrderByItemExpr> { new OrderByItemExpr(Expr.Prop("Age"), false) },
+                Skip = 5,
+                Take = 10,
+                Selects = new List<SelectItemExpr> { Expr.Prop("Id").As("Id") }
+            };
 
             var json = JsonSerializer.Serialize<Expr>(expr);
 
-            Assert.Contains("\"$select\"", json);
-            Assert.Contains("\"$section\"", json);
-            Assert.Contains("\"$orderBy\"", json);
-            Assert.Contains("\"selects\"", json);
-            Assert.Contains("\"alias\"", json);
-            Assert.Contains("\"value\"", json);
+            Assert.Contains("\"$query\"", json);
+            Assert.Contains("\"where\"", json);
             Assert.Contains("\"orderBys\"", json);
             Assert.Contains("\"field\"", json);
             Assert.Contains("\"asc\"", json);
             Assert.Contains("\"skip\"", json);
             Assert.Contains("\"take\"", json);
-            Assert.Contains("\"where\"", json);
+            Assert.Contains("\"selects\"", json);
+            Assert.Contains("\"alias\"", json);
+            Assert.Contains("\"value\"", json);
             Assert.DoesNotContain("\"Selects\"", json);
             Assert.DoesNotContain("\"OrderBys\"", json);
-            Assert.DoesNotContain("\"$orderby\"", json);
+            Assert.DoesNotContain("$select", json);
+            Assert.DoesNotContain("$from", json);
         }
 
         [Fact]
@@ -388,25 +388,22 @@ namespace LiteOrm.Common.UnitTests
         {
             const string json = """
                 {
-                  "$SELECT": {
-                    "$FROM": { "$TABLE": "System.String" },
-                    "WHERE": { "==": [{ "#": "Id" }, 1] }
-                  },
+                  "$QUERY": { "$TABLE": "System.String" },
+                  "WHERE": { "==": [{ "#": "Id" }, 1] },
                   "SELECTS": [{ "ALIAS": "Id", "VALUE": { "#": "Id" } }]
                 }
                 """;
 
-            var select = Assert.IsType<SelectExpr>(JsonSerializer.Deserialize<Expr>(json));
-            var from = Assert.IsType<FromExpr>(select.Source);
-            Assert.Equal(typeof(string), Assert.IsType<TableExpr>(from.Source).Type);
-            Assert.NotNull(from.Where);
-            Assert.Equal("Id", Assert.Single(select.Selects).Alias);
+            var query = Assert.IsType<QueryExpr>(JsonSerializer.Deserialize<Expr>(json));
+            Assert.Equal(typeof(string), Assert.IsType<TableExpr>(query.Source).Type);
+            Assert.NotNull(query.Where);
+            Assert.Equal("Id", Assert.Single(query.Selects).Alias);
         }
 
         [Fact]
-        public void SerializeAndDeserialize_FromExprWithWhere_RoundTrips()
+        public void SerializeAndDeserialize_QueryExprWithWhere_RoundTrips()
         {
-            var expr = new FromExpr(typeof(string)) { Where = Expr.Prop("Id") == 1 };
+            var expr = new QueryExpr(typeof(string)) { Where = Expr.Prop("Id") == 1 };
 
             var json = JsonSerializer.Serialize<Expr>(expr);
             Assert.Contains("\"where\"", json);
@@ -417,124 +414,72 @@ namespace LiteOrm.Common.UnitTests
         }
 
         [Fact]
-        public void SerializeAndDeserialize_GroupByExpr_RoundTrips()
+        public void SerializeAndDeserialize_QueryExpr_AllClauses_RoundTrips()
         {
-            var expr = new GroupByExpr(new FromExpr(typeof(string)), Expr.Prop("DeptId"), Expr.Prop("Status"));
-
-            var json = JsonSerializer.Serialize<Expr>(expr);
-            var result = JsonSerializer.Deserialize<Expr>(json);
-
-            Assert.Equal(expr, result);
-        }
-
-        [Fact]
-        public void SerializeAndDeserialize_HavingExpr_RoundTrips()
-        {
-            var expr = new HavingExpr(new GroupByExpr(), Expr.Prop("Count") > 1);
-
-            var json = JsonSerializer.Serialize<Expr>(expr);
-            var result = JsonSerializer.Deserialize<Expr>(json);
-
-            Assert.Equal(expr, result);
-        }
-
-        [Fact]
-        public void SerializeAndDeserialize_OrderByExpr_RoundTrips()
-        {
-            var expr = new OrderByExpr(new FromExpr(typeof(string)), new OrderByItemExpr(Expr.Prop("Name"), true));
-
-            var json = JsonSerializer.Serialize<Expr>(expr);
-            var result = JsonSerializer.Deserialize<Expr>(json);
-
-            Assert.Equal(expr, result);
-        }
-
-        [Fact]
-        public void SerializeAndDeserialize_OrderByExpr_Descending_RoundTrips()
-        {
-            var expr = new OrderByExpr(new FromExpr(typeof(string)), new OrderByItemExpr(Expr.Prop("Age"), false));
-
-            var json = JsonSerializer.Serialize<Expr>(expr);
-            var result = JsonSerializer.Deserialize<Expr>(json);
-
-            Assert.Equal(expr, result);
-        }
-
-        [Fact]
-        public void SerializeAndDeserialize_OrderByItemExpr_RoundTrips()
-        {
-            var expr = new OrderByItemExpr(Expr.Prop("Name"), false);
-
-            var json = JsonSerializer.Serialize<Expr>(expr);
-            var result = JsonSerializer.Deserialize<Expr>(json);
-
-            Assert.Equal(expr, result);
-        }
-
-        [Fact]
-        public void SerializeAndDeserialize_SectionExpr_RoundTrips()
-        {
-            var expr = new SectionExpr(new FromExpr(typeof(string)), 10, 20);
-
-            var json = JsonSerializer.Serialize<Expr>(expr);
-            var result = JsonSerializer.Deserialize<Expr>(json);
-
-            Assert.Equal(expr, result);
-        }
-
-        [Fact]
-        public void SerializeAndDeserialize_SelectExpr_RoundTrips()
-        {
-            var expr = new SelectExpr(new FromExpr(typeof(string)), Expr.Prop("Name").As("UserName"), Expr.Prop("Age").As("UserAge"));
-
-            var json = JsonSerializer.Serialize<Expr>(expr);
-            var result = JsonSerializer.Deserialize<Expr>(json);
-
-            Assert.Equal(expr, result);
-        }
-
-        [Fact]
-        public void SerializeAndDeserialize_SelectExpr_WithNextSelects_RoundTrips()
-        {
-            var expr = new SelectExpr(new FromExpr(typeof(string)), Expr.Prop("Name").As("Code"));
-            expr.NextSelects.Add(new SelectExpr(new FromExpr(typeof(string)), Expr.Prop("Age").As("Code"))
+            var expr = new QueryExpr(typeof(string))
             {
-                SetType = SelectSetType.UnionAll
+                Where = Expr.Prop("Id") == 1,
+                GroupBys = new List<ValueTypeExpr> { Expr.Prop("DeptId"), Expr.Prop("Status") },
+                Having = Expr.Prop("Count") > 1,
+                OrderBys = new List<OrderByItemExpr> { new OrderByItemExpr(Expr.Prop("Name"), true) },
+                Skip = 10,
+                Take = 20,
+                Selects = new List<SelectItemExpr> { Expr.Prop("Name").As("UserName"), Expr.Prop("Age").As("UserAge") }
+            };
+
+            var json = JsonSerializer.Serialize<Expr>(expr);
+            var result = JsonSerializer.Deserialize<Expr>(json);
+
+            Assert.Equal(expr, result);
+        }
+
+        [Fact]
+        public void SerializeAndDeserialize_QueryExpr_WithSetBranches_RoundTrips()
+        {
+            var expr = new QueryExpr(typeof(string))
+            {
+                Selects = new List<SelectItemExpr> { Expr.Prop("Name").As("Code") }
+            };
+            expr.SetBranches.Add(new QueryExpr(typeof(string))
+            {
+                Selects = new List<SelectItemExpr> { Expr.Prop("Age").As("Code") },
+                SetOperator = SetOperator.UnionAll
             });
-            expr.NextSelects.Add(new SelectExpr(new FromExpr(typeof(string)), Expr.Prop("Id").As("Code"))
+            expr.SetBranches.Add(new QueryExpr(typeof(string))
             {
-                SetType = SelectSetType.Except
+                Selects = new List<SelectItemExpr> { Expr.Prop("Id").As("Code") },
+                SetOperator = SetOperator.Except
             });
 
             var json = JsonSerializer.Serialize<Expr>(expr);
-            Assert.Contains("\"nextSelects\"", json);
-            Assert.Contains("\"setType\":\"Except\"", json);
+            Assert.Contains("\"setBranches\"", json);
+            Assert.Contains("\"setOperator\":\"Except\"", json);
 
-            var result = Assert.IsType<SelectExpr>(JsonSerializer.Deserialize<Expr>(json));
-            Assert.Equal(2, result.NextSelects.Count);
-            Assert.Equal(SelectSetType.UnionAll, result.NextSelects[0].SetType);
-            Assert.Equal(SelectSetType.Except, result.NextSelects[1].SetType);
+            var result = Assert.IsType<QueryExpr>(JsonSerializer.Deserialize<Expr>(json));
+            Assert.Equal(2, result.SetBranches.Count);
+            Assert.Equal(SetOperator.UnionAll, result.SetBranches[0].SetOperator);
+            Assert.Equal(SetOperator.Except, result.SetBranches[1].SetOperator);
             Assert.Equal(expr, result);
         }
 
         [Fact]
-        public void Deserialize_SelectExpr_WithNextSelects_FromJson()
+        public void Deserialize_QueryExpr_WithSetBranches_FromJson()
         {
             const string json = """
                 {
-                  "$select": {"$from": {"$table": "System.String"}},
+                  "$query": { "$table": "System.String" },
                   "Selects": [{"Alias":"Code","Value":{"#":"Name"}}],
-                  "NextSelects": [
-                    {"$select":{"$from":{"$table":"System.String"}},"Selects":[{"Alias":"Code","Value":{"#":"Age"}}],"SetType":"Union"},
-                    {"$select":{"$from":{"$table":"System.String"}},"Selects":[{"Alias":"Code","Value":{"#":"Id"}}],"SetType":"Intersect"}
+                  "SetBranches": [
+                    {"$query":{"$table":"System.String"},"Selects":[{"Alias":"Code","Value":{"#":"Age"}}],"SetOperator":"Union"},
+                    {"$query":{"$table":"System.String"},"Selects":[{"Alias":"Code","Value":{"#":"Id"}}],"SetOperator":"Intersect"}
                   ]
                 }
                 """;
 
-            var result = Assert.IsType<SelectExpr>(JsonSerializer.Deserialize<Expr>(json));
-            Assert.Equal(2, result.NextSelects.Count);
-            Assert.Equal(SelectSetType.Union, result.NextSelects[0].SetType);
-            Assert.Equal(SelectSetType.Intersect, result.NextSelects[1].SetType);
+            var result = Assert.IsType<QueryExpr>(JsonSerializer.Deserialize<Expr>(json));
+            Assert.Equal(2, result.SetBranches.Count);
+            Assert.Equal(SetOperator.Union, result.SetBranches[0].SetOperator);
+            Assert.Equal(SetOperator.Intersect, result.SetBranches[1].SetOperator);
         }
 
         [Fact]
@@ -587,9 +532,9 @@ namespace LiteOrm.Common.UnitTests
         }
 
         [Fact]
-        public void SerializeAndDeserialize_FromExpr_WithJoins_RoundTrips()
+        public void SerializeAndDeserialize_QueryExpr_WithJoins_RoundTrips()
         {
-            var expr = new FromExpr(typeof(string));
+            var expr = new QueryExpr(typeof(string));
             expr.Joins.Add(new TableJoinExpr(new TableExpr(typeof(int)), Expr.Prop("Id") == Expr.Prop("ForeignId"))
             {
                 JoinType = TableJoinType.Left
@@ -613,17 +558,18 @@ namespace LiteOrm.Common.UnitTests
             Assert.Contains("\"where\"", json);
             var result = JsonSerializer.Deserialize<Expr>(json);
 
-            var section = Assert.IsType<SectionExpr>(result);
-            var orderBy = Assert.IsType<OrderByExpr>(section.Source);
-            var from = Assert.IsType<FromExpr>(orderBy.Source);
-            Assert.NotNull(from.Where);
+            var query = Assert.IsType<QueryExpr>(result);
+            Assert.NotNull(query.Where);
+            Assert.Single(query.OrderBys);
+            Assert.Equal(10, query.Take);
+            Assert.IsType<TableExpr>(query.Source);
             Assert.Equal(expr, result);
         }
 
         [Fact]
         public void SerializeAndDeserialize_CommonTableExpr_RoundTrips()
         {
-            var cteSelect = new SelectExpr(new FromExpr(typeof(string)), Expr.Prop("Id").As("Id")) { Alias = "MyCTE" };
+            var cteSelect = new QueryExpr(new QueryExpr(typeof(string)), Expr.Prop("Id").As("Id")) { Alias = "MyCTE" };
             var expr = new CommonTableExpr(cteSelect);
 
             var json = JsonSerializer.Serialize<Expr>(expr);
@@ -636,8 +582,8 @@ namespace LiteOrm.Common.UnitTests
         [Fact]
         public void SerializeAndDeserialize_DuplicateCommonTableAlias_UsesAliasOnlyAfterFirst()
         {
-            var first = new SelectExpr(new FromExpr(typeof(string)), Expr.Prop("Id").As("Id")).With("MyCTE");
-            var second = new SelectExpr(new FromExpr(typeof(string)), Expr.Prop("Id").As("Id")).With("MyCTE");
+            var first = new QueryExpr(new QueryExpr(typeof(string)), Expr.Prop("Id").As("Id")).With("MyCTE");
+            var second = new QueryExpr(new QueryExpr(typeof(string)), Expr.Prop("Id").As("Id")).With("MyCTE");
             var expr = first
                 .Where(Expr.Prop("Id").In(second.Select(Expr.Prop("Id"))))
                 .Select(Expr.Prop("Id"));
@@ -654,9 +600,9 @@ namespace LiteOrm.Common.UnitTests
         [Fact]
         public void Serialize_DifferentCommonTableAliasDefinitions_ThrowsInvalidOperationException()
         {
-            var first = new SelectExpr(new FromExpr(typeof(string)), Expr.Prop("Id").As("Id")).With("MyCTE");
-            var second = new SelectExpr(
-                new FromExpr(typeof(string)).Where(Expr.Prop("Age") > 18),
+            var first = new QueryExpr(new QueryExpr(typeof(string)), Expr.Prop("Id").As("Id")).With("MyCTE");
+            var second = new QueryExpr(
+                new QueryExpr(typeof(string)).Where(Expr.Prop("Age") > 18),
                 Expr.Prop("Id").As("Id")).With("MyCTE");
             var expr = first
                 .Where(Expr.Prop("Id").In(second.Select(Expr.Prop("Id"))))

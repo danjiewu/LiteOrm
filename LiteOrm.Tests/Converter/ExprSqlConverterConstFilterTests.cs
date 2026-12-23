@@ -20,7 +20,7 @@ namespace LiteOrm.Common.UnitTests
 
             RunWithProvider(provider, () =>
             {
-                var expr = new SelectExpr { Source = new FromExpr(typeof(ConstFilterOrder)) };
+                var expr = new QueryExpr { Source = new QueryExpr(typeof(ConstFilterOrder)) };
 
                 var sql = expr.ToPreparedSql(new SqlBuildContext(SqlBuilder.Instance) { SingleTable = false });
 
@@ -39,7 +39,7 @@ namespace LiteOrm.Common.UnitTests
 
             RunWithProvider(provider, () =>
             {
-                var expr = new SelectExpr { Source = new FromExpr(typeof(ConstFilterJoinOrderView)) };
+                var expr = new QueryExpr { Source = new QueryExpr(typeof(ConstFilterJoinOrderView)) };
 
                 var sql = expr.ToPreparedSql(new SqlBuildContext(SqlBuilder.Instance) { SingleTable = false });
 
@@ -59,11 +59,11 @@ namespace LiteOrm.Common.UnitTests
 
             RunWithProvider(provider, () =>
             {
-                var from = new FromExpr(typeof(PlainJoinOrder));
+                var from = new QueryExpr(typeof(PlainJoinOrder));
                 from.Joins.Add(new TableJoinExpr(
                     new TableExpr(typeof(ConstFilterDepartment)) { Alias = "Dept" },
                     Expr.Prop("DepartmentId") == Expr.Prop("Dept", "Id")));
-                var expr = new SelectExpr { Source = from };
+                var expr = new QueryExpr { Source = from };
 
                 var sql = expr.ToPreparedSql(new SqlBuildContext(SqlBuilder.Instance) { SingleTable = false });
 
@@ -126,7 +126,7 @@ namespace LiteOrm.Common.UnitTests
 
             RunWithProvider(provider, () =>
             {
-                var expr = new SelectExpr { Source = new FromExpr(typeof(NonEnumConstFilterOrder)) };
+                var expr = new QueryExpr { Source = new QueryExpr(typeof(NonEnumConstFilterOrder)) };
 
                 var sql = expr.ToPreparedSql(new SqlBuildContext(SqlBuilder.Instance) { SingleTable = false });
 
@@ -143,9 +143,9 @@ namespace LiteOrm.Common.UnitTests
 
             RunWithProvider(provider, () =>
             {
-                var expr = new SelectExpr
+                var expr = new QueryExpr
                 {
-                    Source = new FromExpr(typeof(PlainJoinOrder))
+                    Source = new QueryExpr(typeof(PlainJoinOrder))
                     {
                         Where = Expr.Exists(typeof(ConstFilterDepartment), Expr.Prop("Id") > 0)
                     }
@@ -168,12 +168,9 @@ namespace LiteOrm.Common.UnitTests
 
             RunWithProvider(provider, () =>
             {
-                var expr = new SelectExpr
+                var expr = new QueryExpr(typeof(ConstFilterJoinOrder))
                 {
-                    Source = new FromExpr(typeof(ConstFilterJoinOrder))
-                    {
-                        Where = Expr.ExistsRelated(typeof(ConstFilterDepartment), Expr.Prop("Id") > 0)
-                    }
+                    Where = Expr.ExistsRelated(typeof(ConstFilterDepartment), Expr.Prop("Id") > 0)
                 };
 
                 var sql = expr.ToPreparedSql(new SqlBuildContext(SqlBuilder.Instance) { SingleTable = false });
@@ -190,12 +187,9 @@ namespace LiteOrm.Common.UnitTests
         [Fact]
         public void ToPreparedSql_ExistsRelated_QualifiesBothSidesOfJoinCondition()
         {
-            var expr = new SelectExpr
+            var expr = new QueryExpr(typeof(TestUser))
             {
-                Source = new FromExpr(typeof(TestUser))
-                {
-                    Where = Expr.ExistsRelated(typeof(TestDepartment), Expr.Prop("Name") == "X")
-                }
+                Where = Expr.ExistsRelated(typeof(TestDepartment), Expr.Prop("Name") == "X")
             };
 
             var sql = expr.ToPreparedSql(new SqlBuildContext(SqlBuilder.Instance) { SingleTable = false });

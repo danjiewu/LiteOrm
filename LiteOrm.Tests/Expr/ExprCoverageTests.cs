@@ -26,11 +26,6 @@ namespace LiteOrm.Tests
             ExprType.Lambda,
             ExprType.CommonTable,
             ExprType.TableJoin,
-            ExprType.From,
-            ExprType.GroupBy,
-            ExprType.OrderBy,
-            ExprType.Having,
-            ExprType.Section,
         };
 
         /// <summary>
@@ -70,12 +65,20 @@ namespace LiteOrm.Tests
             {
                 ExprType.Table => new TableExpr(typeof(TestUser)),
                 ExprType.CommonTable => new CommonTableExpr(
-                    new SelectExpr(new FromExpr(typeof(TestUser)), Expr.Prop("Id").As("Id"))),
+                    new QueryExpr(typeof(TestUser)) { Selects = { Expr.Prop("Id").As("Id") } }),
                 ExprType.TableJoin => new TableJoinExpr(
                     new TableExpr(typeof(TestDepartment)) { Alias = "d" },
                     Expr.Prop("DeptId") == Expr.Prop("d", "Id")),
-                ExprType.From => new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 },
-                ExprType.Select => new SelectExpr(new FromExpr(typeof(TestUser)), Expr.Prop("Id")),
+                ExprType.Query => new QueryExpr(typeof(TestUser))
+                {
+                    Where = Expr.Prop("Age") > 18,
+                    GroupBys = { Expr.Prop("DeptId") },
+                    Having = new FunctionExpr("COUNT", Expr.Prop("Id")) { IsAggregate = true } > 1,
+                    OrderBys = { new OrderByItemExpr(Expr.Prop("Age"), true) },
+                    Skip = 0,
+                    Take = 10,
+                    Selects = { new SelectItemExpr(Expr.Prop("Id")) }
+                },
                 ExprType.SelectItem => new SelectItemExpr(Expr.Prop("Id")),
                 ExprType.OrderByItem => new OrderByItemExpr(Expr.Prop("Age"), true),
                 ExprType.Function => new FunctionExpr("COUNT", Expr.Prop("Id")),
@@ -93,12 +96,6 @@ namespace LiteOrm.Tests
                 ExprType.GenericSql => new GenericSqlExpr(GenericSqlKey),
                 ExprType.Update => CreateUpdate(),
                 ExprType.Delete => new DeleteExpr(new TableExpr(typeof(TestUser)), Expr.Prop("Age") > 100),
-                ExprType.GroupBy => new GroupByExpr(new FromExpr(typeof(TestUser)), Expr.Prop("DeptId")),
-                ExprType.OrderBy => new OrderByExpr(new FromExpr(typeof(TestUser)), (Expr.Prop("Age"), true)),
-                ExprType.Having => new HavingExpr(
-                    new GroupByExpr(new FromExpr(typeof(TestUser)), Expr.Prop("DeptId")),
-                    new FunctionExpr("COUNT", Expr.Prop("Id")) > 1),
-                ExprType.Section => new SectionExpr(new FromExpr(typeof(TestUser)), 0, 10),
                 _ => throw new ArgumentOutOfRangeException(nameof(type), type, "未覆盖的 ExprType 节点类型，请补充最小构造示例。")
             };
         }

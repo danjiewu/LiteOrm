@@ -16,7 +16,7 @@ namespace LiteOrm.Tests
         public void ToSelectSql_Basic_Test()
         {
             var sqlGen = new SqlGen(typeof(TestUser));
-            var result = sqlGen.ToSql(new SelectExpr { Source = new FromExpr(typeof(TestUser)) });
+            var result = sqlGen.ToSql(new QueryExpr { Source = new QueryExpr(typeof(TestUser)) });
 
             Assert.Contains("SELECT", result.Sql);
             Assert.Contains("FROM", result.Sql);
@@ -28,7 +28,7 @@ namespace LiteOrm.Tests
         {
             var sqlGen = new SqlGen(typeof(TestUser));
             var condition = Expr.Prop("Age") > 18;
-            var select = new SelectExpr { Source = new FromExpr(typeof(TestUser)) { Where = condition } };
+            var select = new QueryExpr { Source = new QueryExpr(typeof(TestUser)) { Where = condition } };
             var result = sqlGen.ToSql(select);
 
             Assert.Contains("SELECT", result.Sql);
@@ -41,9 +41,9 @@ namespace LiteOrm.Tests
         public void ToCountSql_Test()
         {
             var sqlGen = new SqlGen(typeof(TestUser));
-            var select = new SelectExpr
+            var select = new QueryExpr
             {
-                Source = new FromExpr(typeof(TestUser)),
+                Source = new QueryExpr(typeof(TestUser)),
                 Selects = new List<SelectItemExpr> { new SelectItemExpr(new FunctionExpr("COUNT", new ValueExpr(1) { IsConst = true }) { IsAggregate = true }) }
             };
             var result = sqlGen.ToSql(select);
@@ -94,8 +94,8 @@ namespace LiteOrm.Tests
         public void ToSelectSql_OrderBy_Test()
         {
             var sqlGen = new SqlGen(typeof(TestUser));
-            var orderBy = new OrderByExpr(new FromExpr(typeof(TestUser)), (Expr.Prop("Age"), false));
-            var select = new SelectExpr { Source = orderBy };
+            var orderBy = new QueryExpr(typeof(TestUser)) { OrderBys = { (Expr.Prop("Age"), false) } };
+            var select = orderBy;
             var result = sqlGen.ToSql(select);
 
             Assert.Contains("ORDER BY", result.Sql);
@@ -106,14 +106,12 @@ namespace LiteOrm.Tests
         public void ToSelectSql_GroupBy_Test()
         {
             var sqlGen = new SqlGen(typeof(TestUser));
-            var table = new FromExpr(typeof(TestUser));    
-            var groupBy = new GroupByExpr(table, Expr.Prop("DeptId"));
-            var select = new SelectExpr
+            var select = new QueryExpr(typeof(TestUser))
             {
-                Source = groupBy,
-                Selects = new List<SelectItemExpr> { new SelectItemExpr(Expr.Prop("DeptId")), new SelectItemExpr(new FunctionExpr("COUNT", Expr.Const(1)) { IsAggregate = true }) }
+                GroupBys = { Expr.Prop("DeptId") },
+                Selects = { new SelectItemExpr(Expr.Prop("DeptId")), new SelectItemExpr(new FunctionExpr("COUNT", Expr.Const(1)) { IsAggregate = true }) }
             };
-            
+
             var result = sqlGen.ToSql(select);
 
             Assert.Contains("GROUP BY", result.Sql);
@@ -124,8 +122,8 @@ namespace LiteOrm.Tests
         public void ToSelectSql_Section_Test()
         {
             var sqlGen = new SqlGen(typeof(TestUser));
-            var section = new SectionExpr(new FromExpr(typeof(TestUser)), 10, 5);
-            var select = new SelectExpr { Source = section };
+            var section = new QueryExpr(typeof(TestUser)) { Skip = 10, Take = 5 };
+            var select = new QueryExpr { Source = section };
             var result = sqlGen.ToSql(select);
 
             Assert.NotEmpty(result.Sql);
@@ -136,7 +134,7 @@ namespace LiteOrm.Tests
         {
             var sqlGen = new SqlGen(typeof(TestUser));
             var condition = Expr.Prop("Name").Contains("hello");
-            var select = new SelectExpr { Source = new FromExpr(typeof(TestUser)) { Where = condition } };
+            var select = new QueryExpr { Source = new QueryExpr(typeof(TestUser)) { Where = condition } };
             var result = sqlGen.ToSql(select);
 
             Assert.Contains("LIKE", result.Sql);
@@ -148,7 +146,7 @@ namespace LiteOrm.Tests
         {
             var sqlGen = new SqlGen(typeof(TestUser));
             var condition = Expr.Prop("Name").Contains("test_value");
-            var select = new SelectExpr { Source = new FromExpr(typeof(TestUser)) { Where = condition } };
+            var select = new QueryExpr { Source = new QueryExpr(typeof(TestUser)) { Where = condition } };
             var result = sqlGen.ToSql(select);
 
             Assert.Contains("LIKE", result.Sql);
@@ -160,7 +158,7 @@ namespace LiteOrm.Tests
         {
             var sqlGen = new SqlGen(typeof(TestUser));
             var condition = Expr.Prop("Name").StartsWith("abc");
-            var select = new SelectExpr { Source = new FromExpr(typeof(TestUser)) { Where = condition } };
+            var select = new QueryExpr { Source = new QueryExpr(typeof(TestUser)) { Where = condition } };
             var result = sqlGen.ToSql(select);
 
             Assert.Contains("LIKE", result.Sql);
@@ -172,7 +170,7 @@ namespace LiteOrm.Tests
         {
             var sqlGen = new SqlGen(typeof(TestUser));
             var condition = Expr.Prop("Name").StartsWith("100%");
-            var select = new SelectExpr { Source = new FromExpr(typeof(TestUser)) { Where = condition } };
+            var select = new QueryExpr { Source = new QueryExpr(typeof(TestUser)) { Where = condition } };
             var result = sqlGen.ToSql(select);
 
             Assert.Contains("LIKE", result.Sql);
@@ -184,7 +182,7 @@ namespace LiteOrm.Tests
         {
             var sqlGen = new SqlGen(typeof(TestUser));
             var condition = Expr.Prop("Name").EndsWith("xyz");
-            var select = new SelectExpr { Source = new FromExpr(typeof(TestUser)) { Where = condition } };
+            var select = new QueryExpr { Source = new QueryExpr(typeof(TestUser)) { Where = condition } };
             var result = sqlGen.ToSql(select);
 
             Assert.Contains("LIKE", result.Sql);
@@ -196,7 +194,7 @@ namespace LiteOrm.Tests
         {
             var sqlGen = new SqlGen(typeof(TestUser));
             var condition = Expr.Prop("Name").EndsWith("test_");
-            var select = new SelectExpr { Source = new FromExpr(typeof(TestUser)) { Where = condition } };
+            var select = new QueryExpr { Source = new QueryExpr(typeof(TestUser)) { Where = condition } };
             var result = sqlGen.ToSql(select);
 
             Assert.Contains("LIKE", result.Sql);
@@ -208,7 +206,7 @@ namespace LiteOrm.Tests
         {
             var sqlGen = new SqlGen(typeof(TestUser));
             var condition = Expr.Prop("Name").Contains("hello").Not();
-            var select = new SelectExpr { Source = new FromExpr(typeof(TestUser)) { Where = condition } };
+            var select = new QueryExpr { Source = new QueryExpr(typeof(TestUser)) { Where = condition } };
             var result = sqlGen.ToSql(select);
 
             Assert.Contains("NOT LIKE", result.Sql);
@@ -220,7 +218,7 @@ namespace LiteOrm.Tests
         {
             var sqlGen = new SqlGen(typeof(TestUser));
             var condition = Expr.Prop("Name").Contains("test_value").Not();
-            var select = new SelectExpr { Source = new FromExpr(typeof(TestUser)) { Where = condition } };
+            var select = new QueryExpr { Source = new QueryExpr(typeof(TestUser)) { Where = condition } };
             var result = sqlGen.ToSql(select);
 
             Assert.Contains("NOT LIKE", result.Sql);
@@ -228,16 +226,16 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public void FromExpr_WithDerivedSelectSource_RendersSubqueryAndOuterWhere()
+        public void QueryExpr_WithDerivedSelectSource_RendersSubqueryAndOuterWhere()
         {
-            var inner = new SelectExpr(
-                new FromExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 },
+            var inner = new QueryExpr(
+                new QueryExpr(typeof(TestUser)) { Where = Expr.Prop("Age") > 18 },
                 Expr.Prop("Id").As("Id"))
             {
                 Alias = "q"
             };
-            var outer = new SelectExpr(
-                new FromExpr(inner) { Where = Expr.Prop("Id") > 0 },
+            var outer = new QueryExpr(
+                new QueryExpr(inner) { Where = Expr.Prop("Id") > 0 },
                 Expr.Prop("Id"));
 
             var sql = outer.ToPreparedSql(new SqlBuildContext(SQLiteBuilder.Instance) { SingleTable = false });
@@ -248,9 +246,9 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public void FromExpr_WithNullSource_ThrowsWhenRendering()
+        public void QueryExpr_WithNullSource_ThrowsWhenRendering()
         {
-            var expr = new SelectExpr(new FromExpr(), Expr.Prop("Id"));
+            var expr = new QueryExpr { Selects = { new SelectItemExpr(Expr.Prop("Id")) } };
 
             Assert.Throws<InvalidOperationException>(() =>
                 expr.ToPreparedSql(new SqlBuildContext(SQLiteBuilder.Instance) { SingleTable = false }));

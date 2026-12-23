@@ -423,7 +423,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task ObjectViewDAO_SearchAs_SelectExprAndExprStringOverloads_ShouldWork()
+        public async Task ObjectViewDAO_SearchAs_QueryExprAndExprStringOverloads_ShouldWork()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var dao = ServiceProvider.GetRequiredService<ObjectViewDAO<TestUser>>();
@@ -445,7 +445,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task ObjectViewDAO_SearchAsDict_SelectExpr_ShouldReturnDictionaryRows()
+        public async Task ObjectViewDAO_SearchAsDict_QueryExpr_ShouldReturnDictionaryRows()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var dao = ServiceProvider.GetRequiredService<ObjectViewDAO<TestUser>>();

@@ -1,7 +1,7 @@
 ﻿namespace LiteOrm.Common
 {
     /// <summary>
-    /// 表示 SQL 中的 Common Table Expression（CTE）表达式，通常用于 WITH 子句中定义临时结果集。CommonTableExpr 继承自 SourceExpr，允许其 Source 属性为一个 SelectExpr 对象，表示 CTE 定义的查询部分。CommonTableExpr 还支持“只按别名引用前面已定义的 CTE”的情况，此时 Source 可以为 null，但仍需保留 Alias 属性以供引用。
+    /// 表示 SQL 中的 Common Table Expression（CTE）表达式，通常用于 WITH 子句中定义临时结果集。CommonTableExpr 继承自 SourceExpr，允许其 Source 属性为一个 QueryExpr 对象，表示 CTE 定义的查询部分。CommonTableExpr 还支持“只按别名引用前面已定义的 CTE”的情况，此时 Source 可以为 null，但仍需保留 Alias 属性以供引用。
     /// </summary>
     public class CommonTableExpr : SourceExpr
     {
@@ -16,20 +16,20 @@
         }
 
         /// <summary>
-        /// 创建一个新的 CommonTableExpr 实例，并将 Source 属性设置为提供的 SelectExpr 对象。Alias 属性将从 Source 的 Alias 属性继承（如果 Source 不为 null）。如果 Source 的 Alias 为空，则 Alias 将保持为 null，直到显式设置。
+        /// 创建一个新的 CommonTableExpr 实例，并将 Source 属性设置为提供的 QueryExpr 对象。Alias 属性将从 Source 的 Alias 属性继承（如果 Source 不为 null）。如果 Source 的 Alias 为空，则 Alias 将保持为 null，直到显式设置。
         /// </summary>
-        /// <param name="source">SelectExpr 对象，用于初始化 Source 属性。</param>
-        public CommonTableExpr(SelectExpr? source)
+        /// <param name="source">QueryExpr 对象，用于初始化 Source 属性。</param>
+        public CommonTableExpr(QueryExpr? source)
         {
             Source = source;
         }
 
         /// <summary>
-        /// 获取或设置 CommonTableExpr 的数据源，必须是一个 SelectExpr 对象，表示 CTE 定义的查询部分。设置 Source 时，如果提供的 SelectExpr 对象不为 null，则会将其 Alias 属性与 CommonTableExpr 的 Alias 属性保持一致，以确保在重新挂回完整定义时继续沿用之前的别名。
+        /// 获取或设置 CommonTableExpr 的数据源，必须是一个 QueryExpr 对象，表示 CTE 定义的查询部分。设置 Source 时，如果提供的 QueryExpr 对象不为 null，则会将其 Alias 属性与 CommonTableExpr 的 Alias 属性保持一致，以确保在重新挂回完整定义时继续沿用之前的别名。
         /// </summary>
-        public new SelectExpr? Source
+        public new QueryExpr? Source
         {
-            get => base.Source as SelectExpr;
+            get => base.Source as QueryExpr;
             set
             {
                 base.Source = value;
@@ -73,7 +73,7 @@
         /// <returns>深复制的 CommonTableExpr 实例。</returns>
         public override Expr Clone()
         {
-            return new CommonTableExpr(Source?.Clone() as SelectExpr) { Alias = Alias };
+            return new CommonTableExpr(Source?.Clone() as QueryExpr) { Alias = Alias };
         }
 
         /// <summary>

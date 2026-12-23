@@ -66,7 +66,7 @@ The `Constant` property of `ColumnAttribute`, used to declare fixed filter condi
 
 ## `CommonTableExpr`
 
-A common table expression (CTE) node, usually created by `SelectExpr.With(name)`. While rendering it hands itself to `SqlBuildContext.AddCommonTableExpr` for collection, and after the main query is rendered LiteOrm emits the `WITH` / `WITH RECURSIVE` clause; equal definitions under the same alias are deduplicated, while differing definitions throw. Located in the `LiteOrm.Common` namespace.
+A common table expression (CTE) node, usually created by `QueryExpr.With(name)`. While rendering it hands itself to `SqlBuildContext.AddCommonTableExpr` for collection, and after the main query is rendered LiteOrm emits the `WITH` / `WITH RECURSIVE` clause; equal definitions under the same alias are deduplicated, while differing definitions throw. Located in the `LiteOrm.Common` namespace.
 
 ## `GenericSqlExpr`
 

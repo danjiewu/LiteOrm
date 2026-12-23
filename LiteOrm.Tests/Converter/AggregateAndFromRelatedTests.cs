@@ -76,7 +76,7 @@ namespace LiteOrm.Common.UnitTests
             var expr = converter.ToValueExpr();
 
             var value = Assert.IsType<ValueExpr>(expr);
-            var from = Assert.IsType<FromExpr>(value.Value);
+            var from = Assert.IsType<QueryExpr>(value.Value);
             Assert.IsType<TableExpr>(from.Source);
             Assert.Equal(typeof(AggCustomer), ((TableExpr)from.Source!).Type);
             // 自动关联条件落在子查询自身的 WHERE 上
@@ -95,7 +95,7 @@ namespace LiteOrm.Common.UnitTests
 
             var expr = converter.ToSqlSegment();
 
-            var select = Assert.IsType<SelectExpr>(expr);
+            var select = Assert.IsType<QueryExpr>(expr);
             var item = Assert.Single(select.Selects);
             var function = Assert.IsType<FunctionExpr>(item.Value);
             Assert.Equal("COUNT", function.FunctionName);
@@ -126,7 +126,7 @@ namespace LiteOrm.Common.UnitTests
 
             var expr = converter.ToSqlSegment();
 
-            var select = Assert.IsType<SelectExpr>(expr);
+            var select = Assert.IsType<QueryExpr>(expr);
             var function = Assert.IsType<FunctionExpr>(Assert.Single(select.Selects).Value);
             Assert.Equal("SUM", function.FunctionName);
             Assert.True(function.IsAggregate);
@@ -143,7 +143,7 @@ namespace LiteOrm.Common.UnitTests
 
             var expr = converter.ToSqlSegment();
 
-            var select = Assert.IsType<SelectExpr>(expr);
+            var select = Assert.IsType<QueryExpr>(expr);
             var function = Assert.IsType<FunctionExpr>(Assert.Single(select.Selects).Value);
             Assert.Equal("AVG", function.FunctionName);
             Assert.True(function.IsAggregate);
@@ -190,7 +190,7 @@ namespace LiteOrm.Common.UnitTests
 
             // GroupBy 之后的 Count 走分组路径，不应被根级聚合处理器包装成子查询
             Assert.Contains("GROUP BY", ToSql(expr).Sql);
-            Assert.IsType<SelectExpr>(expr);
+            Assert.IsType<QueryExpr>(expr);
         }
 
         #endregion

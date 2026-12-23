@@ -1,5 +1,18 @@
 # 变更日志 (Changelog)
 
+## v8.3.0 (2026-12-23)
+
+### 破坏性变更
+
+- **扁平化查询表达式**（`LiteOrm.Common`）：新增 `QueryExpr : SourceExpr` 作为唯一查询块，删除 `SelectExpr`、`FromExpr`、`GroupByExpr`、`HavingExpr`、`OrderByExpr`、`SectionExpr` 及全部锚点接口；`Source`、`Joins`、`Where`、`GroupBys`、`Having`、`Selects`、`OrderBys`、`Skip`、`Take`、`SetBranches`、`SetOperator`、`Alias` 统一为 `QueryExpr` 属性。
+- **集合运算命名调整**（`LiteOrm.Common`）：`SelectSetType` 改为 `SetOperator`，`NextSelects` 改为 `SetBranches`，`SetType` 改为 `SetOperator`；集合分支仍沿用原设计挂在查询块上。
+- **SQL 构建接口调整**（`LiteOrm.Common`）：`ISqlBuilder.BuildSelectSql` 改为 `BuildQuerySql`，`ToSelectSetTypeSql` 改为 `ToSetOperatorSql`。
+- **Expr JSON 结构扁平化**（`LiteOrm.Common`）：查询序列化为单个 `$query` 对象，字段为 `joins`、`where`、`groupBys`、`having`、`orderBys`、`skip`、`take`、`selects`、`setBranches`、`setOperator`、`alias`；移除 `$from`、`$group`、`$having`、`$orderBy`、`$section`、`$select` 分层标记及 `nextSelects`、`setType`。
+- **DAO 与服务签名调整**（`LiteOrm` / `LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Mcp`）：`SelectExpr` 参数改为 `QueryExpr`，`DAOBase.ToSelectExpr` 改名为 `ToQueryExpr`；`LiteOrm.Mcp` 动态查询契约、远端代理与 CLI 同步调整。
+- **投影边界与可变构建**：`QueryExpr` 链式方法原地修改当前块；`Selects` 非空后的 `Where`、`GroupBy`、`Having`、`Select`、`Join`、`OrderBy` 新建外层 `QueryExpr`，`Skip`、`Take` 仍写入当前块；复用基础查询需显式 `Clone()`。
+
+***
+
 ## v8.2.9 (2026-12-21)
 
 ### 破坏性变更

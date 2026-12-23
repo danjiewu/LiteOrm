@@ -244,8 +244,8 @@ public class UserService : EntityService<User, UserView>, IUserService { }
 | `GetObject(object id, params string[] tableArgs)` | `TView` |
 | `SearchOne(Expr expr, params string[] tableArgs)` | `TView` |
 | `Search(Expr expr = null, params string[] tableArgs)` | `List<TView>` |
-| `SearchAs<TResult>(SelectExpr selectExpr, params string[] tableArgs)` | `List<TResult>` |
-| `SearchOneAs<TResult>(SelectExpr selectExpr, params string[] tableArgs)` | `TResult` |
+| `SearchAs<TResult>(QueryExpr selectExpr, params string[] tableArgs)` | `List<TResult>` |
+| `SearchOneAs<TResult>(QueryExpr selectExpr, params string[] tableArgs)` | `TResult` |
 | `ForEach(Expr expr, Action<TView> func, params string[] tableArgs)` | `void` |
 | `ExistsID(object id, params string[] tableArgs)` | `bool` |
 | `Exists(Expr expr, params string[] tableArgs)` | `bool` |
@@ -258,8 +258,8 @@ public class UserService : EntityService<User, UserView>, IUserService { }
 | `GetObjectAsync(object id, string[] tableArgs = null, CancellationToken ct = default)` | `Task<TView>` |
 | `SearchOneAsync(Expr expr, string[] tableArgs = null, CancellationToken ct = default)` | `Task<TView>` |
 | `SearchAsync(Expr expr = null, string[] tableArgs = null, CancellationToken ct = default)` | `Task<List<TView>>` |
-| `SearchAsAsync<TResult>(SelectExpr selectExpr, params string[] tableArgs)` | `Task<List<TResult>>` |
-| `SearchOneAsAsync<TResult>(SelectExpr selectExpr, params string[] tableArgs)` | `Task<TResult>` |
+| `SearchAsAsync<TResult>(QueryExpr selectExpr, params string[] tableArgs)` | `Task<List<TResult>>` |
+| `SearchOneAsAsync<TResult>(QueryExpr selectExpr, params string[] tableArgs)` | `Task<TResult>` |
 | `ForEachAsync(Expr expr, Func<TView, Task> func, string[] tableArgs = null, CancellationToken ct = default)` | `Task` |
 | `ExistsIDAsync(object id, string[] tableArgs = null, CancellationToken ct = default)` | `Task<bool>` |
 | `ExistsAsync(Expr expr, string[] tableArgs = null, CancellationToken ct = default)` | `Task<bool>` |
@@ -298,7 +298,7 @@ public class UserService : EntityService<User, UserView>, IUserService { }
 | `SearchOneAsAsync(Expression<Func<IQueryable<TView>, IQueryable<TResult>>> expression, string[] tableArgs = null, CancellationToken ct = default)` | `Task<TResult>` |
 | `SearchOneAsAsync(IQueryable<TResult> query, string[] tableArgs = null, CancellationToken ct = default)` | `Task<TResult>` |
 
-> Additional note: Service query APIs include the `Expr` overloads, these Lambda extensions (including the `SearchAs` / `SearchOneAs` / `SearchAsAsync` / `SearchOneAsAsync` projections), the `IQueryable<T>` overloads, and `SearchAs(...)` / `SearchAsAsync(...)` based on `SelectExpr`; `Expr.Query` and the IQueryable Lambda form both remain available. If you need `ExprString`, full SQL, or DataTable-oriented queries, switch to DAO.
+> Additional note: Service query APIs include the `Expr` overloads, these Lambda extensions (including the `SearchAs` / `SearchOneAs` / `SearchAsAsync` / `SearchOneAsAsync` projections), the `IQueryable<T>` overloads, and `SearchAs(...)` / `SearchAsAsync(...)` based on `QueryExpr`; `Expr.Query` and the IQueryable Lambda form both remain available. If you need `ExprString`, full SQL, or DataTable-oriented queries, switch to DAO.
 
 ### ObjectDAO<T> (create, update, delete only)
 
@@ -339,7 +339,7 @@ public class UserService : EntityService<User, UserView>, IUserService { }
 | `Search(Expression<Func<IQueryable<T>, IQueryable<T>>> expr)` | `EnumerableResult<T>` |
 | `Search(IQueryable<T> query)` | `EnumerableResult<T>` |
 | `Search(ref ExprString sqlBody, bool isFull = false)` | `EnumerableResult<T>` |
-| `SearchAs<TResult>(SelectExpr selectExpr, Func<AutoLockDataReader, TResult> readerFunc = null)` | `EnumerableResult<TResult>` |
+| `SearchAs<TResult>(QueryExpr selectExpr, Func<AutoLockDataReader, TResult> readerFunc = null)` | `EnumerableResult<TResult>` |
 | `SearchAs<TResult>(Expression<Func<IQueryable<T>, IQueryable<TResult>>> expr, Func<AutoLockDataReader, TResult> readerFunc = null)` | `EnumerableResult<TResult>` |
 | `SearchAs<TResult>(IQueryable<TResult> query, Func<AutoLockDataReader, TResult> readerFunc = null)` | `EnumerableResult<TResult>` |
 | `SearchAs<TResult>(ref ExprString sqlBody)` | `EnumerableResult<TResult>` |
@@ -533,7 +533,7 @@ Event subscribers are resolved lazily: constructing an entity service instance n
 
 Additional rule:
 
-- Expression objects such as `PropertyExpr`, `TableExpr`, `ForeignExpr`, `FunctionExpr`, `SelectExpr`, `SelectItemExpr`, `CommonTableExpr`, and `GenericSqlExpr` treat names and aliases as **case-insensitive** when comparing objects and calculating hash codes.
+- Expression objects such as `PropertyExpr`, `TableExpr`, `ForeignExpr`, `FunctionExpr`, `QueryExpr`, `SelectItemExpr`, `CommonTableExpr`, and `GenericSqlExpr` treat names and aliases as **case-insensitive** when comparing objects and calculating hash codes.
 - As a result, `Prop("User", "Name")` and `Prop("user", "name")` are treated as the same expression, and aliases `T0` and `t0` are treated as the same alias.
 
 ### ExprVisitor traversal methods
@@ -608,11 +608,11 @@ Additional notes:
 ```csharp
 using static LiteOrm.Common.Expr;
 var query = From(typeof(User))
-    .Where(Prop("Age") > 18)                         // FromExpr.Where
-    .SelectAll()                                     // SelectExpr, equivalent to SELECT *
+    .Where(Prop("Age") > 18)                         // QueryExpr.Where
+    .SelectAll()                                     // QueryExpr, equivalent to SELECT *
     .Where(Prop("Status") == 1)
-    .OrderBy(Prop("DeptId").Asc())                   // OrderByExpr
-    .Section(0, 20);                                 // SectionExpr (skip, take)
+    .OrderBy(Prop("DeptId").Asc())                   // QueryExpr
+    .Section(0, 20);                                 // QueryExpr (skip, take)
 ```
 
 You can also explicitly project selected fields when needed:
@@ -620,16 +620,16 @@ You can also explicitly project selected fields when needed:
 ```csharp
 using static LiteOrm.Common.Expr;
 var query = From(typeof(User))
-    .Where(Prop("Age") > 18)                         // FromExpr.Where
-    .GroupBy(Prop("DeptId"))                         // GroupByExpr
-    .Having(Prop("Id").Count() > 5)                  // HavingExpr
-    .Select(Prop("DeptId"),                          // SelectExpr
+    .Where(Prop("Age") > 18)                         // QueryExpr.Where
+    .GroupBy(Prop("DeptId"))                         // QueryExpr
+    .Having(Prop("Id").Count() > 5)                  // QueryExpr
+    .Select(Prop("DeptId"),                          // QueryExpr
             Prop("Id").Count().As("Cnt"))
-    .OrderBy(Prop("DeptId").Asc())                   // OrderByExpr
-    .Section(0, 20);                                 // SectionExpr (skip, take)
+    .OrderBy(Prop("DeptId").Asc())                   // QueryExpr
+    .Section(0, 20);                                 // QueryExpr (skip, take)
 ```
 
-`SelectExpr` can be used for `IN` subqueries:
+`QueryExpr` can be used for `IN` subqueries:
 
 ```csharp
 using static LiteOrm.Common.Expr;
@@ -668,7 +668,7 @@ var table = dataViewDao.Search(
 
 > When hand-writing table or column names in `ExprString`, you can use `[` and `]` as provider-agnostic quote placeholders. LiteOrm rewrites them to the current database's real identifier delimiters right before command execution.
 >
-> `ExprString` does not auto-expand `SelectExpr.With(name)` / `CommonTableExpr` into `WITH` SQL. When you need CTE, prefer the structured `Expr` / `SelectExpr` path; if you must use `ExprString`, handwrite the full `WITH ... SELECT ...` SQL.
+> `ExprString` does not auto-expand `QueryExpr.With(name)` / `CommonTableExpr` into `WITH` SQL. When you need CTE, prefer the structured `Expr` / `QueryExpr` path; if you must use `ExprString`, handwrite the full `WITH ... SELECT ...` SQL.
 
 #### RawSql — Inserting raw SQL fragments
 
@@ -737,7 +737,7 @@ var result = dao.SearchAs(
         .Select(u => new { u.Id, u.UserName })
 ).ToList();
 
-// Use SelectExpr only when you need SelectExpr-only features (runtime column names, If(...).As("Level"), etc.)
+// Use QueryExpr only when you need QueryExpr-only features (runtime column names, If(...).As("Level"), etc.)
 var result2 = dao.SearchAs(
     From(typeof(User))
         .Where(Prop("Age") > 18)
@@ -773,7 +773,7 @@ var lambdaExpr = Lambda<User>(u => ExistsRelated<Department>(d => d.Name == "IT"
 ```csharp
 using static LiteOrm.Common.Expr;
 
-// 1) Define a CTE: SelectExpr.With(alias) returns a CommonTableExpr
+// 1) Define a CTE: QueryExpr.With(alias) returns a CommonTableExpr
 var activeUsers = From(typeof(User))
     .Where(Prop("Age") >= 18)
     .Select(Prop("Id").As("Id"), Prop("UserName").As("Name"))
@@ -790,13 +790,13 @@ var query = activeUsers
 var sql = query.ToPreparedSql(context);
 ```
 
-- Only a `SelectExpr` can become a CTE: `SelectExpr.With(name)` → `CommonTableExpr`, which still supports `Where` / `Select` / `OrderBy` / `UnionAll`. Both sides of a `UnionAll` may reuse the same `CommonTableExpr`; the `WITH` clause is emitted once.
+- Only a `QueryExpr` can become a CTE: `QueryExpr.With(name)` → `CommonTableExpr`, which still supports `Where` / `Select` / `OrderBy` / `UnionAll`. Both sides of a `UnionAll` may reuse the same `CommonTableExpr`; the `WITH` clause is emitted once.
 - Recursive CTE: reference the alias inside the definition with `new CommonTableExpr { Alias = "Tree" }` (`Source == null`, alias only) and `UnionAll` it with the anchor. `WITH RECURSIVE` is controlled by `ISqlBuilder.ExplicitRecursive`.
 - Collection: when a `CommonTableExpr` is rendered it calls `SqlBuildContext.AddCommonTableExpr`, which records the definition in `context.CommonTableExprs` (one post-order walk of the definition body, dependencies first) and emits only the alias in place. After the root body is rendered, `ExprSqlConverter.BuildCteSql(context)` builds `WITH [RECURSIVE]` and places it at the front of the SQL.
 - Root vs nested rendering: `ToPreparedSql(context)` / `ToSql(context, true)` are root calls — they run `context.Init()` and emit `WITH`; function handlers and `GenericSqlExpr` callbacks are nested and use `ToSql(context)` (default `isRoot = false`), which does not reset the context, and the CTEs they collect are emitted by the outermost call. **Never pass `true` from a nested call**, it clears collected CTEs and scopes.
 - Alias validation: equal definitions are deduplicated; different definitions throw `InvalidOperationException`; an alias-only node without a definition throws.
 - Parameter numbering: CTE definitions render after the main body, so their parameters are numbered after the body's conditions; `BuildCteSql` moves those parameters to the front of `OutputParams` so the collection matches the SQL text. Parameters bind by name, so ordering does not affect execution.
-- `ExprString` does not expand CTEs automatically; use structured `Expr` / `SelectExpr`, or write the full `WITH ... SELECT ...` by hand.
+- `ExprString` does not expand CTEs automatically; use structured `Expr` / `QueryExpr`, or write the full `WITH ... SELECT ...` by hand.
 - UPDATE / DELETE / SELECT statements assembled inside the DAO (`DataDAO.UpdateAllValues`, const filters, etc.) automatically place a CTE's `WITH` at the front.
 
 ## 10. Paging, sorting, grouping and window functions
@@ -805,16 +805,16 @@ var sql = query.ToPreparedSql(context);
 using static LiteOrm.Common.Expr;
 
 var query = From(typeof(User))
-    .Where(Prop("Age") >= 18)                  // FromExpr.Where
-    .GroupBy(Prop("DeptId"))                   // GroupByExpr
-    .Having(Prop("Id").Count() > 5)            // HavingExpr
+    .Where(Prop("Age") >= 18)                  // QueryExpr.Where
+    .GroupBy(Prop("DeptId"))                   // QueryExpr
+    .Having(Prop("Id").Count() > 5)            // QueryExpr
     .Select(Prop("DeptId"), Prop("Id").Count().As("Cnt"))
-    .OrderBy(Prop("Cnt").Desc())               // OrderByExpr; multiple OrderByItemExpr allowed
-    .Section(0, 20);                           // SectionExpr: skip, take
+    .OrderBy(Prop("Cnt").Desc())               // QueryExpr; multiple OrderByItemExpr allowed
+    .Section(0, 20);                           // QueryExpr: skip, take
 ```
 
-- `.Section(skip, take)` is the only paging entry; repeated calls reuse the same `SectionExpr` and update `Skip` / `Take` in place.
-- In JSON, paging is the `skip` / `take` fields of the `$section` layer; sorting is the `orderBys` array of the `$orderBy` layer (`{ "field": ..., "asc": bool }`).
+- `.Section(skip, take)` is the only paging entry; repeated calls reuse the same `QueryExpr` and update `Skip` / `Take` in place.
+- In JSON, paging uses the `skip` / `take` fields on `QueryExpr`; sorting uses the `orderBys` array on the same object (`{ "field": ..., "asc": bool }`).
 - `LIMIT/OFFSET`, `OFFSET ... FETCH`, Oracle `ROW_NUMBER`, MySQL `LIMIT a,b` are handled by the dialect `SqlBuilder`; business code never branches on the database.
 - Always add a unique tiebreaker when paging (for example another `Prop("Id").Desc()`), otherwise rows may repeat or be skipped.
 - Window functions use `FunctionExpr.Over(partitionExprs, orderExprs)`:
@@ -844,9 +844,9 @@ Minimal-format markers:
 | `<op>` | Binary operation: `{"==":[{"#":"Name"},{"@":"alice"}]}`, `{">=":[{"#":"Age"},{"@":18}]}`; value binary: `{"+":[{"#":"X"},{"@":1}]}` |
 | `&` / `\|` / `!` | Logical AND / OR / NOT: `{"&":[...]}`, `{"\|":[...]}`, `{"!":<expr>}` |
 | `$fn` / `$agg` | Regular function / aggregate function: `{"$fn":["SUM",{"#":"Price"}]}`, `{"$agg":["COUNT",{"#":"Id"}]}`, zero-argument `{"$fn":["NOW"]}` |
-| `$from` / `$select` / `$orderBy` / `$section` / `$table` / `$join` / `$group` / `$having` | Query-structure segments (SqlSegment shape unchanged); `{"$":"sql",...}` is used for special expressions such as GenericSql |
+| `$query` / `$table` / `$join` / `$cte` | Query block and data-source segments; `{"$":"sql",...}` is used for special expressions such as GenericSql |
 
-- Segments nest by layer: `$section` wraps `$orderBy`, which wraps `$from`; each layer's own properties (`skip`/`take`, `orderBys`, `joins`, and `FromExpr.where`) sit next to the `$` marker.
+- A query is a single `QueryExpr`: the value of `$query` is the data source (table, subquery, CTE, or `null`), and `where`, `joins`, `groupBys`, `having`, `orderBys`, `skip`, `take`, `selects`, `setBranches`, `setOperator` sit at the same level as `$query`.
 - Comparison operators: `==`, `!=`, `>`, `>=`, `<`, `<=`; string/set operators: `in`, `notin`, `like`, `notlike`, `contains`, `notcontains`, `startswith`, `notstartswith`, `endswith`, `notendswith`, `regexp`, `notregexp`.
 - Full shapes: [Expr JSON serialization format](../extensibility/expr-serialization.en.md).
 

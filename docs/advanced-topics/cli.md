@@ -236,7 +236,7 @@ liteorm-cli data query-dynamic --entity User --select-expr @select.json --result
 
 - `--order-by` 支持 `Field:asc,Other:desc`、`-Field`（降序）、`Field desc`；字段名会按实体/视图属性校验，非法字段返回错误并列出可用字段。
 - `--filter` 传入 LogicExpr JSON 或 `@file`，CLI 会先校验为逻辑表达式，非逻辑表达式会被拒绝。
-- `data query-dynamic` 用于动态投影查询：`--select-expr <json|@file>` 必填，传入完整 `SelectExpr` JSON；省略 `--result-type` 时调用 `SearchAsDict` 返回按列名/别名索引的字典行，指定 `--result-type <type>` 时调用 `SearchAs<TResult>` 返回类型投影结果。
+- `data query-dynamic` 用于动态投影查询：`--select-expr <json|@file>` 必填，传入完整 `QueryExpr` JSON；省略 `--result-type` 时调用 `SearchAsDict` 返回按列名/别名索引的字典行，指定 `--result-type <type>` 时调用 `SearchAs<TResult>` 返回类型投影结果。
 - `--id` 优先按 JSON 字面量解析：`123` → 数字、`true` → 布尔、`[1,"a"]` → 复合主键数组；解析失败按普通字符串处理，因此字符串主键可直接写 `--id abc`。
 - `take` 受服务端 `MaxRows`（默认 200）限制。
 - `--table-args a,b` 用于分表实体；`tableArgs` 透传到支持分表的 Common 接口。

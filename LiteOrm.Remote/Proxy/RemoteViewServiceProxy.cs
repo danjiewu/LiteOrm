@@ -38,16 +38,16 @@ namespace LiteOrm.Remote
         public List<T> Search(Expr? expr = null, params string[]? tableArgs) => _proxy.Search(expr, tableArgs);
 
         /// <inheritdoc />
-        public List<TResult> SearchAs<TResult>(SelectExpr? selectExpr = null, params string[]? tableArgs) => _proxy.SearchAs<TResult>(selectExpr, tableArgs);
+        public List<TResult> SearchAs<TResult>(QueryExpr? selectExpr = null, params string[]? tableArgs) => _proxy.SearchAs<TResult>(selectExpr, tableArgs);
 
         /// <inheritdoc />
-        public TResult? SearchOneAs<TResult>(SelectExpr? selectExpr = null, params string[]? tableArgs) => _proxy.SearchOneAs<TResult>(selectExpr, tableArgs);
+        public TResult? SearchOneAs<TResult>(QueryExpr? selectExpr = null, params string[]? tableArgs) => _proxy.SearchOneAs<TResult>(selectExpr, tableArgs);
 
         /// <inheritdoc />
-        public List<Dictionary<string, object?>> SearchAsDict(SelectExpr? selectExpr = null, params string[]? tableArgs) => _proxy.SearchAsDict(selectExpr, tableArgs);
+        public List<Dictionary<string, object?>> SearchAsDict(QueryExpr? selectExpr = null, params string[]? tableArgs) => _proxy.SearchAsDict(selectExpr, tableArgs);
 
         /// <inheritdoc />
-        public Dictionary<string, object?>? SearchOneAsDict(SelectExpr? selectExpr = null, params string[]? tableArgs) => _proxy.SearchOneAsDict(selectExpr, tableArgs);
+        public Dictionary<string, object?>? SearchOneAsDict(QueryExpr? selectExpr = null, params string[]? tableArgs) => _proxy.SearchOneAsDict(selectExpr, tableArgs);
 
         /// <inheritdoc />
         public bool ExistsID(object id, params string[]? tableArgs) => _proxy.ExistsID(id, tableArgs);

@@ -68,7 +68,7 @@ namespace LiteOrm.Service
         [Description("Queries using the full select expression and projects results into a list of the specified type.")]
         List<TResult> SearchAs<
             [DynamicallyAccessedMembers(Constants.RegistedMemberTypes)]
-            TResult>([Description("Full query expression")] SelectExpr? selectExpr = null, [Description("Sharding table name arguments")] params string[]? tableArgs);
+            TResult>([Description("Full query expression")] QueryExpr? selectExpr = null, [Description("Sharding table name arguments")] params string[]? tableArgs);
 
         /// <summary>
         /// 根据条件获取单个符合条件的实体，并将结果转换为指定类型的对象。
@@ -81,7 +81,7 @@ namespace LiteOrm.Service
         [Description("Queries using the full select expression and projects a single result into the specified type; returns default if not found.")]
         TResult? SearchOneAs<
             [DynamicallyAccessedMembers(Constants.RegistedMemberTypes)]
-            TResult>([Description("Full query expression")] SelectExpr? selectExpr = null, [Description("Sharding table name arguments")] params string[]? tableArgs);
+            TResult>([Description("Full query expression")] QueryExpr? selectExpr = null, [Description("Sharding table name arguments")] params string[]? tableArgs);
 
         /// <summary>
         /// 根据查询表达式获取字典投影结果列表。
@@ -92,7 +92,7 @@ namespace LiteOrm.Service
         [ServiceMethod]
         [Description("Queries using the full select expression and returns rows as dictionaries keyed by column name or alias.")]
         List<Dictionary<string, object?>> SearchAsDict(
-            [Description("Full query expression")] SelectExpr? selectExpr = null,
+            [Description("Full query expression")] QueryExpr? selectExpr = null,
             [Description("Sharding table name arguments")] params string[]? tableArgs);
 
         /// <summary>
@@ -104,7 +104,7 @@ namespace LiteOrm.Service
         [ServiceMethod]
         [Description("Queries using the full select expression and returns the first matching row as a dictionary keyed by column name or alias; returns null if not found.")]
         Dictionary<string, object?>? SearchOneAsDict(
-            [Description("Full query expression")] SelectExpr? selectExpr = null,
+            [Description("Full query expression")] QueryExpr? selectExpr = null,
             [Description("Sharding table name arguments")] params string[]? tableArgs);
     }
 

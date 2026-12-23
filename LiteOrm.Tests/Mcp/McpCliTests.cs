@@ -118,8 +118,8 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal("cli", query["items"]![0]!["name"]!.GetValue<string>());
 
             // data query-dynamic（未指定 resultType 时按字典读取）
-            var projectionSelect = new SelectExpr(
-                new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Age") >= 18 },
+            var projectionSelect = new QueryExpr(
+                new QueryExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Age") >= 18 },
                 Expr.Prop("Name").As("UserName"),
                 Expr.Prop("Age").As("UserAge"));
             var projectionJson = System.Text.Json.JsonSerializer.Serialize<Expr>(projectionSelect);
@@ -135,8 +135,8 @@ namespace LiteOrm.Tests.Mcp
             Assert.Equal(20, projection["items"]![0]!["UserAge"]!.GetValue<int>());
 
             // data query-dynamic --result-type（非基础类型回退字典读取）
-            var typedSelect = new SelectExpr(
-                new FromExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Name") == "cli" },
+            var typedSelect = new QueryExpr(
+                new QueryExpr(typeof(Models.SqliteTestUser)) { Where = Expr.Prop("Name") == "cli" },
                 Expr.Prop("Name").As("Name"),
                 Expr.Prop("Age").As("Age"));
             var typedJson = System.Text.Json.JsonSerializer.Serialize<Expr>(typedSelect);

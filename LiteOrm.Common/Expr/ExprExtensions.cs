@@ -173,7 +173,7 @@ namespace LiteOrm.Common
         /// 创建 IN 集合包含表达式（表达式版本）。
         /// </summary>
         /// <param name="left">左侧值表达式。</param>
-        /// <param name="expr">表示集合的表达式，如ValueSet、SelectExpr。</param>
+        /// <param name="expr">表示集合的表达式，如ValueSet、QueryExpr。</param>
         /// <returns>IN 集合包含逻辑表达式。</returns>
         /// <example>
         /// <code>
@@ -297,15 +297,15 @@ namespace LiteOrm.Common
         }
 
         /// <summary>
-        /// 为Select表达式设置别名。
+        /// 为查询表达式设置别名。
         /// </summary>
-        /// <param name="selectExpr">Select表达式</param>
+        /// <param name="queryExpr">查询表达式</param>
         /// <param name="alias">别名</param>
-        /// <returns>带有别名的Select表达式</returns>
-        public static SelectExpr As(this SelectExpr selectExpr, string? alias)
+        /// <returns>带有别名的查询表达式</returns>
+        public static QueryExpr As(this QueryExpr queryExpr, string? alias)
         {
-            selectExpr.Alias = alias;
-            return selectExpr;
+            queryExpr.Alias = alias;
+            return queryExpr;
         }
 
         /// <summary>
@@ -408,67 +408,77 @@ namespace LiteOrm.Common
         public static LogicBinaryExpr IsNotNull(this ValueTypeExpr left) => new LogicBinaryExpr(left, LogicOperator.NotEqual, Expr.Null);
 
         /// <summary>
-        /// 将表达式转换为对应的 SQL 数据源片段。
+        /// 将表达式转换为对应的 SQL 查询表达式。
         /// </summary>
-        /// <param name="expr">条件或片段表达式。</param>
+        /// <param name="expr">条件或查询表达式。</param>
         /// <typeparam name="T">目标对象类型。</typeparam>
-        /// <returns>对应的 ISqlSegment 对象。</returns>
-        /// <exception cref="ArgumentException">当 expr 参数类型不是 null、LogicExpr 或 ISqlSegment 时抛出。</exception>
-        public static SqlSegment ToSource<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this Expr expr)
+        /// <returns>对应的 QueryExpr 对象。</returns>
+        /// <exception cref="ArgumentException">当 expr 参数类型不受支持时抛出。</exception>
+        public static QueryExpr ToSource<[DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] T>(this Expr expr)
         {
             return expr.ToSource(typeof(T));
         }
 
         /// <summary>
-        /// 将表达式转换为对应的 SQL 数据源片段。
+        /// 将表达式转换为对应的 SQL 查询表达式。
         /// </summary>
-        /// <param name="expr">条件或片段表达式。</param>
+        /// <param name="expr">条件或查询表达式。</param>
         /// <param name="objectType">目标对象类型。</param>
-        /// <returns>对应的 ISqlSegment 对象。</returns>
-        /// <exception cref="ArgumentException">当 expr 参数类型不是 null、LogicExpr 或 ISqlSegment 时抛出。</exception>
-        public static SqlSegment ToSource(this Expr expr, [DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] Type objectType)
+        /// <returns>对应的 QueryExpr 对象。</returns>
+        /// <exception cref="ArgumentException">当 expr 参数类型不受支持时抛出。</exception>
+        public static QueryExpr ToSource(this Expr expr, [DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] Type objectType)
         {
             if (expr is null)
             {
-                return Expr.From(objectType);
+                return new QueryExpr { Source = new TableExpr(objectType) };
             }
             else if (expr is LogicExpr logicExpr)
             {
-                return new FromExpr(objectType) { Where = logicExpr };
+                return new QueryExpr { Source = new TableExpr(objectType), Where = logicExpr };
             }
-            else if (expr is SqlSegment sourceExpr)
+            else if (expr is QueryExpr queryExpr)
             {
-                SqlSegment firstSource = sourceExpr;
-                while (firstSource is SqlSegment chainedSegment && chainedSegment.Source is not null)
-                {
-                    firstSource = chainedSegment.Source;
-                }
-                if (firstSource is FromExpr fromExpr)
-                {
-                    fromExpr.Source = new TableExpr(objectType);
-                }
-                else if (firstSource is TableExpr tableExpr)
-                {
-                    tableExpr.Type = objectType;
-                }
-                else if (firstSource is SqlSegment chainedSegment)
-                {
-                    chainedSegment.Source = Expr.From(objectType);
-                }
-                return sourceExpr;
+                EnsureQuerySource(queryExpr, objectType);
+                return queryExpr;
+            }
+            else if (expr is TableExpr tableExpr)
+            {
+                tableExpr.Type = objectType;
+                return new QueryExpr { Source = tableExpr };
+            }
+            else if (expr is SourceExpr sourceExpr)
+            {
+                return new QueryExpr { Source = sourceExpr };
             }
             else
             {
                 throw new ArgumentException("Unsupported expr type");
             }
         }
+
+        private static void EnsureQuerySource(QueryExpr queryExpr, [DynamicallyAccessedMembers(Constants.RegistedMemberTypes)] Type objectType)
+        {
+            if (queryExpr.Source is null)
+            {
+                queryExpr.Source = new TableExpr(objectType);
+            }
+            else if (queryExpr.Source is TableExpr tableExpr)
+            {
+                tableExpr.Type = objectType;
+            }
+            else if (queryExpr.Source is QueryExpr innerQuery)
+            {
+                EnsureQuerySource(innerQuery, objectType);
+            }
+        }
+
         /// <summary>
         /// 基于逻辑条件开启排序子句构建。
         /// </summary>
         /// <param name="logic">逻辑条件表达式。</param>
         /// <param name="orderBys">排序定义序列。</param>
-        /// <returns>排序表达式对象。</returns>
-        public static OrderByExpr OrderBy(this LogicExpr? logic, params OrderByItemExpr[] orderBys) => new OrderByExpr(new FromExpr { Where = logic }, orderBys);
+        /// <returns>查询表达式对象。</returns>
+        public static QueryExpr OrderBy(this LogicExpr? logic, params OrderByItemExpr[] orderBys) => new QueryExpr { Where = logic, OrderBys = orderBys?.ToList() ?? new List<OrderByItemExpr>() };
 
         /// <summary>
         /// 基于逻辑条件开启分页子句构建。
@@ -476,40 +486,33 @@ namespace LiteOrm.Common
         /// <param name="logic">逻辑条件表达式。</param>
         /// <param name="skip">跳过记录数。</param>
         /// <param name="take">获取记录数。</param>
-        /// <returns>分页表达式对象。</returns>
-        public static SectionExpr Section(this LogicExpr? logic, int skip, int take) => new SectionExpr(new FromExpr { Where = logic }, skip, take);
+        /// <returns>查询表达式对象。</returns>
+        public static QueryExpr Section(this LogicExpr? logic, int skip, int take) => new QueryExpr { Where = logic, Skip = skip, Take = take };
 
         /// <summary>
         /// 基于逻辑条件开启选择子句构建。
         /// </summary>
         /// <param name="logic">逻辑条件表达式。</param>
         /// <param name="selects">选择项表达式序列。</param>
-        /// <returns>选择表达式对象。</returns>
-        public static SelectExpr Select(this LogicExpr? logic, params ValueTypeExpr[] selects) => new SelectExpr(new FromExpr { Where = logic }, selects);
+        /// <returns>查询表达式对象。</returns>
+        public static QueryExpr Select(this LogicExpr? logic, params ValueTypeExpr[] selects) => new QueryExpr { Where = logic, Selects = selects?.Select(s => s is SelectItemExpr si ? si : new SelectItemExpr(s)).ToList() ?? new List<SelectItemExpr>() };
 
         /// <summary>
-        /// 为 SQL 语句添加 WHERE 子句。
+        /// 为查询表达式添加 WHERE 子句。
         /// </summary>
-        /// <param name="source">SQL 语句构建起点。</param>
+        /// <param name="source">查询数据源或查询表达式。</param>
         /// <param name="where">WHERE 子句的逻辑表达式。</param>
-        /// <returns>包含 WHERE 子句的 SQL 表达式。</returns>
-        /// <example>
-        /// <code>
-        /// var query = table.Where(Expr.Prop("Age") > 18);
-        /// </code>
-        /// </example>
-        public static FromExpr Where(this ISourceAnchor? source, LogicExpr? where)
+        /// <returns>包含 WHERE 子句的查询表达式。</returns>
+        public static QueryExpr Where(this SourceExpr? source, LogicExpr? where)
         {
-            if (source is FromExpr fromExpr)
+            if (source is QueryExpr queryExpr)
             {
-                fromExpr.Where &= where;
-                return fromExpr;
+                if (queryExpr.Selects.Count > 0 || queryExpr.SetBranches.Count > 0)
+                    return new QueryExpr { Source = queryExpr, Where = where };
+                queryExpr.Where &= where;
+                return queryExpr;
             }
-            if (source is SourceExpr sourceExpr)
-            {
-                return new FromExpr(sourceExpr) { Where = where };
-            }
-            return new FromExpr { Where = where };
+            return new QueryExpr { Source = source, Where = where };
         }
 
         /// <summary>
@@ -537,175 +540,178 @@ namespace LiteOrm.Common
         }
 
         /// <summary>
-        /// 为 SQL 语句添加 GROUP BY 子句。
+        /// 为查询表达式添加 GROUP BY 子句。
         /// </summary>
-        /// <param name="source">SQL 语句构建起点。</param>
+        /// <param name="source">查询数据源或查询表达式。</param>
         /// <param name="groupBys">分组表达式数组。</param>
-        /// <returns>包含 GROUP BY 子句的 SQL 表达式。</returns>
-        /// <remarks>若 <paramref name="source"/> 已是 <see cref="GroupByExpr"/>，则把新的分组字段追加到原有表达式，不会嵌套新的子句。</remarks>
-        /// <example>
-        /// <code>
-        /// var query = table.GroupBy(Expr.Prop("DepartmentId"));
-        /// </code>
-        /// </example>
-        public static GroupByExpr GroupBy(this IGroupByAnchor? source, params ValueTypeExpr[] groupBys)
+        /// <returns>包含 GROUP BY 子句的查询表达式。</returns>
+        public static QueryExpr GroupBy(this SourceExpr? source, params ValueTypeExpr[] groupBys)
         {
-            if (source is GroupByExpr groupByExpr)
+            if (source is QueryExpr queryExpr)
             {
-                groupByExpr.GroupBys.AddRange(groupBys);
-                return groupByExpr;
+                if (queryExpr.Selects.Count > 0 || queryExpr.SetBranches.Count > 0)
+                    return new QueryExpr { Source = queryExpr, GroupBys = groupBys?.ToList() ?? new List<ValueTypeExpr>() };
+                queryExpr.GroupBys.AddRange(groupBys);
+                return queryExpr;
             }
-            return new GroupByExpr(source as SqlSegment, groupBys);
+            return new QueryExpr { Source = source, GroupBys = groupBys?.ToList() ?? new List<ValueTypeExpr>() };
         }
 
         /// <summary>
-        /// 为 SQL 语句添加 GROUP BY 子句（属性名数组）。
+        /// 为查询表达式添加 GROUP BY 子句（属性名数组）。
         /// </summary>
-        /// <param name="source">SQL 语句构建起点。</param>
+        /// <param name="source">查询数据源或查询表达式。</param>
         /// <param name="groupByProperties">要分组的属性名称序列。</param>
-        /// <returns>包含 GROUP BY 子句的 SQL 表达式。</returns>
-        public static GroupByExpr GroupBy(this IGroupByAnchor source, params string[] groupByProperties) =>
+        /// <returns>包含 GROUP BY 子句的查询表达式。</returns>
+        public static QueryExpr GroupBy(this SourceExpr source, params string[] groupByProperties) =>
             GroupBy(source, Array.ConvertAll(groupByProperties, prop => (ValueTypeExpr)Expr.Prop(prop)));
 
         /// <summary>
-        /// 为 SQL 语句添加 HAVING 子句。
+        /// 为查询表达式添加 HAVING 子句。
         /// </summary>
-        /// <param name="source">SQL 语句构建起点。</param>
+        /// <param name="source">查询数据源或查询表达式。</param>
         /// <param name="having">HAVING 子句的逻辑表达式。</param>
-        /// <returns>包含 HAVING 子句的 SQL 表达式。</returns>
-        /// <remarks>若 <paramref name="source"/> 已是 <see cref="HavingExpr"/>，则把新的条件与原条件按 AND 合并，不会嵌套新的子句。</remarks>
-        /// <example>
-        /// <code>
-        /// var query = table.GroupBy(Expr.Prop("DepartmentId"))
-        ///     .Having(Expr.Prop("Count").Count().GreaterThan(10));
-        /// </code>
-        /// </example>
-        public static HavingExpr Having(this IHavingAnchor? source, LogicExpr? having)
+        /// <returns>包含 HAVING 子句的查询表达式。</returns>
+        public static QueryExpr Having(this SourceExpr? source, LogicExpr? having)
         {
-            if (source is HavingExpr havingExpr)
+            if (source is QueryExpr queryExpr)
             {
-                havingExpr.Having &= having;
-                return havingExpr;
+                if (queryExpr.Selects.Count > 0 || queryExpr.SetBranches.Count > 0)
+                    return new QueryExpr { Source = queryExpr, Having = having };
+                queryExpr.Having &= having;
+                return queryExpr;
             }
-            return new HavingExpr(source as SqlSegment, having);
+            return new QueryExpr { Source = source, Having = having };
         }
 
         /// <summary>
-        /// 创建 SELECT 表达式，指定要选择的项。
+        /// 创建查询表达式，指定要选择的项。
         /// </summary>
-        /// <param name="source">SQL 语句构建起点。</param>
+        /// <param name="source">查询数据源或查询表达式。</param>
         /// <param name="selects">选择项表达式数组。</param>
-        /// <returns>包含 SELECT 子句的 SQL 表达式。</returns>
-        public static SelectExpr Select(this ISelectAnchor? source, params SelectItemExpr[] selects)
+        /// <returns>包含 SELECT 子句的查询表达式。</returns>
+        public static QueryExpr Select(this SourceExpr? source, params SelectItemExpr[] selects)
         {
-            return new SelectExpr(source as SqlSegment, selects);
+            if (source is QueryExpr queryExpr)
+            {
+                if (queryExpr.Selects.Count == 0 && queryExpr.SetBranches.Count == 0)
+                {
+                    queryExpr.Selects = selects?.ToList() ?? new List<SelectItemExpr>();
+                    return queryExpr;
+                }
+                return new QueryExpr { Source = queryExpr, Selects = selects?.ToList() ?? new List<SelectItemExpr>() };
+            }
+            return new QueryExpr { Source = source, Selects = selects?.ToList() ?? new List<SelectItemExpr>() };
         }
 
         /// <summary>
-        /// 创建 SELECT 表达式，选择所有列（SELECT *）。
+        /// 创建查询表达式，选择所有列（SELECT *）。
         /// </summary>
-        /// <param name="source">SQL 语句构建起点。</param>
-        /// <returns>包含 SELECT * 子句的 SQL 表达式。</returns>
-        public static SelectExpr SelectAll(this ISelectAnchor? source)
+        /// <param name="source">查询数据源或查询表达式。</param>
+        /// <returns>包含 SELECT * 子句的查询表达式。</returns>
+        public static QueryExpr SelectAll(this SourceExpr? source)
         {
-            return new SelectExpr(source as SqlSegment);
+            if (source is QueryExpr queryExpr)
+            {
+                if (queryExpr.Selects.Count == 0 && queryExpr.SetBranches.Count == 0) return queryExpr;
+                return new QueryExpr { Source = queryExpr };
+            }
+            return new QueryExpr { Source = source };
         }
+
         /// <summary>
-        /// 为 SQL 语句添加 SELECT 子句。
+        /// 为查询表达式添加 SELECT 子句。
         /// </summary>
-        /// <param name="source">SQL 语句构建起点。</param>
+        /// <param name="source">查询数据源或查询表达式。</param>
         /// <param name="selects">选择表达式数组。</param>
-        /// <returns>包含 SELECT 子句的 SQL 表达式。</returns>
-        /// <example>
-        /// <code>
-        /// var query = table.Select(Expr.Prop("Id"), Expr.Prop("Name"));
-        /// </code>
-        /// </example>
-        public static SelectExpr Select(this ISelectAnchor? source, params ValueTypeExpr[] selects) => new SelectExpr(source as SqlSegment, selects);
+        /// <returns>包含 SELECT 子句的查询表达式。</returns>
+        public static QueryExpr Select(this SourceExpr? source, params ValueTypeExpr[] selects)
+        {
+            var items = selects?.Select(s => s is SelectItemExpr si ? si : new SelectItemExpr(s)).ToList() ?? new List<SelectItemExpr>();
+            if (source is QueryExpr queryExpr)
+            {
+                if (queryExpr.Selects.Count == 0 && queryExpr.SetBranches.Count == 0)
+                {
+                    queryExpr.Selects = items;
+                    return queryExpr;
+                }
+                return new QueryExpr { Source = queryExpr, Selects = items };
+            }
+            return new QueryExpr { Source = source, Selects = items };
+        }
 
         /// <summary>
-        /// 为 SQL 语句添加 SELECT 子句（属性名数组）。
+        /// 为查询表达式添加 SELECT 子句（属性名数组）。
         /// </summary>
-        /// <param name="source">SQL 语句构建起点。</param>
+        /// <param name="source">查询数据源或查询表达式。</param>
         /// <param name="selectProperties">要选择的属性名称序列。</param>
-        /// <returns>包含 SELECT 子句的 SQL 表达式。</returns>
-        public static SelectExpr Select(this ISelectAnchor source, params string[] selectProperties) => Select(source, Array.ConvertAll(selectProperties, prop => (ValueTypeExpr)Expr.Prop(prop)));
+        /// <returns>包含 SELECT 子句的查询表达式。</returns>
+        public static QueryExpr Select(this SourceExpr source, params string[] selectProperties) => Select(source, Array.ConvertAll(selectProperties, prop => (ValueTypeExpr)Expr.Prop(prop)));
 
         /// <summary>
-        /// 将当前 SelectExpr 包装为公共表表达式（CTE） <see cref="CommonTableExpr"/>。
+        /// 将当前查询表达式包装为公共表表达式（CTE） <see cref="CommonTableExpr"/>。
         /// 生成的 SQL 将以 WITH 子句开头，后跟引用该 CTE 的主查询。
         /// </summary>
-        /// <param name="selectExpr">CTE 定义查询。</param>
+        /// <param name="queryExpr">CTE 定义查询。</param>
         /// <param name="alias">CTE 名称。</param>
-        /// <returns> CTE 数据源。</returns>
-        public static CommonTableExpr With(this SelectExpr selectExpr, string alias)
+        /// <returns>CTE 数据源。</returns>
+        public static CommonTableExpr With(this QueryExpr queryExpr, string alias)
         {
             if (String.IsNullOrEmpty(alias)) throw new ArgumentNullException(nameof(alias));
-            return new CommonTableExpr(selectExpr) { Alias = alias };
+            return new CommonTableExpr(queryExpr) { Alias = alias };
         }
 
         /// <summary>
-        /// 将当前 SelectExpr 与另一个 SelectExpr 以 UNION 连接。
+        /// 将当前查询表达式与另一个查询表达式以 UNION 连接。
         /// 若 <paramref name="source"/> 为 null 则返回 <paramref name="next"/>；若 <paramref name="next"/> 为 null 则返回 <paramref name="source"/>。
-        /// 否则将连接类型写入 <paramref name="next"/>.SetType 并追加到 <paramref name="source"/> 的 NextSelects 列表。
-        /// <remarks>
-        /// 本方法对 null 参数采用容错处理：不会抛出异常，若两者皆为 null 则返回 null。
-        /// </remarks>
+        /// 否则将连接类型写入 <paramref name="next"/>.SetOperator 并追加到 <paramref name="source"/> 的 SetBranches 列表。
         /// </summary>
-        public static SelectExpr Union(this SelectExpr source, SelectExpr next)
+        public static QueryExpr Union(this QueryExpr source, QueryExpr next)
         {
             if (source is null) return next;
             if (next is null) return source;
-            next.SetType = SelectSetType.Union;
-            source.NextSelects.Add(next);
+            next.SetOperator = SetOperator.Union;
+            source.SetBranches.Add(next);
             return source;
         }
 
         /// <summary>
-        /// 将当前 SelectExpr 与另一个 SelectExpr 以 UNION ALL 连接。
+        /// 将当前查询表达式与另一个查询表达式以 UNION ALL 连接。
         /// 若 <paramref name="source"/> 为 null 则返回 <paramref name="next"/>；若 <paramref name="next"/> 为 null 则返回 <paramref name="source"/>。
-        /// 否则将连接类型写入 <paramref name="next"/>.SetType 并追加到 <paramref name="source"/> 的 NextSelects 列表。
-        /// <remarks>
-        /// 本方法对 null 参数采用容错处理：不会抛出异常，若两者皆为 null 则返回 null。
-        /// </remarks>
+        /// 否则将连接类型写入 <paramref name="next"/>.SetOperator 并追加到 <paramref name="source"/> 的 SetBranches 列表。
         /// </summary>
-        public static SelectExpr UnionAll(this SelectExpr source, SelectExpr next)
+        public static QueryExpr UnionAll(this QueryExpr source, QueryExpr next)
         {
             if (source is null) return next;
             if (next is null) return source;
-            next.SetType = SelectSetType.UnionAll;
-            source.NextSelects.Add(next);
+            next.SetOperator = SetOperator.UnionAll;
+            source.SetBranches.Add(next);
             return source;
         }
 
         /// <summary>
-        /// 将当前 SelectExpr 与另一个 SelectExpr 以 INTERSECT 连接。
-        /// 行为：若 <paramref name="source"/> 为 null 或 <paramref name="next"/> 为 null，将抛出 <see cref="ArgumentNullException"/>；
-        /// 否则将连接类型写入 <paramref name="next"/>.SetType 并追加到 <paramref name="source"/> 的 NextSelects 列表。
+        /// 将当前查询表达式与另一个查询表达式以 INTERSECT 连接。
+        /// </summary>
         /// <exception cref="ArgumentNullException">当 <paramref name="source"/> 或 <paramref name="next"/> 为 null 时抛出。</exception>
-        /// </summary>
-        public static SelectExpr Intersect(this SelectExpr source, SelectExpr next)
+        public static QueryExpr Intersect(this QueryExpr source, QueryExpr next)
         {
             if (source is null) throw new ArgumentNullException(nameof(source));
             if (next is null) throw new ArgumentNullException(nameof(next));
-            next.SetType = SelectSetType.Intersect;
-            source.NextSelects.Add(next);
+            next.SetOperator = SetOperator.Intersect;
+            source.SetBranches.Add(next);
             return source;
         }
 
         /// <summary>
-        /// 将当前 SelectExpr 与另一个 SelectExpr 以 EXCEPT 连接。
-        /// 行为：若 <paramref name="source"/> 为 null 将抛出 <see cref="ArgumentNullException"/>；
-        /// 若 <paramref name="next"/> 为 null 则直接返回 <paramref name="source"/>；
-        /// 否则将连接类型写入 <paramref name="next"/>.SetType 并追加到 <paramref name="source"/> 的 NextSelects 列表。
-        /// <exception cref="ArgumentNullException">当 <paramref name="source"/> 为 null 时抛出。</exception>
+        /// 将当前查询表达式与另一个查询表达式以 EXCEPT 连接。
         /// </summary>
-        public static SelectExpr Except(this SelectExpr source, SelectExpr next)
+        /// <exception cref="ArgumentNullException">当 <paramref name="source"/> 为 null 时抛出。</exception>
+        public static QueryExpr Except(this QueryExpr source, QueryExpr next)
         {
             if (source is null) throw new ArgumentNullException(nameof(source));
             if (next is null) return source;
-            next.SetType = SelectSetType.Except;
-            source.NextSelects.Add(next);
+            next.SetOperator = SetOperator.Except;
+            source.SetBranches.Add(next);
             return source;
         }
 
@@ -715,31 +721,31 @@ namespace LiteOrm.Common
         /// <param name="source">SQL 语句构建起点。</param>
         /// <param name="selects">选择项表达式数组。</param>
         /// <returns>包含 SELECT 子句的 SQL 表达式。</returns>
-        public static SelectExpr SelectMore(this SelectExpr source, params SelectItemExpr[] selects)
+        public static QueryExpr SelectMore(this QueryExpr source, params SelectItemExpr[] selects)
         {
             source.Selects.AddRange(selects);
             return source;
         }
 
         /// <summary>
-        /// 向已有 SELECT 表达式追加更多值表达式。
+        /// 向已有查询表达式追加更多值表达式。
         /// </summary>
-        /// <param name="source">已有的选择表达式。</param>
+        /// <param name="source">已有的查询表达式。</param>
         /// <param name="selects">追加的值表达式数组。</param>
-        /// <returns>追加后的选择表达式。</returns>
-        public static SelectExpr SelectMore(this SelectExpr source, params ValueTypeExpr[] selects)
+        /// <returns>追加后的查询表达式。</returns>
+        public static QueryExpr SelectMore(this QueryExpr source, params ValueTypeExpr[] selects)
         {
             source.Selects.AddRange(selects.Select(s => s is SelectItemExpr si ? si : new SelectItemExpr(s)));
             return source;
         }
 
         /// <summary>
-        /// 向已有 SELECT 表达式追加更多属性名。
+        /// 向已有查询表达式追加更多属性名。
         /// </summary>
-        /// <param name="source">已有的选择表达式。</param>
+        /// <param name="source">已有的查询表达式。</param>
         /// <param name="selectProperties">追加的属性名称数组。</param>
-        /// <returns>追加后的选择表达式。</returns>
-        public static SelectExpr SelectMore(this SelectExpr source, params string[] selectProperties)
+        /// <returns>追加后的查询表达式。</returns>
+        public static QueryExpr SelectMore(this QueryExpr source, params string[] selectProperties)
         {
             source.Selects.AddRange(Array.ConvertAll(selectProperties, prop => new SelectItemExpr(Expr.Prop(prop))));
             return source;
@@ -774,94 +780,80 @@ namespace LiteOrm.Common
         }
 
         /// <summary>
-        /// 添加 JOIN 子句连接到目标数据源。
+        /// 为查询表达式添加 JOIN 子句连接到目标数据源。
         /// </summary>
-        /// <param name="source">源数据源表达式。</param>
-        /// <param name="target">目标数据源表达式。</param>
+        /// <param name="source">查询数据源或查询表达式。</param>
+        /// <param name="target">目标数据源。</param>
         /// <param name="onCondition">连接条件表达式。</param>
         /// <param name="joinType">连接类型，默认为左连接。</param>
-        /// <returns>包含 JOIN 子句的 FromExpr。</returns>
-        public static FromExpr Join(this FromExpr source, SourceExpr target, LogicExpr onCondition, TableJoinType joinType = TableJoinType.Left)
+        /// <returns>包含 JOIN 子句的查询表达式。</returns>
+        public static QueryExpr Join(this SourceExpr source, SourceExpr target, LogicExpr onCondition, TableJoinType joinType = TableJoinType.Left)
         {
-            source.Joins.Add(new TableJoinExpr(target, onCondition) { JoinType = joinType });
-            return source;
-        }
-
-        /// <summary>
-        /// 创建一个新的 FromExpr，并在其上添加一个 JOIN 子句连接到目标数据源。
-        /// </summary>
-        /// <param name="source">源数据源表达式。</param>
-        /// <param name="target">目标数据源表达式。</param>
-        /// <param name="onCondition">连接条件表达式。</param>
-        /// <param name="joinType">连接类型，默认为左连接。</param>
-        /// <returns>包含 JOIN 子句的 FromExpr。</returns>
-        public static FromExpr Join(this SourceExpr source, SourceExpr target, LogicExpr onCondition, TableJoinType joinType = TableJoinType.Left)
-        {
-            FromExpr fromExpr = new FromExpr(source);
-            fromExpr.Joins.Add(new TableJoinExpr(target, onCondition) { JoinType = joinType });
-            return fromExpr;
-        }
-        /// <summary>
-        /// 为 SQL 语句添加 ORDER BY 子句。
-        /// </summary>
-        /// <param name="source">SQL 语句构建起点。</param>
-        /// <param name="orderBys">排序表达式和方向的元组数组。</param>
-        /// <returns>包含 ORDER BY 子句的 SQL 表达式。</returns>
-        /// <example>
-        /// <code>
-        /// var query = table.OrderBy(Expr.Prop("CreatedDate").Desc());
-        /// </code>
-        /// </example>
-        public static OrderByExpr OrderBy(this IOrderByAnchor? source, params OrderByItemExpr[] orderBys)
-        {
-            if (source is OrderByExpr existingOrderByExpr)
+            var join = new TableJoinExpr(target, onCondition) { JoinType = joinType };
+            if (source is QueryExpr queryExpr)
             {
-                existingOrderByExpr.OrderBys.AddRange(orderBys);
-                return existingOrderByExpr;
+                if (queryExpr.Selects.Count > 0 || queryExpr.SetBranches.Count > 0)
+                    return new QueryExpr { Source = queryExpr, Joins = new List<TableJoinExpr> { join } };
+                queryExpr.Joins.Add(join);
+                return queryExpr;
             }
-            return new OrderByExpr(source as SqlSegment, orderBys);
+            return new QueryExpr { Source = source, Joins = new List<TableJoinExpr> { join } };
+        }
+        /// <summary>
+        /// 为查询表达式添加 ORDER BY 子句。
+        /// </summary>
+        /// <param name="source">查询数据源或查询表达式。</param>
+        /// <param name="orderBys">排序表达式和方向的元组数组。</param>
+        /// <returns>包含 ORDER BY 子句的查询表达式。</returns>
+        public static QueryExpr OrderBy(this SourceExpr? source, params OrderByItemExpr[] orderBys)
+        {
+            var items = orderBys?.ToList() ?? new List<OrderByItemExpr>();
+            if (source is QueryExpr queryExpr)
+            {
+                if (queryExpr.Selects.Count > 0 || queryExpr.SetBranches.Count > 0)
+                    return new QueryExpr { Source = queryExpr, OrderBys = items };
+                queryExpr.OrderBys.AddRange(items);
+                return queryExpr;
+            }
+            return new QueryExpr { Source = source, OrderBys = items };
         }
 
         /// <summary>
-        /// 为 SQL 语句添加 ORDER BY 升序子句（属性名）。
+        /// 为查询表达式添加 ORDER BY 升序子句（属性名）。
         /// </summary>
-        /// <param name="source">SQL 语句构建起点。</param>
+        /// <param name="source">查询数据源或查询表达式。</param>
         /// <param name="orderBy">要排序的属性名称。</param>
-        /// <returns>包含 ORDER BY 子句的 SQL 表达式。</returns>
-        public static OrderByExpr OrderBy(this IOrderByAnchor source, string orderBy) =>
+        /// <returns>包含 ORDER BY 子句的查询表达式。</returns>
+        public static QueryExpr OrderBy(this SourceExpr source, string orderBy) =>
             OrderBy(source, (Expr.Prop(orderBy), true));
 
         /// <summary>
-        /// 为 SQL 语句添加 ORDER BY 降序子句（属性名）。
+        /// 为查询表达式添加 ORDER BY 降序子句（属性名）。
         /// </summary>
-        /// <param name="source">SQL 语句构建起点。</param>
+        /// <param name="source">查询数据源或查询表达式。</param>
         /// <param name="orderBy">要排序的属性名称。</param>
-        /// <returns>包含 ORDER BY 子句的 SQL 表达式。</returns>
-        public static OrderByExpr OrderByDesc(this IOrderByAnchor source, string orderBy) =>
+        /// <returns>包含 ORDER BY 子句的查询表达式。</returns>
+        public static QueryExpr OrderByDesc(this SourceExpr source, string orderBy) =>
             OrderBy(source, (Expr.Prop(orderBy), false));
 
         /// <summary>
-        /// 为 SQL 语句添加分页子句。
+        /// 为查询表达式添加分页子句。
         /// </summary>
-        /// <param name="source">SQL 语句构建起点。</param>
+        /// <param name="source">查询数据源或查询表达式。</param>
         /// <param name="skip">跳过的记录数。</param>
         /// <param name="take">获取的记录数。</param>
-        /// <returns>包含分页子句的 SQL 表达式。</returns>
-        /// <remarks>若 <paramref name="source"/> 已是 <see cref="SectionExpr"/>，则直接更新其 <see cref="SectionExpr.Skip"/> 和 <see cref="SectionExpr.Take"/>，不会嵌套新的子句。</remarks>
-        /// <example>
-        /// <code>
-        /// var query = table.Section(0, 20); // 获取前 20 条记录
-        /// </code>
-        /// </example>
-        public static SectionExpr Section(this ISectionAnchor? source, int skip, int take)
+        /// <returns>包含分页子句的查询表达式。</returns>
+        public static QueryExpr Section(this SourceExpr? source, int skip, int take)
         {
-            if (source is SectionExpr sectionExpr)
+            if (source is QueryExpr queryExpr)
             {
-                sectionExpr.Skip = skip;
-                sectionExpr.Take = take;
-                return sectionExpr;
+                if (queryExpr.SetBranches.Count > 0)
+                    return new QueryExpr { Source = queryExpr, Skip = skip, Take = take };
+                queryExpr.Skip = skip;
+                queryExpr.Take = take;
+                return queryExpr;
             }
-            return new SectionExpr(source as SqlSegment, skip, take);
+            return new QueryExpr { Source = source, Skip = skip, Take = take };
         }
 
         /// <summary>

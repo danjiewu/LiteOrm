@@ -43,19 +43,19 @@ namespace LiteOrm.Remote
             => _proxy.SearchAsync(expr, tableArgs, cancellationToken);
 
         /// <inheritdoc />
-        public Task<List<TResult>> SearchAsAsync<TResult>(SelectExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        public Task<List<TResult>> SearchAsAsync<TResult>(QueryExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
             => _proxy.SearchAsAsync<TResult>(selectExpr, tableArgs, cancellationToken);
 
         /// <inheritdoc />
-        public Task<TResult?> SearchOneAsAsync<TResult>(SelectExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        public Task<TResult?> SearchOneAsAsync<TResult>(QueryExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
             => _proxy.SearchOneAsAsync<TResult>(selectExpr, tableArgs, cancellationToken);
 
         /// <inheritdoc />
-        public Task<List<Dictionary<string, object?>>> SearchAsDictAsync(SelectExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        public Task<List<Dictionary<string, object?>>> SearchAsDictAsync(QueryExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
             => _proxy.SearchAsDictAsync(selectExpr, tableArgs, cancellationToken);
 
         /// <inheritdoc />
-        public Task<Dictionary<string, object?>?> SearchOneAsDictAsync(SelectExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
+        public Task<Dictionary<string, object?>?> SearchOneAsDictAsync(QueryExpr? selectExpr = null, string[]? tableArgs = null, CancellationToken cancellationToken = default)
             => _proxy.SearchOneAsDictAsync(selectExpr, tableArgs, cancellationToken);
 
         /// <inheritdoc />

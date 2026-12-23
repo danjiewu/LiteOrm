@@ -6,13 +6,12 @@
     <Nullable>enable</Nullable>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
     <Description>LiteOrm 远程调用服务端</Description>
-    <AssemblyVersion>8.2.9.0</AssemblyVersion>
-    <FileVersion>8.2.9.0</FileVersion>
-    <VersionPrefix>8.2.9</VersionPrefix>
+    <AssemblyVersion>8.3.0.0</AssemblyVersion>
+    <FileVersion>8.3.0.0</FileVersion>
+    <VersionPrefix>8.3.0</VersionPrefix>
     <PackageReleaseNotes>
-      8.2.9:
-      - MCP 支持通过工具与资源在线获取技能，内置基础技能 liteorm-basic（完整只读查询与 NextSelects 集合运算），并支持通过 AddSkill 扩展或覆盖。
-      - MCP 动态查询支持 NextSelects 集合运算并按整体结果分页截断。
+      8.3.0:
+      - 同步 LiteOrm 8.3.0 版本。
     </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
     <PackageIcon>icon.png</PackageIcon>

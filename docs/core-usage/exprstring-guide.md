@@ -14,7 +14,7 @@
 | 类型安全 | 运行时，无编译期列名/类型校验 |
 | SQL 注入防护 | 普通值自动转为命名参数；`Expr` 对象走 `Expr` 自身的参数化通道 |
 
-`ExprString` 不会替代结构化的 `Expr` / `SelectExpr`，而是作为「已经确定要手写一段 SQL」时的低门槛入口，既不用脱离 LiteOrm 的参数化机制，又能直接复用已构造好的 `Expr` 条件。
+`ExprString` 不会替代结构化的 `Expr` / `QueryExpr`，而是作为「已经确定要手写一段 SQL」时的低门槛入口，既不用脱离 LiteOrm 的参数化机制，又能直接复用已构造好的 `Expr` 条件。
 
 ## 2. 基本工作原理
 
@@ -126,12 +126,12 @@ var users = await userViewDAO.Search(
 ).ToListAsync();
 ```
 
-**嵌入 `OrderByExpr`：**
+**嵌入 `QueryExpr`：**
 
 ```csharp
 using static LiteOrm.Common.Expr;
 
-var orderBy = new OrderByExpr(
+var orderBy = new QueryExpr(
     null,
     Prop("DeptId").Asc(),
     Prop("CreateTime").Desc()
@@ -294,10 +294,10 @@ var result = await dataViewDAO.Search(
 
 ## 10. 边界与注意事项
 
-- **顺序敏感**：`ExprString` 按插值项出现顺序消费 `Expr`，参数编号也是按顺序递增。这跟完整 `SelectExpr` 的「按结构遍历」不同，复杂查询中表别名可能无法按作用域自动匹配。
-- **主表别名**：`ExprString` 创建时已在上下文注册主表及别名 `T0`。直接在插值项里再插入主表 `FromExpr` 可能造成主表别名重复分配错误：可给该 `FromExpr` 预先设定别名 `T0`，或改用 `{From}` 占位符。
-- **SelectExpr 早于 FromExpr**：`ExprString` 中若 `SelectExpr` 出现在 `FromExpr` 之前，未显式指定表别名的列可能不能正确绑定默认表（主查询已通过预建默认主表上下文规避，但子查询仍需注意）。建议在多表复杂查询中预先给 `FromExpr` / `PropertyExpr` 设好别名。
-- **不支持自动展开 `CommonTableExpr`**：`ExprString` 不会把 `CommonTableExpr` 翻译成 `WITH` 子句。需要 CTE 时直接写完整 `WITH ... SELECT ...`，或用 `SelectExpr.With(name)` 构造 CTE 块再走结构化通道。
+- **顺序敏感**：`ExprString` 按插值项出现顺序消费 `Expr`，参数编号也是按顺序递增。这跟完整 `QueryExpr` 的「按结构遍历」不同，复杂查询中表别名可能无法按作用域自动匹配。
+- **主表别名**：`ExprString` 创建时已在上下文注册主表及别名 `T0`。直接在插值项里再插入主表 `QueryExpr` 可能造成主表别名重复分配错误：可给该 `QueryExpr` 预先设定别名 `T0`，或改用 `{From}` 占位符。
+- **QueryExpr 早于 QueryExpr**：`ExprString` 中若 `QueryExpr` 出现在 `QueryExpr` 之前，未显式指定表别名的列可能不能正确绑定默认表（主查询已通过预建默认主表上下文规避，但子查询仍需注意）。建议在多表复杂查询中预先给 `QueryExpr` / `PropertyExpr` 设好别名。
+- **不支持自动展开 `CommonTableExpr`**：`ExprString` 不会把 `CommonTableExpr` 翻译成 `WITH` 子句。需要 CTE 时直接写完整 `WITH ... SELECT ...`，或用 `QueryExpr.With(name)` 构造 CTE 块再走结构化通道。
 
 ```csharp
 // CTE 在 ExprString 里要手写完整 SQL
@@ -347,9 +347,9 @@ var result = await dataViewDAO.Search(
 ❌ 写完整 `SELECT ... FROM ...` 但不传 `isFull: true`
 ✅ 完整 SQL 显式声明 `isFull: true`
 
-### 11.5 重复插入主表 FromExpr
+### 11.5 重复插入主表 QueryExpr
 
-`ExprString` 创建时已注册主表别名 `T0`，再插入主表 `FromExpr` 会触发别名重复分配。
+`ExprString` 创建时已注册主表别名 `T0`，再插入主表 `QueryExpr` 会触发别名重复分配。
 
 ❌ `WHERE {mainFrom} {Prop("Age")} >= {minAge}`（`mainFrom` 是主表）
 ✅ 直接写条件 `WHERE {Prop("Age")} >= {minAge}`，主表由上下文托管
@@ -359,7 +359,7 @@ var result = await dataViewDAO.Search(
 `ExprString` 不会把 `CommonTableExpr` 翻译成 `WITH` 子句。
 
 ❌ `SELECT * FROM {cte}`（`cte` 是 `CommonTableExpr`）
-✅ 手写完整 `WITH ... SELECT ...`，或用 `SelectExpr.With(name)` 走结构化通道
+✅ 手写完整 `WITH ... SELECT ...`，或用 `QueryExpr.With(name)` 走结构化通道
 
 ### 11.7 在 Service 层调用 ExprString
 
@@ -368,12 +368,12 @@ var result = await dataViewDAO.Search(
 ❌ `userViewService.SearchAsync($"WHERE ...")`
 ✅ 用 Service 的 `Expr`/Lambda 重载，或下沉到自定义 DAO
 
-### 11.8 子查询 SelectExpr 早于 FromExpr 未指定别名
+### 11.8 子查询 QueryExpr 早于 QueryExpr 未指定别名
 
-`ExprString` 按顺序消费 `Expr`，子查询里 `SelectExpr` 在 `FromExpr` 之前时，未指定表别名的列无法绑定默认表。
+`ExprString` 按顺序消费 `Expr`，子查询里 `QueryExpr` 在 `QueryExpr` 之前时，未指定表别名的列无法绑定默认表。
 
-❌ 子查询先插 `SelectExpr`（列未指定别名）再插 `FromExpr`
-✅ 给 `FromExpr` 和 `PropertyExpr` 都显式指定表别名
+❌ 子查询先插 `QueryExpr`（列未指定别名）再插 `QueryExpr`
+✅ 给 `QueryExpr` 和 `PropertyExpr` 都显式指定表别名
 
 ### 11.9 把未校验的输入塞进 RawSql
 
@@ -389,9 +389,9 @@ var result = await dataViewDAO.Search(
 1. 能用 `Expr`/Lambda 表达的条件，优先构造 `Expr` 再插入 `ExprString`，避免在字符串里写死列名与值。
 2. 普通值通过 `{变量}` 插入，交给框架参数化；不要用字符串拼接引入用户输入。
 3. 手写标识符统一用 `[ ]` 占位，由框架按方言替换。
-4. 复杂多表查询预先给 `FromExpr`/`PropertyExpr` 设好表别名，避免依赖上下文自动分配。
+4. 复杂多表查询预先给 `QueryExpr`/`PropertyExpr` 设好表别名，避免依赖上下文自动分配。
 5. 完整 SQL 用 `isFull: true`，并配合 `{Table}`/`{From}`/`{AllFields}` 复用 DAO 的表定义。
-6. CTE 直接写完整 `WITH ... SELECT ...`，或改用 `SelectExpr.With(name)`。
+6. CTE 直接写完整 `WITH ... SELECT ...`，或改用 `QueryExpr.With(name)`。
 7. `RawSql` 仅用于不适合参数化的动态值（如 `LIMIT` 行数，需先校验为非负整数）或受信任的静态方言片段；字符串类用户值必须走 `Expr` 或参数化路径。
 
 ## 13. 相关链接

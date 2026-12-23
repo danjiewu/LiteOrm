@@ -18,22 +18,22 @@ namespace LiteOrm.Common
     public static class QuerySourceExprConverter
     {
         /// <summary>
-        /// 把查询转换为 <see cref="SqlSegment"/>。
+        /// 把查询转换为 <see cref="QueryExpr"/>。
         /// </summary>
         /// <param name="query">查询对象。</param>
-        /// <returns>转换后的 SQL 片段。</returns>
-        public static SqlSegment ToExpr(IQueryable query)
+        /// <returns>转换后的查询表达式。</returns>
+        public static QueryExpr ToExpr(IQueryable query)
         {
             if (query is null) throw new ArgumentNullException(nameof(query));
             return ToExpr(query.Expression);
         }
 
         /// <summary>
-        /// 把查询表达式转换为 <see cref="SqlSegment"/>。
+        /// 把查询表达式转换为 <see cref="QueryExpr"/>。
         /// </summary>
         /// <param name="expression">查询表达式。</param>
-        /// <returns>转换后的 SQL 片段。</returns>
-        public static SqlSegment ToExpr(Expression expression)
+        /// <returns>转换后的查询表达式。</returns>
+        public static QueryExpr ToExpr(Expression expression)
         {
             if (expression is null) throw new ArgumentNullException(nameof(expression));
 
@@ -50,9 +50,16 @@ namespace LiteOrm.Common
 
             // 直接用 body + 参数构造转换器，不合成 LambdaExpression：
             // AOT 下 Expression.Lambda 需要动态生成委托类型（IL3050）
-            SqlSegment segment = (SqlSegment)new LambdaExprConverter(body, rewriter.Parameter).ToSqlSegment();
-            ApplyTableArgs(segment, rewriter.TableArgs);
-            return segment;
+            Expr segment = new LambdaExprConverter(body, rewriter.Parameter).ToSqlSegment();
+            QueryExpr query = segment switch
+            {
+                QueryExpr q => q,
+                TableExpr table => new QueryExpr { Source = table },
+                SourceExpr source => new QueryExpr { Source = source },
+                _ => throw new NotSupportedException($"Unsupported query expression type '{segment?.GetType().Name ?? "null"}'.")
+            };
+            ApplyTableArgs(query, rewriter.TableArgs);
+            return query;
         }
 
         /// <summary>
@@ -105,7 +112,7 @@ namespace LiteOrm.Common
         /// <summary>
         /// 把 <see cref="Expr.From{T}(string[])"/> 的分表参数回填到根表。
         /// </summary>
-        private static void ApplyTableArgs(SqlSegment segment, string[]? tableArgs)
+        private static void ApplyTableArgs(QueryExpr segment, string[]? tableArgs)
         {
             if (tableArgs is null || tableArgs.Length == 0) return;
 

@@ -158,7 +158,7 @@ namespace LiteOrm.Mcp
         public int MaxRows { get; set; } = 200;
 
         /// <summary>
-        /// 动态投影查询 <c>SelectExpr</c> 允许的最大投影项数量（含集合运算后续 Select 的投影项）。默认为 64；必须为正整数，注册时校验。
+        /// 动态投影查询 <c>QueryExpr</c> 允许的最大投影项数量（含集合运算后续 Select 的投影项）。默认为 64；必须为正整数，注册时校验。
         /// </summary>
         public int MaxSelectItems { get; set; } = 64;
 

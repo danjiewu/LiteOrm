@@ -234,13 +234,13 @@ namespace LiteOrm.Tests.Mcp
             var query = await gateway.QueryEntitiesAsync(new QueryRequest { Entity = SqliteTestUser }, ct);
             Assert.Equal(1, query.Count);
             var userId = query.Items[0].GetProperty("id").GetInt32();
-            var selectExpr = new SelectExpr(
-                new FromExpr(typeof(Models.SqliteTestUser)),
+            var selectExpr = new QueryExpr(
+                new QueryExpr(typeof(Models.SqliteTestUser)),
                 Expr.Prop("Name").As("Name"));
             var dynamicQuery = await gateway.QueryDynamicEntitiesAsync(new DynamicQueryRequest
             {
                 Entity = SqliteTestUser,
-                SelectExpr = selectExpr,
+                QueryExpr = selectExpr,
             }, ct);
             Assert.Equal(JsonValueKind.Array, dynamicQuery.Items.ValueKind);
             Assert.Equal(1, dynamicQuery.Count);
@@ -270,7 +270,7 @@ namespace LiteOrm.Tests.Mcp
             await AssertDisabledAsync("liteorm_query_dynamic", () => host.Gateway.QueryDynamicEntitiesAsync(new DynamicQueryRequest
             {
                 Entity = SqliteTestUser,
-                SelectExpr = new SelectExpr(new FromExpr(typeof(Models.SqliteTestUser)), Expr.Prop("Name").As("Name")),
+                QueryExpr = new QueryExpr(typeof(Models.SqliteTestUser)) { Selects = { Expr.Prop("Name").As("Name") } },
             }, ct));
             await AssertDisabledAsync("liteorm_count", () => host.Gateway.CountEntitiesAsync(new CountRequest { Entity = SqliteTestUser }, ct));
             await AssertDisabledAsync("liteorm_get", () => host.Gateway.GetEntityAsync(new GetRequest
@@ -520,7 +520,7 @@ namespace LiteOrm.Tests.Mcp
             var format = await host.Client.ReadResourceAsync(new ReadResourceRequestParams { Uri = "liteorm://expr-format" }, ct);
             var formatContent = Assert.IsType<TextResourceContents>(format.Contents[0]);
             Assert.Equal("text/plain", formatContent.MimeType);
-            Assert.Contains("$select", formatContent.Text);
+            Assert.Contains("$query", formatContent.Text);
             Assert.Contains("$update", formatContent.Text);
 
             await using var disabled = await McpTestHost.CreateAsync(

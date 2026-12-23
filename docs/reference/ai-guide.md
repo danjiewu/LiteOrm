@@ -244,8 +244,8 @@ public class UserService : EntityService<User, UserView>, IUserService { }
 | `GetObject(object id, params string[] tableArgs)`                   | `TView`       |
 | `SearchOne(Expr expr, params string[] tableArgs)`                   | `TView`       |
 | `Search(Expr expr = null, params string[] tableArgs)`               | `List<TView>` |
-| `SearchAs<TResult>(SelectExpr selectExpr, params string[] tableArgs)` | `List<TResult>` |
-| `SearchOneAs<TResult>(SelectExpr selectExpr, params string[] tableArgs)` | `TResult` |
+| `SearchAs<TResult>(QueryExpr selectExpr, params string[] tableArgs)` | `List<TResult>` |
+| `SearchOneAs<TResult>(QueryExpr selectExpr, params string[] tableArgs)` | `TResult` |
 | `ForEach(Expr expr, Action<TView> func, params string[] tableArgs)` | `void`        |
 | `ExistsID(object id, params string[] tableArgs)`                    | `bool`        |
 | `Exists(Expr expr, params string[] tableArgs)`                      | `bool`        |
@@ -258,8 +258,8 @@ public class UserService : EntityService<User, UserView>, IUserService { }
 | `GetObjectAsync(object id, string[] tableArgs = null, CancellationToken ct = default)`                       | `Task<TView>`       |
 | `SearchOneAsync(Expr expr, string[] tableArgs = null, CancellationToken ct = default)`                       | `Task<TView>`       |
 | `SearchAsync(Expr expr = null, string[] tableArgs = null, CancellationToken ct = default)`                   | `Task<List<TView>>` |
-| `SearchAsAsync<TResult>(SelectExpr selectExpr, params string[] tableArgs)`                                   | `Task<List<TResult>>` |
-| `SearchOneAsAsync<TResult>(SelectExpr selectExpr, params string[] tableArgs)`                                | `Task<TResult>` |
+| `SearchAsAsync<TResult>(QueryExpr selectExpr, params string[] tableArgs)`                                   | `Task<List<TResult>>` |
+| `SearchOneAsAsync<TResult>(QueryExpr selectExpr, params string[] tableArgs)`                                | `Task<TResult>` |
 | `ForEachAsync(Expr expr, Func<TView, Task> func, string[] tableArgs = null, CancellationToken ct = default)` | `Task`              |
 | `ExistsIDAsync(object id, string[] tableArgs = null, CancellationToken ct = default)`                        | `Task<bool>`        |
 | `ExistsAsync(Expr expr, string[] tableArgs = null, CancellationToken ct = default)`                          | `Task<bool>`        |
@@ -298,7 +298,7 @@ public class UserService : EntityService<User, UserView>, IUserService { }
 | `SearchOneAsAsync(Expression<Func<IQueryable<TView>, IQueryable<TResult>>> expression, string[] tableArgs = null, CancellationToken ct = default)` | `Task<TResult>`     |
 | `SearchOneAsAsync(IQueryable<TResult> query, string[] tableArgs = null, CancellationToken ct = default)`                                       | `Task<TResult>`     |
 
-> 补充说明：Service 查询公开入口包括 `Expr`、其 Lambda 扩展（含 `SearchAs` / `SearchOneAs` / `SearchAsAsync` / `SearchOneAsAsync` 投影）、接收 `IQueryable<T>` 的重载，以及基于 `SelectExpr` 的 `SearchAs(...)` / `SearchAsAsync(...)`；`Expr.Query` 与 IQueryable Lambda 写法均保持可用。如果需要 `ExprString`、完整 SQL 或 DataTable 查询，请切换到 DAO。
+> 补充说明：Service 查询公开入口包括 `Expr`、其 Lambda 扩展（含 `SearchAs` / `SearchOneAs` / `SearchAsAsync` / `SearchOneAsAsync` 投影）、接收 `IQueryable<T>` 的重载，以及基于 `QueryExpr` 的 `SearchAs(...)` / `SearchAsAsync(...)`；`Expr.Query` 与 IQueryable Lambda 写法均保持可用。如果需要 `ExprString`、完整 SQL 或 DataTable 查询，请切换到 DAO。
 
 ### ObjectDAO<T>（仅增删改）
 
@@ -339,7 +339,7 @@ public class UserService : EntityService<User, UserView>, IUserService { }
 | `Search(Expression<Func<IQueryable<T>, IQueryable<T>>> expr)`                                                                 | `EnumerableResult<T>`       |
 | `Search(IQueryable<T> query)`                                                                                                 | `EnumerableResult<T>`       |
 | `Search(ref ExprString sqlBody, bool isFull = false)`                                                                         | `EnumerableResult<T>`       |
-| `SearchAs<TResult>(SelectExpr selectExpr, Func<AutoLockDataReader, TResult> readerFunc = null)`                               | `EnumerableResult<TResult>` |
+| `SearchAs<TResult>(QueryExpr selectExpr, Func<AutoLockDataReader, TResult> readerFunc = null)`                               | `EnumerableResult<TResult>` |
 | `SearchAs<TResult>(Expression<Func<IQueryable<T>, IQueryable<TResult>>> expr, Func<AutoLockDataReader, TResult> readerFunc = null)` | `EnumerableResult<TResult>` |
 | `SearchAs<TResult>(IQueryable<TResult> query, Func<AutoLockDataReader, TResult> readerFunc = null)`                           | `EnumerableResult<TResult>` |
 | `SearchAs<TResult>(ref ExprString sqlBody)`                                                                                  | `EnumerableResult<TResult>` |
@@ -533,7 +533,7 @@ services.AddScoped<IEntityServiceEvent<User>, UserAuditEvent>();
 
 补充规则：
 
-- `PropertyExpr`、`TableExpr`、`ForeignExpr`、`FunctionExpr`、`SelectExpr`、`SelectItemExpr`、`CommonTableExpr`、`GenericSqlExpr` 等表达式，在对象比较和哈希计算时，名称与别名按**忽略大小写**处理。
+- `PropertyExpr`、`TableExpr`、`ForeignExpr`、`FunctionExpr`、`QueryExpr`、`SelectItemExpr`、`CommonTableExpr`、`GenericSqlExpr` 等表达式，在对象比较和哈希计算时，名称与别名按**忽略大小写**处理。
 - 因此 `Prop("User", "Name")` 与 `Prop("user", "name")` 可以视为同一个表达式；别名 `T0` 与 `t0` 也会被视为相同别名。
 
 ### ExprVisitor 遍历方法
@@ -608,11 +608,11 @@ services.AddScoped<IEntityServiceEvent<User>, UserAuditEvent>();
 ```csharp
 using static LiteOrm.Common.Expr;
 var query = From(typeof(User))
-    .Where(Prop("Age") > 18)                         // FromExpr.Where
-    .SelectAll()                                     // SelectExpr，等价于 SELECT *
+    .Where(Prop("Age") > 18)                         // QueryExpr.Where
+    .SelectAll()                                     // QueryExpr，等价于 SELECT *
     .Where(Prop("Status") == 1)
-    .OrderBy(Prop("DeptId").Asc())                   // OrderByExpr
-    .Section(0, 20);                                 // SectionExpr (skip, take)
+    .OrderBy(Prop("DeptId").Asc())                   // QueryExpr
+    .Section(0, 20);                                 // QueryExpr (skip, take)
 ```
 
 也可以按需显式选择字段：
@@ -620,16 +620,16 @@ var query = From(typeof(User))
 ```csharp
 using static LiteOrm.Common.Expr;
 var query = From(typeof(User))
-    .Where(Prop("Age") > 18)                         // FromExpr.Where
-    .GroupBy(Prop("DeptId"))                         // GroupByExpr
-    .Having(Prop("Id").Count() > 5)                  // HavingExpr
-    .Select(Prop("DeptId"),                          // SelectExpr
+    .Where(Prop("Age") > 18)                         // QueryExpr.Where
+    .GroupBy(Prop("DeptId"))                         // QueryExpr
+    .Having(Prop("Id").Count() > 5)                  // QueryExpr
+    .Select(Prop("DeptId"),                          // QueryExpr
             Prop("Id").Count().As("Cnt"))
-    .OrderBy(Prop("DeptId").Asc())                   // OrderByExpr
-    .Section(0, 20);                                 // SectionExpr (skip, take)
+    .OrderBy(Prop("DeptId").Asc())                   // QueryExpr
+    .Section(0, 20);                                 // QueryExpr (skip, take)
 ```
 
-`SelectExpr` 可用于 IN 子查询：
+`QueryExpr` 可用于 IN 子查询：
 
 ```csharp
 using static LiteOrm.Common.Expr;
@@ -668,7 +668,7 @@ var table = dataViewDao.Search(
 
 > 在 `ExprString` 里手写表名、列名时，可以用 `[`、`]` 作为通用引用符占位；LiteOrm 会在命令真正执行前替换成当前数据库的真实标识符引用符。
 >
-> `ExprString` 不支持把 `SelectExpr.With(name)` / `CommonTableExpr` 这种 CTE 表达式自动展开成 `WITH` SQL。需要 CTE 时，请使用 `Expr` / `SelectExpr` 结构化构建；如果必须走 `ExprString`，请手动写完整 `WITH ... SELECT ...` SQL。
+> `ExprString` 不支持把 `QueryExpr.With(name)` / `CommonTableExpr` 这种 CTE 表达式自动展开成 `WITH` SQL。需要 CTE 时，请使用 `Expr` / `QueryExpr` 结构化构建；如果必须走 `ExprString`，请手动写完整 `WITH ... SELECT ...` SQL。
 
 #### RawSql：插入原始 SQL 片段
 
@@ -737,7 +737,7 @@ var result = dao.SearchAs(
         .Select(u => new { u.Id, u.UserName })
 ).ToList();
 
-// 需要 SelectExpr 专属能力（按字符串动态选列、If(...).As("Level") 等）时再用它
+// 需要 QueryExpr 专属能力（按字符串动态选列、If(...).As("Level") 等）时再用它
 var result2 = dao.SearchAs(
     From(typeof(User))
         .Where(Prop("Age") > 18)
@@ -773,7 +773,7 @@ var lambdaExpr = Lambda<User>(u => ExistsRelated<Department>(d => d.Name == "IT"
 ```csharp
 using static LiteOrm.Common.Expr;
 
-// 1) 定义 CTE：SelectExpr.With(alias) 返回 CommonTableExpr
+// 1) 定义 CTE：QueryExpr.With(alias) 返回 CommonTableExpr
 var activeUsers = From(typeof(User))
     .Where(Prop("Age") >= 18)
     .Select(Prop("Id").As("Id"), Prop("UserName").As("Name"))
@@ -790,13 +790,13 @@ var query = activeUsers
 var sql = query.ToPreparedSql(context);
 ```
 
-- CTE 只接收 `SelectExpr`：`SelectExpr.With(name)` → `CommonTableExpr`；之后可继续 `Where` / `Select` / `OrderBy` / `UnionAll`。`UnionAll` 两侧可复用同一个 `CommonTableExpr`，`WITH` 只输出一份。
+- CTE 只接收 `QueryExpr`：`QueryExpr.With(name)` → `CommonTableExpr`；之后可继续 `Where` / `Select` / `OrderBy` / `UnionAll`。`UnionAll` 两侧可复用同一个 `CommonTableExpr`，`WITH` 只输出一份。
 - 递归 CTE：定义体内用 `new CommonTableExpr { Alias = "Tree" }`（只写别名、`Source == null`）自引用，再与锚点 `UnionAll`；`WITH RECURSIVE` 由 `ISqlBuilder.ExplicitRecursive` 决定。
 - 收集机制：`CommonTableExpr` 渲染时调用 `SqlBuildContext.AddCommonTableExpr`，把定义写入 `context.CommonTableExprs`（对定义主体做一次后序遍历，依赖的 CTE 排在前面），当前位置只输出别名；根节点渲染结束后由 `ExprSqlConverter.BuildCteSql(context)` 拼出 `WITH [RECURSIVE]` 放到 SQL 最前。
 - 根节点与嵌套渲染：`ToPreparedSql(context)` / `ToSql(context, true)` 是根节点，会调用 `context.Init()` 并输出 `WITH`；自定义函数处理器、`GenericSqlExpr` 回调等嵌套场景使用 `ToSql(context)`（默认 `isRoot = false`），不重置上下文，其收集到的 CTE 由最外层统一输出。**嵌套场景禁止传 `true`**，否则会清空已收集的 CTE 与作用域。
 - 同别名校验：定义相等只保留一份；定义不同抛 `InvalidOperationException`；只有别名、找不到完整定义抛异常。
 - 参数编号：CTE 定义在主体之后渲染，CTE 内的参数编号排在主体条件之后；`BuildCteSql` 会把这些参数前移到 `OutputParams` 开头，使集合顺序与 SQL 文本一致。参数按名称绑定，编号先后不影响执行。
-- `ExprString` 不会自动展开 CTE；需要 CTE 时用 `Expr` / `SelectExpr` 结构化构建，或手写完整 `WITH ... SELECT ...`。
+- `ExprString` 不会自动展开 CTE；需要 CTE 时用 `Expr` / `QueryExpr` 结构化构建，或手写完整 `WITH ... SELECT ...`。
 - DAO 内部手工拼接的 UPDATE / DELETE / SELECT（`DataDAO.UpdateAllValues`、固定筛选条件等）会自动把 `WITH` 补到语句最前。
 
 ## 十、分页、排序、分组与窗口函数
@@ -805,16 +805,16 @@ var sql = query.ToPreparedSql(context);
 using static LiteOrm.Common.Expr;
 
 var query = From(typeof(User))
-    .Where(Prop("Age") >= 18)                  // FromExpr.Where
-    .GroupBy(Prop("DeptId"))                   // GroupByExpr
-    .Having(Prop("Id").Count() > 5)            // HavingExpr
+    .Where(Prop("Age") >= 18)                  // QueryExpr.Where
+    .GroupBy(Prop("DeptId"))                   // QueryExpr
+    .Having(Prop("Id").Count() > 5)            // QueryExpr
     .Select(Prop("DeptId"), Prop("Id").Count().As("Cnt"))
-    .OrderBy(Prop("Cnt").Desc())               // OrderByExpr，可传多个 OrderByItemExpr
-    .Section(0, 20);                           // SectionExpr：Skip, Take
+    .OrderBy(Prop("Cnt").Desc())               // QueryExpr，可传多个 OrderByItemExpr
+    .Section(0, 20);                           // QueryExpr：Skip, Take
 ```
 
-- `.Section(skip, take)` 是唯一的分页入口；重复调用复用同一个 `SectionExpr`，直接更新 `Skip` / `Take`。
-- JSON 中分页是 `$section` 层上的 `skip` / `take` 字段；排序在 `$orderBy` 层的 `orderBys`（元素 `{ "field": ..., "asc": bool }`）。
+- `.Section(skip, take)` 是唯一的分页入口；重复调用复用同一个 `QueryExpr`，直接更新 `Skip` / `Take`。
+- JSON 中分页是 `QueryExpr` 上的 `skip` / `take` 字段；排序是同一对象上的 `orderBys`（元素 `{ "field": ..., "asc": bool }`）。
 - `LIMIT/OFFSET`、`OFFSET ... FETCH`、Oracle `ROW_NUMBER`、MySQL `LIMIT a,b` 等差异由方言 `SqlBuilder` 处理，业务代码不区分数据库。
 - 翻页必须用唯一列兜底（如再追加 `Prop("Id").Desc()`），否则可能重复或漏行。
 - 窗口函数通过 `FunctionExpr.Over(partitionExprs, orderExprs)` 使用：
@@ -844,9 +844,9 @@ Expr reloaded = JsonSerializer.Deserialize<Expr>(json)!;
 | `<op>` | 二元运算：`{"==":[{"#":"Name"},{"@":"alice"}]}`、`{">=":[{"#":"Age"},{"@":18}]}`；值二元：`{"+":[{"#":"X"},{"@":1}]}` |
 | `&` / `\|` / `!` | 逻辑与 / 或 / 非：`{"&":[...]}`、`{"\|":[...]}`、`{"!":<expr>}` |
 | `$fn` / `$agg` | 普通函数 / 聚合函数：`{"$fn":["SUM",{"#":"Price"}]}`、`{"$agg":["COUNT",{"#":"Id"}]}`、零参数 `{"$fn":["NOW"]}` |
-| `$from` / `$select` / `$orderBy` / `$section` / `$table` / `$join` / `$group` / `$having` | 查询结构片段（SqlSegment 格式未变）；`{"$":"sql",...}` 用于 GenericSql 等特殊表达式 |
+| `$query` / `$table` / `$join` / `$cte` | 查询块与数据源片段；`{"$":"sql",...}` 用于 GenericSql 等特殊表达式 |
 
-- 片段按层嵌套：`$section` 包 `$orderBy`，`$orderBy` 包 `$from`；每层自身属性（`skip`/`take`、`orderBys`、`joins`，以及 `FromExpr` 的 `where`）与 `$标记` 同级。
+- 查询为单个 `QueryExpr`：`$query` 的值是数据源（表、子查询、CTE 或 `null`），`where`、`joins`、`groupBys`、`having`、`orderBys`、`skip`、`take`、`selects`、`setBranches`、`setOperator` 与 `$query` 同级。
 - 比较操作符：`==`、`!=`、`>`、`>=`、`<`、`<=`；字符串/集合操作符：`in`、`notin`、`like`、`notlike`、`contains`、`notcontains`、`startswith`、`notstartswith`、`endswith`、`notendswith`、`regexp`、`notregexp`。
 - 完整形状见 [Expr JSON 序列化格式](../extensibility/expr-serialization.md)。
 

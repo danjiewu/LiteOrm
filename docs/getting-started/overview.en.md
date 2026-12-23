@@ -247,7 +247,7 @@ Main Components:
 - **Expr**: Base expression class
 - **LogicExpr**: Logical expression
 - **ValueExpr**: Value expression
-- **SelectExpr**: Select expression
+- **QueryExpr**: Select expression
 - **UpdateExpr**: Update expression
 - **DeleteExpr**: Delete expression
 
@@ -423,7 +423,7 @@ Base SQL builder class, provides SQL generation functionality.
 - `ToSqlParam()`: Convert to SQL parameter
 - `ToDbValue()`: Convert a value to a database-acceptable value (unified write entry point, used when no column context)
 - `FromDbValue()`: Convert a database value to a .NET value (unified read entry point, used when no column context)
-- `BuildSelectSql()`: Build SELECT statement
+- `BuildQuerySql()`: Build SELECT statement
 - `BuildFunctionSql()`: Build function SQL statement
 
 > **Note**: When a column is available, prefer the column-level extensions (`ColumnDefinitionExtensions`) — write direction `GetToDbValue(target)` (read from entity) / `ToDbValue(value)` (raw value), read direction `SetFromDbValue(target, dbValue)` (write into entity) / `FromDbValue(dbValue)` (raw value). The column-level converter (`SqlColumn.DbValueConverter`) takes precedence over registered converters.

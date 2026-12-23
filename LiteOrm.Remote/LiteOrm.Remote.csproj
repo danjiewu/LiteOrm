@@ -6,12 +6,12 @@
     <Nullable>enable</Nullable>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
     <Description>LiteOrm 远程服务调用</Description>
-    <AssemblyVersion>8.2.9.0</AssemblyVersion>
-    <FileVersion>8.2.9.0</FileVersion>
-    <VersionPrefix>8.2.9</VersionPrefix>
+    <AssemblyVersion>8.3.0.0</AssemblyVersion>
+    <FileVersion>8.3.0.0</FileVersion>
+    <VersionPrefix>8.3.0</VersionPrefix>
     <PackageReleaseNotes>
-      8.2.9:
-      - 同步 LiteOrm 8.2.9 版本。
+      8.3.0:
+      - 同步 LiteOrm 8.3.0 版本。
     </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
     <PackageIcon>icon.png</PackageIcon>

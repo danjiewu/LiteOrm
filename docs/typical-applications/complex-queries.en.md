@@ -42,30 +42,26 @@ public class SaleOrder
 
 ### 1.3 Query Input: One Query JSON
 
-The list endpoint receives a single JSON string. The JSON below is the complete query this document ultimately executes: the department tree, the last 7 days, the three optional filters, sorting, and paging all live in this one document. It needs neither `$table` nor `$select`, because the Service entity type supplies the table and query columns.
+The list endpoint receives a single JSON string. The JSON below is the complete query this document ultimately executes: the department tree, the last 7 days, the three optional filters, sorting, and paging all live in this one document. It needs neither `$table` nor explicit `selects`, because the Service entity type supplies the table and query columns.
 
 ```json
 {
-  "$section": {
-    "$orderBy": {
-      "$from": null,
-      "where": {
-        "&": [
-          { "in": [ { "#": "DeptId" },
-            { "$": "sql", "key": "DeptSubTree", "arg": { "@": 1001 } } ] },
-          { ">=": [ { "#": "CreatedTime" },
-            { "$fn": [ "AddDays", { "$fn": [ "NOW" ] }, { "@": -7 } ] } ] },
-          { "==": [ { "#": "Status" }, { "@": 1 } ] },
-          { ">=": [ { "#": "Amount" }, { "@": 100 } ] },
-          { "contains": [ { "#": "OrderNo" }, { "@": "SO2026" } ] }
-        ]
-      }
-    },
-    "orderBys": [
-      { "field": { "#": "Amount" }, "asc": false },
-      { "field": { "#": "Id" }, "asc": false }
+  "$query": null,
+  "where": {
+    "&": [
+      { "in": [ { "#": "DeptId" },
+        { "$": "sql", "key": "DeptSubTree", "arg": { "@": 1001 } } ] },
+      { ">=": [ { "#": "CreatedTime" },
+        { "$fn": [ "AddDays", { "$fn": [ "NOW" ] }, { "@": -7 } ] } ] },
+      { "==": [ { "#": "Status" }, { "@": 1 } ] },
+      { ">=": [ { "#": "Amount" }, { "@": 100 } ] },
+      { "contains": [ { "#": "OrderNo" }, { "@": "SO2026" } ] }
     ]
   },
+  "orderBys": [
+    { "field": { "#": "Amount" }, "asc": false },
+    { "field": { "#": "Id" }, "asc": false }
+  ],
   "skip": 20,
   "take": 20
 }
@@ -83,8 +79,8 @@ List<SaleOrder> items = await orderService.SearchAsync(query, cancellationToken:
 
 Key points:
 
-- Keys beginning with `$` denote segments or special expressions (`$section`, `$fn`, `$sql`, etc.), `#` denotes a column, `@` denotes a parameter, `&` / `|` / `!` compose logic, binary operations are written as `{"<op>":[Left,Right]}`, and constant scalars are written bare; the complete shape is documented in [Expr JSON Serialization Format](../extensibility/expr-serialization.en.md).
-- Segments nest by layer: `$section` wraps `$orderBy`, which wraps `$from`; each inner segment sits on the key named by its `$` marker, while its own properties (`skip` / `take`, `orderBys`, `joins`, `where`) stay at the same level as the marker. `where` belongs to `FromExpr`.
+- Keys beginning with `$` denote query nodes or special expressions (`$query`, `$fn`, `$sql`, etc.), `#` denotes a column, `@` denotes a parameter, `&` / `|` / `!` compose logic, binary operations are written as `{"<op>":[Left,Right]}`, and constant scalars are written bare; the complete shape is documented in [Expr JSON Serialization Format](../extensibility/expr-serialization.en.md).
+- A query is a single `QueryExpr`: the value of `$query` is the data source (table, subquery, or `null`), and `where`, `joins`, `orderBys`, `skip`, `take`, `selects` sit at the same level as `$query`.
 - When an optional filter is absent, its node is simply missing from the `&` array, so no extra condition appears in the generated SQL.
 - The department tree uses a `{"$":"sql",...}` segment (see §3) and the last 7 days use the `NOW` / `AddDays` functions (`{"$fn":[...]}`, see 2.2); like every other condition they are eventually parameterized as `@0`, `@1`. The `DeptSubTree` handler must be registered in the current process, otherwise the segment renders as empty (see 5.4).
 - Sorting appends `Id` after `Amount` as a unique tiebreaker so paging cannot repeat or skip rows.
@@ -93,16 +89,16 @@ Key points:
 
 ### 1.4 Extracting the Filter from the Query
 
-A paged query needs the whole query, whereas counting needs only the filter inside it. When the query is just a condition, the condition itself is the `filter`; when the query carries sorting or paging, its segment layers form a `SectionExpr`, `OrderByExpr`, `FromExpr` chain through `Source`, so walking inward along `Source` and stopping at the first `FromExpr` yields the `Where` filter:
+A paged query needs the whole query, whereas counting needs only the filter inside it. When the query is just a condition, the condition itself is the `filter`; when the query carries sorting or paging, `Where` still lives on the same `QueryExpr`; if a projection created an outer query block, walk along `Source` to find the inner block:
 
 ```csharp
 static LogicExpr? GetFilter(Expr? query)
 {
     if (query is LogicExpr logic) return logic;
 
-    for (Expr? node = query; node is not null; node = (node as SqlSegment)?.Source)
+    for (SqlSegment? node = query as SqlSegment; node is not null; node = node.Source)
     {
-        if (node is FromExpr from) return from.Where;
+        if (node is QueryExpr target && target.Where is not null) return target.Where;
     }
     return null;
 }
@@ -218,15 +214,15 @@ public static class DeptSubTree
 
     // The recursive CTE is built with Expr directly: anchor + UNION ALL self-reference, then With("DeptTree")
     // internal so the FunctionExpr version in 3.2 can reuse the same construction logic
-    internal static SelectExpr BuildRecursiveQuery(ValueTypeExpr rootId)
+    internal static QueryExpr BuildRecursiveQuery(ValueTypeExpr rootId)
     {
-        SelectExpr anchor = Expr.From(typeof(Department))
+        QueryExpr anchor = Expr.From(typeof(Department))
             .Where(Expr.Prop(nameof(Department.Id)) == rootId)
             .Select(new SelectItemExpr(Expr.Prop(nameof(Department.Id)), nameof(Department.Id)));
 
         var selfRef = new CommonTableExpr { Alias = "DeptTree" };
 
-        SelectExpr recursive = Expr.From(typeof(Department))
+        QueryExpr recursive = Expr.From(typeof(Department))
             .Join(selfRef, Expr.Prop(nameof(Department.ParentId)) == Expr.Prop("DeptTree", nameof(Department.Id)))
             .Select(new SelectItemExpr(Expr.Prop(nameof(Department.Id)), nameof(Department.Id)));
 
@@ -397,26 +393,22 @@ Replacing only this one condition node while leaving every other node untouched 
 
 ### 4.1 The JSON Shape for Sorting and Paging
 
-Sorting and paging are not additional request parameters but two segment layers of the query JSON. The query needs neither `$select` nor `$table`, so the outermost segment is the paging segment `$section`, whose source is the sorting segment `$orderBy`, whose source is the data-source segment `$from`; the `where` filter is a property of `FromExpr`, at the same level as `$from`. Because no table is specified, `$from` is written as `null` so that `Search` can supply it from the entity type:
+Sorting and paging are written directly on the query object, not passed as additional request parameters. The query needs neither explicit `selects` nor `$table`; because no table is specified, `$query` is written as `null` so that `Search` can supply it from the entity type:
 
 ```json
 {
-  "$section": {
-    "$orderBy": {
-      "$from": null,
-      "where": { "&": [ ... ] }
-    },
-    "orderBys": [
-      { "field": { "#": "Amount" }, "asc": false },
-      { "field": { "#": "Id" }, "asc": false }
-    ]
-  },
+  "$query": null,
+  "where": { "&": [ ... ] },
+  "orderBys": [
+    { "field": { "#": "Amount" }, "asc": false },
+    { "field": { "#": "Id" }, "asc": false }
+  ],
   "skip": 20,
   "take": 20
 }
 ```
 
-Each segment places its inner segment under the key named by its `$` marker, and its own properties sit at the same level as that key: `skip` and `take` are siblings of `$section`, `orderBys` is a sibling of `$orderBy`, and `where` is a sibling of `$from`. An omitted `asc` means ascending order, `false` means descending order, `skip` may be omitted when it is zero, and `take` equal to zero means no limit.
+`skip`, `take`, `orderBys`, and `where` all sit at the same level as `$query`. An omitted `asc` means ascending order, `false` means descending order, `skip` may be omitted when it is zero, and `take` equal to zero means no limit.
 
 When `OrderBys` sorts `Amount` descending and the query takes page 2 with 20 rows per page, the sorting and paging portion renders as follows:
 
@@ -483,7 +475,7 @@ LIMIT 20 OFFSET 20
 
 ### 5.1 Save the Filter, Not the Whole Query
 
-The JSON received by the list endpoint contains the filter together with sorting and paging, but only the filter needs to be persisted: sorting and paging belong to the current browsing session and should follow the user's current view rather than being frozen into history. Saving therefore extracts `Where` from the query and serializes it, and reloading puts it back into the `Where` property of `FromExpr` in the query JSON; when the query is itself a condition, that condition is used directly:
+The JSON received by the list endpoint contains the filter together with sorting and paging, but only the filter needs to be persisted: sorting and paging belong to the current browsing session and should follow the user's current view rather than being frozen into history. Saving therefore extracts `Where` from the query and serializes it, and reloading puts it back into the `Where` property of `QueryExpr` in the query JSON; when the query is itself a condition, that condition is used directly:
 
 ```csharp
 static Expr SetFilter(Expr query, LogicExpr? filter)
@@ -492,9 +484,9 @@ static Expr SetFilter(Expr query, LogicExpr? filter)
 
     for (SqlSegment? node = query as SqlSegment; node is not null; node = node.Source)
     {
-        if (node is FromExpr from) { from.Where = filter; return query; }
+        if (node is QueryExpr target) { target.Where = filter; return query; }
     }
-    throw new ArgumentException("The query JSON has no $from node.");
+    throw new ArgumentException("The query JSON has no QueryExpr node.");
 }
 
 // Save: store only the filter
@@ -612,7 +604,7 @@ Key points:
 - **Counting and the page still share one source.** Optional conditions are appended as additional `Where` calls, and repeated `Where` merges in place during parsing, so `GetFilter(queryExpr)` returns the complete condition and counting cannot miss any layer.
 - **The "last 7 days" semantics follow the syntax.** `DateTime.Now.AddDays(-7)` becomes the `Now()` and `AddDays` functions during parsing, equivalent to the function form in 2.2; to freeze the window, compute the timestamp outside the Lambda and capture it in a closure, which makes it a parameter.
 - **The department tree relies on the Lambda handler.** `InDeptSubTree` needs the method handler registered as in 3.1.3; without it, the parser cannot recognize the call.
-- **Dynamic sorting still needs a whitelist.** When the sort column comes from the frontend, map it to fixed `switch` branches (one Lambda sort per branch) instead of letting user strings reach the query; the JSON entry keeps using `$orderBy` plus `ExprValidator`.
+- **Dynamic sorting still needs a whitelist.** When the sort column comes from the frontend, map it to fixed `switch` branches (one Lambda sort per branch) instead of letting user strings reach the query; the JSON entry keeps using `orderBys` plus `ExprValidator`.
 - **Division of labor with the JSON entry.** Lambda entry field names come from compile-time member access and need no field whitelist, making it suitable for server-side fixed conditions; the JSON entry suits dynamically assembled frontend conditions. Both ultimately produce the same `Expr` tree, so they can be mixed per caller, and a `filter` produced by Lambda can be serialized and saved as described in §5.
 
 ## 7. Comparison with Other ORMs
@@ -620,7 +612,7 @@ Key points:
 | Scenario | LiteOrm approach | Extra work in common ORMs |
 | --- | --- | --- |
 | Passing in conditions | Frontend Expr JSON deserialized directly | Define a DTO per query, then map it to a query |
-| Passing in sorting and paging | The `$orderBy` / `$section` layers of the same JSON | Accept sorting and paging separately, then splice them into the query |
+| Passing in sorting and paging | The `orderBys` / `skip` / `take` fields of the same JSON | Accept sorting and paging separately, then splice them into the query |
 | Department-tree filter | One Expr fragment renders dialect `CONNECT BY` or a recursive CTE | Recursively query Ids first, then build `IN`; or write raw SQL |
 | Count + page from one condition | Extract `Where` from the same `Expr` for counting | Two hand-written SQL statements or two expression trees |
 | Dynamic header sorting | `OrderBys` written directly in the query JSON | Lots of `switch` or string concatenation |
@@ -660,7 +652,7 @@ With the `Expr.Func("DeptSubTree", ...)` implementation the output must be ident
 
 ```csharp
 // Equivalent to the count query that CountAsync builds internally
-SelectExpr countExpr = new SelectExpr(
+QueryExpr countExpr = new QueryExpr(
     GetFilter(query)!.ToSource<SaleOrder>(),
     new SelectItemExpr(Expr.Aggregate("Count", Expr.Const(1))));
 
@@ -681,7 +673,7 @@ When something goes wrong, the following checklist suggests an order of investig
 - Empty tree SQL: the `DeptSubTree` key is not registered, or `GenericSqlExpr` is not wrapped with `AsValue()`.
 - SQLite emits `CONNECT BY`: `RegisterFunctionSqlHandler` was not registered on a concrete type such as `OracleBuilder`.
 - SQL changed after reload: determine whether the saved form is a function or a parameter by looking for `$fn` (such as `NOW` / `AddDays`) or `"$datetime"` in the JSON.
-- Sorting or paging has no effect: confirm that the `$orderBy` / `$section` layers exist and sit at the correct level in the JSON.
+- Sorting or paging has no effect: confirm that the `orderBys` / `skip` / `take` fields exist on the query object.
 - Reload fails: verify that `Arg` is written as Expr JSON, with a numeric parameter written as `{"@": 1001}`.
 - Duplicate rows across pages: sorting lacks a unique tiebreaker column.
 

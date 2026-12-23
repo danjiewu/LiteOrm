@@ -46,7 +46,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task Object_SelectExpr_Union_ShouldCombineResults()
+        public async Task Object_QueryExpr_Union_ShouldCombineResults()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var objectViewDAO = ServiceProvider.GetRequiredService<ObjectViewDAO<TestUser>>();
@@ -68,7 +68,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task Object_SelectExpr_UnionAll_ShouldKeepDuplicates()
+        public async Task Object_QueryExpr_UnionAll_ShouldKeepDuplicates()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var objectViewDAO = ServiceProvider.GetRequiredService<ObjectViewDAO<TestUser>>();
@@ -87,7 +87,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task Object_SelectExpr_Intersect_ShouldReturnCommonRows()
+        public async Task Object_QueryExpr_Intersect_ShouldReturnCommonRows()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var objectViewDAO = ServiceProvider.GetRequiredService<ObjectViewDAO<TestUser>>();
@@ -108,7 +108,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task Object_SelectExpr_Except_ShouldReturnDifference()
+        public async Task Object_QueryExpr_Except_ShouldReturnDifference()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var objectViewDAO = ServiceProvider.GetRequiredService<ObjectViewDAO<TestUser>>();
@@ -129,7 +129,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task SelectExpr_Union_ShouldCombineResults()
+        public async Task QueryExpr_Union_ShouldCombineResults()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var dataViewDAO = ServiceProvider.GetRequiredService<DataViewDAO<TestUser>>();
@@ -155,7 +155,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task SelectExpr_UnionAll_ShouldKeepDuplicates()
+        public async Task QueryExpr_UnionAll_ShouldKeepDuplicates()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var dataViewDAO = ServiceProvider.GetRequiredService<DataViewDAO<TestUser>>();
@@ -177,7 +177,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task SelectExpr_Intersect_ShouldReturnCommonRows()
+        public async Task QueryExpr_Intersect_ShouldReturnCommonRows()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var dataViewDAO = ServiceProvider.GetRequiredService<DataViewDAO<TestUser>>();
@@ -201,7 +201,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task SelectExpr_Except_ShouldReturnDifference()
+        public async Task QueryExpr_Except_ShouldReturnDifference()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var dataViewDAO = ServiceProvider.GetRequiredService<DataViewDAO<TestUser>>();
@@ -291,10 +291,10 @@ namespace LiteOrm.Tests
 
         #endregion
 
-        #region SelectExpr 查询测试
+        #region QueryExpr 查询测试
 
         [Fact]
-        public async Task SelectExpr_BasicSelect_ShouldReturnSpecificColumns()
+        public async Task QueryExpr_BasicSelect_ShouldReturnSpecificColumns()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var dataViewDAO = ServiceProvider.GetRequiredService<DataViewDAO<TestUser>>();
@@ -302,7 +302,7 @@ namespace LiteOrm.Tests
             // Insert test data
             await service.InsertAsync(new TestUser { Name = "SelectTest", Age = 35, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
 
-            // Build SelectExpr with specific fields
+            // Build QueryExpr with specific fields
             var selectExpr = Expr.From(typeof(TestUser))
                 .Select(Expr.Prop("Name"), Expr.Prop("Age"));
 
@@ -317,7 +317,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task SelectExpr_WithWhere_ShouldFilterAndSelectColumns()
+        public async Task QueryExpr_WithWhere_ShouldFilterAndSelectColumns()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var dataViewDAO = ServiceProvider.GetRequiredService<DataViewDAO<TestUser>>();
@@ -330,7 +330,7 @@ namespace LiteOrm.Tests
             };
             await service.BatchInsertAsync(users, TestContext.Current.CancellationToken);
 
-            // SelectExpr with WHERE clause
+            // QueryExpr with WHERE clause
             var selectExpr = Expr.From(typeof(TestUser))
                 .Where(Expr.Prop("Age") > 25)
                 .Select(Expr.Prop("Name"));
@@ -344,7 +344,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task SelectExpr_WithOrderBy_ShouldSortResults()
+        public async Task QueryExpr_WithOrderBy_ShouldSortResults()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var dataViewDAO = ServiceProvider.GetRequiredService<DataViewDAO<TestUser>>();
@@ -358,7 +358,7 @@ namespace LiteOrm.Tests
             };
             await service.BatchInsertAsync(users, TestContext.Current.CancellationToken);
 
-            // SelectExpr with ORDER BY
+            // QueryExpr with ORDER BY
             var selectExpr = Expr.From(typeof(TestUser))
                 .Where(Expr.Prop("Name").StartsWith("OrderTest"))                
                 .OrderBy(Expr.Prop("Age").Asc())
@@ -376,7 +376,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task SelectExpr_WithAliases_ShouldIncludeColumnAliases()
+        public async Task QueryExpr_WithAliases_ShouldIncludeColumnAliases()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var dataViewDAO = ServiceProvider.GetRequiredService<DataViewDAO<TestUser>>();
@@ -384,7 +384,7 @@ namespace LiteOrm.Tests
             // Insert test data
             await service.InsertAsync(new TestUser { Name = "AliasTest", Age = 40, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
 
-            // SelectExpr with column aliases
+            // QueryExpr with column aliases
             var selectExpr = Expr.From(typeof(TestUser))
                 .Select(
                     Expr.Prop("Name").As("UserName"),
@@ -405,7 +405,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task SelectExpr_WithPagination_ShouldApplySkipAndTake()
+        public async Task QueryExpr_WithPagination_ShouldApplySkipAndTake()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var dataViewDAO = ServiceProvider.GetRequiredService<DataViewDAO<TestUser>>();
@@ -416,7 +416,7 @@ namespace LiteOrm.Tests
                 .ToList();
             await service.BatchInsertAsync(users, TestContext.Current.CancellationToken);
 
-            // SelectExpr with pagination
+            // QueryExpr with pagination
             var selectExpr = Expr.From(typeof(TestUser))
                 .Where(Expr.Prop("Name").StartsWith("PaginationTest"))                
                 .OrderBy(Expr.Prop("Age").Asc())
@@ -431,7 +431,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task SelectExpr_WithGroupBy_ShouldAggregateData()
+        public async Task QueryExpr_WithGroupBy_ShouldAggregateData()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestDepartment>>();
             var userService = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
@@ -449,7 +449,7 @@ namespace LiteOrm.Tests
             };
             await userService.BatchInsertAsync(users, TestContext.Current.CancellationToken);
 
-            // SelectExpr with GROUP BY
+            // QueryExpr with GROUP BY
             var selectExpr = Expr.From(typeof(TestUser))
                 .Where(Expr.Prop("DeptId") == dept.Id)
                 .GroupBy(Expr.Prop("DeptId"))
@@ -470,7 +470,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task SelectExpr_Empty_ShouldSelectAllColumns()
+        public async Task QueryExpr_Empty_ShouldSelectAllColumns()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var dataViewDAO = ServiceProvider.GetRequiredService<DataViewDAO<TestUser>>();
@@ -478,7 +478,7 @@ namespace LiteOrm.Tests
             // Insert test data
             await service.InsertAsync(new TestUser { Name = "EmptySelectTest", Age = 45, CreateTime = DateTime.Now }, TestContext.Current.CancellationToken);
 
-            // SelectExpr without explicit column selection
+            // QueryExpr without explicit column selection
             var selectExpr = Expr.From(typeof(TestUser))
                 .Where(Expr.Prop("Name") == "EmptySelectTest");
 
@@ -521,7 +521,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task SelectExpr_ChainedOperations_ShouldMaintainContext()
+        public async Task QueryExpr_ChainedOperations_ShouldMaintainContext()
         {
             var service = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
             var dataViewDAO = ServiceProvider.GetRequiredService<DataViewDAO<TestUser>>();
@@ -548,7 +548,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task InExpr_WithSelectExpr_Subquery_ShouldWork()
+        public async Task InExpr_WithQueryExpr_Subquery_ShouldWork()
         {
             var deptService = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestDepartment>>();
             var userService = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();
@@ -587,7 +587,7 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
-        public async Task InExpr_WithSelectExpr_MultipleConditions_ShouldWork()
+        public async Task InExpr_WithQueryExpr_MultipleConditions_ShouldWork()
         {
             var deptService = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestDepartment>>();
             var userService = ServiceProvider.GetRequiredService<IEntityServiceAsync<TestUser>>();

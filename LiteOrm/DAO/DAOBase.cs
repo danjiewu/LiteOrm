@@ -541,7 +541,7 @@ namespace LiteOrm
         /// <exception cref="ArgumentNullException"></exception>
         internal protected DbCommandProxy MakeExprCommand(Expr expr, bool isQuery = false)
         {
-            if (isQuery) expr = ToSelectExpr(expr);
+            if (isQuery) expr = ToQueryExpr(expr);
             if (expr is null) throw new ArgumentNullException(nameof(expr));
             return MakeNamedParamCommand(expr.ToPreparedSql(CreateSqlBuildContext()));
         }
@@ -555,26 +555,26 @@ namespace LiteOrm
         /// <exception cref="ArgumentNullException"></exception>
         internal protected async Task<DbCommandProxy> MakeExprCommandAsync(Expr expr, bool isQuery = false, CancellationToken cancellationToken = default)
         {
-            if (isQuery) expr = ToSelectExpr(expr);
+            if (isQuery) expr = ToQueryExpr(expr);
             if (expr is null) throw new ArgumentNullException(nameof(expr));
             return await MakeNamedParamCommandAsync(expr.ToPreparedSql(CreateSqlBuildContext()), cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
-        /// 转换表达式为 SelectExpr，如果表达式已经是 SelectExpr 则直接返回，否则创建一个新的 SelectExpr，并将表达式转换为数据源。
+        /// 转换表达式为 QueryExpr，如果表达式已经是 QueryExpr 则直接返回，否则创建一个新的 QueryExpr，并将表达式转换为数据源。
         /// 这个方法主要用于将普通的表达式转换为查询表达式，以便在执行查询操作时使用。
         /// </summary>
         /// <param name="expr">待转换的表达式</param>
         /// <returns></returns>
-        protected SelectExpr ToSelectExpr(Expr expr)
+        protected QueryExpr ToQueryExpr(Expr expr)
         {
             if (expr is null) expr = Expr.From(ObjectType, TableArgs!);
-            if (expr is SelectExpr selectExpr) return (SelectExpr)selectExpr.ToSource(ObjectType);
-            return new SelectExpr()
+            QueryExpr query = expr.ToSource(ObjectType);
+            if (query.Selects.Count == 0 && query.SetBranches.Count == 0)
             {
-                Source = expr.ToSource(ObjectType),
-                Selects = SelectColumns.Select((col, i) => new SelectItemExpr(Expr.Prop(col.PropertyName), col.PropertyName)).ToList()
-            };
+                query.Selects = SelectColumns.Select((col, i) => new SelectItemExpr(Expr.Prop(col.PropertyName), col.PropertyName)).ToList();
+            }
+            return query;
         }
 
         /// <summary>

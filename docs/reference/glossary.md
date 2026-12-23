@@ -66,7 +66,7 @@ LiteOrm 的表达式对象模型，用来描述 SQL 结构，可用于动态拼�
 
 ## `CommonTableExpr`
 
-公共表表达式（CTE）节点，通常由 `SelectExpr.With(name)` 创建。渲染时把自身交给 `SqlBuildContext.AddCommonTableExpr` 收集，主查询渲染完成后统一拼出 `WITH` / `WITH RECURSIVE`；同别名定义相等时去重，不同时抛出异常。位于 `LiteOrm.Common` 命名空间。
+公共表表达式（CTE）节点，通常由 `QueryExpr.With(name)` 创建。渲染时把自身交给 `SqlBuildContext.AddCommonTableExpr` 收集，主查询渲染完成后统一拼出 `WITH` / `WITH RECURSIVE`；同别名定义相等时去重，不同时抛出异常。位于 `LiteOrm.Common` 命名空间。
 
 ## `GenericSqlExpr`
 

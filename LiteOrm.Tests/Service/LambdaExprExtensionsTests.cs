@@ -236,56 +236,56 @@ namespace LiteOrm.Common.UnitTests
         }
 
         [Fact]
-        public void SearchAs_WithQueryableExpression_ForwardsSelectExprToUnderlyingService()
+        public void SearchAs_WithQueryableExpression_ForwardsQueryExprToUnderlyingService()
         {
             var expected = new List<string> { "A", "B" };
             var service = new Mock<IEntityViewService<TestEntity>>();
-            service.Setup(s => s.SearchAs<string>(It.IsAny<SelectExpr>(), It.IsAny<string[]>())).Returns(expected);
+            service.Setup(s => s.SearchAs<string>(It.IsAny<QueryExpr>(), It.IsAny<string[]>())).Returns(expected);
 
             var result = service.Object.SearchAs(Expr.From<TestEntity>().Select(x => x.Name));
 
             Assert.Same(expected, result);
-            service.Verify(s => s.SearchAs<string>(It.IsAny<SelectExpr>(), It.IsAny<string[]>()), Times.Once);
+            service.Verify(s => s.SearchAs<string>(It.IsAny<QueryExpr>(), It.IsAny<string[]>()), Times.Once);
         }
 
         [Fact]
-        public void SearchOneAs_WithQueryableExpression_ForwardsSelectExprToUnderlyingService()
+        public void SearchOneAs_WithQueryableExpression_ForwardsQueryExprToUnderlyingService()
         {
             var expected = "Bob";
             var service = new Mock<IEntityViewService<TestEntity>>();
-            service.Setup(s => s.SearchOneAs<string>(It.IsAny<SelectExpr>(), It.IsAny<string[]>())).Returns(expected);
+            service.Setup(s => s.SearchOneAs<string>(It.IsAny<QueryExpr>(), It.IsAny<string[]>())).Returns(expected);
 
             var result = service.Object.SearchOneAs(Expr.From<TestEntity>().Where(x => x.Id > 0).Select(x => x.Name));
 
             Assert.Equal(expected, result);
-            service.Verify(s => s.SearchOneAs<string>(It.IsAny<SelectExpr>(), It.IsAny<string[]>()), Times.Once);
+            service.Verify(s => s.SearchOneAs<string>(It.IsAny<QueryExpr>(), It.IsAny<string[]>()), Times.Once);
         }
 
         [Fact]
-        public async Task SearchAsAsync_WithQueryableExpression_ForwardsSelectExprToUnderlyingService()
+        public async Task SearchAsAsync_WithQueryableExpression_ForwardsQueryExprToUnderlyingService()
         {
             var expected = new List<string> { "A" };
             var service = new Mock<IEntityViewServiceAsync<TestEntity>>();
-            service.Setup(s => s.SearchAsAsync<string>(It.IsAny<SelectExpr>(), It.IsAny<string[]>(), It.IsAny<CancellationToken>())).ReturnsAsync(expected);
+            service.Setup(s => s.SearchAsAsync<string>(It.IsAny<QueryExpr>(), It.IsAny<string[]>(), It.IsAny<CancellationToken>())).ReturnsAsync(expected);
 
             var result = await service.Object.SearchAsAsync(Expr.From<TestEntity>().Select(x => x.Name), cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Same(expected, result);
-            service.Verify(s => s.SearchAsAsync<string>(It.IsAny<SelectExpr>(), It.IsAny<string[]>(), It.IsAny<CancellationToken>()), Times.Once);
+            service.Verify(s => s.SearchAsAsync<string>(It.IsAny<QueryExpr>(), It.IsAny<string[]>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
-        public async Task SearchOneAsAsync_WithQueryableExpression_ForwardsSelectExprAndTableArgs()
+        public async Task SearchOneAsAsync_WithQueryableExpression_ForwardsQueryExprAndTableArgs()
         {
             var expected = "Alice";
             var tableArgs = new[] { "Users" };
             var service = new Mock<IEntityViewServiceAsync<TestEntity>>();
-            service.Setup(s => s.SearchOneAsAsync<string>(It.IsAny<SelectExpr>(), tableArgs, It.IsAny<CancellationToken>())).ReturnsAsync(expected);
+            service.Setup(s => s.SearchOneAsAsync<string>(It.IsAny<QueryExpr>(), tableArgs, It.IsAny<CancellationToken>())).ReturnsAsync(expected);
 
             var result = await service.Object.SearchOneAsAsync(Expr.From<TestEntity>().Select(x => x.Name), tableArgs, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(expected, result);
-            service.Verify(s => s.SearchOneAsAsync<string>(It.IsAny<SelectExpr>(), tableArgs, It.IsAny<CancellationToken>()), Times.Once);
+            service.Verify(s => s.SearchOneAsAsync<string>(It.IsAny<QueryExpr>(), tableArgs, It.IsAny<CancellationToken>()), Times.Once);
         }
 
         public class TestEntity

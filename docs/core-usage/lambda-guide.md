@@ -375,7 +375,7 @@ var list2 = await userService.SearchAsAsync(
 );
 ```
 
-> `SearchAs` 会把 Lambda 或 `IQueryable<T>` 查询转成 `SelectExpr` 后执行（等价于 [查询总览](./query-overview.md#3-search-vs-searchas) 中的 `SelectExpr` 用法）。结果映射由 `DataReaderConverter` 完成：未注册的普通类 / 匿名类按「成员名 ↔ 列别名」匹配，注册过的实体类型按位置匹配，建议优先使用 DTO / 匿名类投影。分表时通过 `tableArgs` 参数指定分表名，缺省取查询根上的分表参数。
+> `SearchAs` 会把 Lambda 或 `IQueryable<T>` 查询转成 `QueryExpr` 后执行（等价于 [查询总览](./query-overview.md#3-search-vs-searchas) 中的 `QueryExpr` 用法）。结果映射由 `DataReaderConverter` 完成：未注册的普通类 / 匿名类按「成员名 ↔ 列别名」匹配，注册过的实体类型按位置匹配，建议优先使用 DTO / 匿名类投影。分表时通过 `tableArgs` 参数指定分表名，缺省取查询根上的分表参数。
 
 ## 7. JsonNode 查询
 

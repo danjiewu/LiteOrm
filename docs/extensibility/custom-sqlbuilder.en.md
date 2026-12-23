@@ -12,7 +12,7 @@ When the default database dialect is insufficient to cover the target database v
 
 | Extension Point | Purpose |
 |----------------|---------|
-| `BuildSelectSql` | Customize the final assembly of query statements. |
+| `BuildQuerySql` | Customize the final assembly of query statements. |
 | `RegisterFunctionSqlHandler` | Register custom SQL function translations. |
 | DataSource-level `RegisterSqlBuilder(...)` | Bind custom dialect to a specified data source. |
 
@@ -25,7 +25,7 @@ public class Oracle11gBuilder : OracleBuilder
 {
     public readonly static new Oracle11gBuilder Instance = new Oracle11gBuilder();
 
-    public override void BuildSelectSql(ref SqlValueStringBuilder subSelect, ref ValueStringBuilder result, int indent)
+    public override void BuildQuerySql(ref SqlValueStringBuilder subSelect, ref ValueStringBuilder result, int indent)
     {
         // Use ROW_NUMBER() OVER(...) for paging
     }

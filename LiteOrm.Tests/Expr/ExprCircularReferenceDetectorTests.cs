@@ -42,7 +42,7 @@ namespace LiteOrm.Common.UnitTests
         [Fact]
         public void HasCycle_QueryWithJoins_ReturnsFalse()
         {
-            var from = new FromExpr
+            var from = new QueryExpr
             {
                 Source = new TableExpr(typeof(TestUser))
             };
@@ -115,7 +115,7 @@ namespace LiteOrm.Common.UnitTests
         public void HasCycle_SelfReferencingSource_ReturnsTrue()
         {
             // Source 指向自身
-            var select = new SelectExpr();
+            var select = new QueryExpr();
             select.Source = select; // self-reference
 
             Assert.True(CycleDetector.HasCycle(select));
@@ -125,8 +125,8 @@ namespace LiteOrm.Common.UnitTests
         public void HasCycle_TwoNodeSourceCycle_ReturnsTrue()
         {
             // A.Source = B, B.Source = A
-            var selectA = new SelectExpr();
-            var selectB = new SelectExpr();
+            var selectA = new QueryExpr();
+            var selectB = new QueryExpr();
             selectA.Source = selectB;
             selectB.Source = selectA;
 
@@ -137,9 +137,9 @@ namespace LiteOrm.Common.UnitTests
         public void HasCycle_ThreeNodeSourceCycle_ReturnsTrue()
         {
             // A.Source = B, B.Source = C, C.Source = A
-            var groupByA = new GroupByExpr();
-            var orderByB = new OrderByExpr();
-            var havingC = new HavingExpr();
+            var groupByA = new QueryExpr();
+            var orderByB = new QueryExpr();
+            var havingC = new QueryExpr();
 
             groupByA.Source = orderByB;
             orderByB.Source = havingC;
@@ -163,10 +163,10 @@ namespace LiteOrm.Common.UnitTests
         public void HasCycle_CycleInMiddleOfChain_ReturnsTrue()
         {
             // From -> Select -> GroupBy -> From 形成回环
-            var from = new FromExpr { Source = new SelectExpr(), Where = Expr.Prop("Age") > 18 };
-            var select = (SelectExpr)from.Source!;
+            var from = new QueryExpr { Source = new QueryExpr(), Where = Expr.Prop("Age") > 18 };
+            var select = (QueryExpr)from.Source!;
             select.Source = from;
-            var groupBy = new GroupByExpr { Source = select };
+            var groupBy = new QueryExpr { Source = select };
             groupBy.GroupBys.Add(Expr.Prop("DeptId"));
             select.Source = groupBy;
 
@@ -194,9 +194,9 @@ namespace LiteOrm.Common.UnitTests
         }
 
         [Fact]
-        public void HasCycle_FromExprWithWhere_ReturnsFalse()
+        public void HasCycle_QueryExprWithWhere_ReturnsFalse()
         {
-            var from = new FromExpr
+            var from = new QueryExpr
             {
                 Source = new TableExpr(typeof(TestUser)),
                 Where = new LogicBinaryExpr(Expr.Prop("Id"), LogicOperator.Equal, Expr.Value(1))
@@ -225,7 +225,7 @@ namespace LiteOrm.Common.UnitTests
         [Fact]
         public void FindCycle_SelfReferencingSource_ReturnsCycleNode()
         {
-            var select = new SelectExpr();
+            var select = new QueryExpr();
             select.Source = select;
 
             var cycleNode = CycleDetector.FindCycle(select);
@@ -236,8 +236,8 @@ namespace LiteOrm.Common.UnitTests
         [Fact]
         public void FindCycle_TwoNodeCycle_ReturnsCorrectNode()
         {
-            var selectA = new SelectExpr();
-            var selectB = new SelectExpr();
+            var selectA = new QueryExpr();
+            var selectB = new QueryExpr();
             selectA.Source = selectB;
             selectB.Source = selectA;
 
@@ -274,7 +274,7 @@ namespace LiteOrm.Common.UnitTests
         [Fact]
         public void Detect_SelfReferencingSource_ReturnsPath()
         {
-            var select = new SelectExpr();
+            var select = new QueryExpr();
             select.Source = select;
 
             var result = CycleDetector.Detect(select);
@@ -291,8 +291,8 @@ namespace LiteOrm.Common.UnitTests
         [Fact]
         public void Detect_TwoNodeCycle_ReturnsCorrectPath()
         {
-            var selectA = new SelectExpr();
-            var selectB = new SelectExpr();
+            var selectA = new QueryExpr();
+            var selectB = new QueryExpr();
             selectA.Source = selectB;
             selectB.Source = selectA;
 
@@ -386,32 +386,32 @@ namespace LiteOrm.Common.UnitTests
         }
 
         [Fact]
-        public void HasCycle_SelectExprWithNextSelects_ReturnsFalse()
+        public void HasCycle_QueryExprWithSetBranches_ReturnsFalse()
         {
-            // 模拟 UNION 查询：两个独立的 SELECT 通过 NextSelects 链式连接
+            // 模拟 UNION 查询：两个独立的 SELECT 通过 SetBranches 链式连接
             // 每个 SELECT 都有自己的独立数据源，不形成循环引用
-            var firstSelect = new SelectExpr
+            var firstSelect = new QueryExpr
             {
                 Source = new TableExpr(typeof(TestUser))
             };
             firstSelect.Selects.Add(new SelectItemExpr(Expr.Prop("Id"), null));
 
-            var secondSelect = new SelectExpr
+            var secondSelect = new QueryExpr
             {
                 Source = new TableExpr(typeof(TestUser))  // 独立的数据源，不回指 firstSelect
             };
             secondSelect.Selects.Add(new SelectItemExpr(Expr.Prop("Name"), null));
-            secondSelect.SetType = SelectSetType.Union;
+            secondSelect.SetOperator = SetOperator.Union;
 
-            firstSelect.NextSelects = new List<SelectExpr> { secondSelect };
+            firstSelect.SetBranches = new List<QueryExpr> { secondSelect };
 
             Assert.False(CycleDetector.HasCycle(firstSelect));
         }
 
         [Fact]
-        public void HasCycle_FromExprWithJoinsNoCycle_ReturnsFalse()
+        public void HasCycle_QueryExprWithJoinsNoCycle_ReturnsFalse()
         {
-            var from = new FromExpr
+            var from = new QueryExpr
             {
                 Source = new TableExpr(typeof(TestUser))
             };

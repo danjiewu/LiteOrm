@@ -13,10 +13,8 @@ namespace LiteOrm.Common
         CommonTable,
         /// <summary>表连接片段，表示 JOIN 子句</summary>
         TableJoin,
-        /// <summary>From 片段，表示数据源（表或视图）</summary>
-        From,
-        /// <summary>选择片段，表示 SELECT 查询</summary>
-        Select,
+        /// <summary>查询片段，表示单个 SELECT 查询块</summary>
+        Query,
         /// <summary>Select项，用于 SELECT 列定义</summary>
         SelectItem,
         /// <summary>SELECT 中的字段排序项</summary>
@@ -50,14 +48,6 @@ namespace LiteOrm.Common
         /// <summary>更新片段，表示 UPDATE 语句</summary>
         Update,
         /// <summary>删除片段，表示 DELETE 语句</summary>
-        Delete,
-        /// <summary>分组片段，表示 GROUP BY 子句</summary>
-        GroupBy,
-        /// <summary>排序片段，表示 ORDER BY 子句</summary>
-        OrderBy,
-        /// <summary>Having 片段，表示 HAVING 条件</summary>
-        Having,
-        /// <summary>分页片段，表示 LIMIT/OFFSET 子句</summary>
-        Section
+        Delete
     }
 }

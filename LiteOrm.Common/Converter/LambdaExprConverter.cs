@@ -295,7 +295,7 @@ namespace LiteOrm.Common
         /// </summary>
         protected readonly Dictionary<ParameterExpression, string> _parameterAliases = new Dictionary<ParameterExpression, string>();
         /// <summary>
-        /// 参数表达式到 FromExpr 或 ForeignExpr 对象的映射，用于处理分表参数。
+        /// 参数表达式到 QueryExpr 或 ForeignExpr 对象的映射，用于处理分表参数。
         /// 按 <see cref="ParameterExpression"/> 引用键控。
         /// </summary>
         protected readonly Dictionary<ParameterExpression, Expr> _parameterExprs = new Dictionary<ParameterExpression, Expr>();
@@ -306,9 +306,9 @@ namespace LiteOrm.Common
         protected readonly Dictionary<ParameterExpression, TupleNode> _tupleTrees = new Dictionary<ParameterExpression, TupleNode>();
         /// <summary>
         /// 分组表达式到匿名键成员名序列的映射，用于解析 <c>g.Key.Member</c>。
-        /// 按 <see cref="GroupByExpr"/> 引用键控，避免值相等导致不同分组互相覆盖。
+        /// 按 <see cref="QueryExpr"/> 引用键控，避免值相等导致不同分组互相覆盖。
         /// </summary>
-        private readonly Dictionary<GroupByExpr, string[]> _groupKeyNames = new Dictionary<GroupByExpr, string[]>(ReferenceComparer<GroupByExpr>.Instance);
+        private readonly Dictionary<QueryExpr, string[]> _groupKeyNames = new Dictionary<QueryExpr, string[]>(ReferenceComparer<QueryExpr>.Instance);
         /// <summary>
         /// 别名编号序列，父子转换器共享同一实例以避免嵌套作用域分配到重复别名
         /// </summary>
@@ -430,7 +430,7 @@ namespace LiteOrm.Common
         }
 
         /// <summary>
-        /// 将参数表达式转换为 Expr 对象。通常情况下，参数表达式会映射为 FromExpr 或 ForeignExpr 对象，代表查询中的表或关联表。
+        /// 将参数表达式转换为 Expr 对象。通常情况下，参数表达式会映射为 QueryExpr 或 ForeignExpr 对象，代表查询中的表或关联表。
         /// </summary>
         /// <param name="parameter">参数表达式</param>
         /// <returns>转换后的 Expr 对象</returns>
@@ -872,7 +872,7 @@ namespace LiteOrm.Common
 
         /// <summary>
         /// 为元组类型的 Lambda 参数登记元素表，使其后的 <c>Where</c> / <c>Select</c> 能解析 <c>x.Item1</c> 这类访问。
-        /// 元素表按 <see cref="FromExpr"/> 的主表在前、各连接表在后的顺序排列。
+        /// 元素表按 <see cref="QueryExpr"/> 的主表在前、各连接表在后的顺序排列。
         /// </summary>
         /// <param name="lambda">要转换的 Lambda 表达式</param>
         /// <param name="source">Join 产生的查询源</param>
@@ -883,30 +883,9 @@ namespace LiteOrm.Common
             ParameterExpression parameter = lambda.Parameters[0];
             if (!IsTupleType(parameter.Type)) return null;
 
-            // Join 之后若先接 Where/Having/OrderBy/Section，源已变成对应包装表达式，
-            // 需要沿 Source 逐层回溯到 FromExpr 才能还原元组元素与表的对应关系。
-            Expr? current = source;
-            while (true)
-            {
-                switch (current)
-                {
-                    case HavingExpr havingExpr:
-                        current = havingExpr.Source;
-                        break;
-                    case OrderByExpr orderByExpr:
-                        current = orderByExpr.Source;
-                        break;
-                    case SectionExpr sectionExpr:
-                        current = sectionExpr.Source;
-                        break;
-                    default:
-                        goto unwrapped;
-                }
-            }
-        unwrapped:
-            if (current is not FromExpr from) return null;
+            if (source is not QueryExpr query) return null;
 
-            var tree = BuildTupleTree(parameter.Type, from);
+            var tree = BuildTupleTree(parameter.Type, query);
             if (tree is null) return null;
 
             _tupleTrees[parameter] = tree;
@@ -919,13 +898,13 @@ namespace LiteOrm.Common
         /// <c>(A, B, C)</c> 则按三个并列元素建树。
         /// </summary>
         /// <param name="tupleType">Lambda 参数声明的元组类型</param>
-        /// <param name="from">连接产生的 <see cref="FromExpr"/></param>
+        /// <param name="query">连接产生的 <see cref="QueryExpr"/></param>
         /// <returns>元组元素树，类型与表数量不匹配时返回 null</returns>
-        private static TupleNode? BuildTupleTree(Type tupleType, FromExpr from)
+        private static TupleNode? BuildTupleTree(Type tupleType, QueryExpr query)
         {
             var tables = new List<TableExpr>();
-            if (from.Source is TableExpr mainTable) tables.Add(mainTable);
-            foreach (TableJoinExpr join in from.Joins)
+            if (query.Source is TableExpr mainTable) tables.Add(mainTable);
+            foreach (TableJoinExpr join in query.Joins)
             {
                 if (join.Source is TableExpr joinTable) tables.Add(joinTable);
             }
