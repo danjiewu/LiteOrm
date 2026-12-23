@@ -104,7 +104,7 @@ This is the main index of the LiteOrm documentation set. For deeper coverage, fo
 |[Benchmark report](https://github.com/danjiewu/LiteOrm/tree/master/LiteOrm.Benchmark/LiteOrm.Benchmark.OrmBenchmark-report-github.md)|
 |[Changelog](./CHANGELOG.en.md)|
 |[8.1 Upgrade Guide](./upgrade-guides/upgrade-guide-8.1.en.md)|
-|[8.3.0 Release Notes (Chinese)](./upgrade-guides/RELEASE_NOTES_8.3.0.md)|
+|[8.3.0 Release Notes (Chinese)](./upgrade-guides/upgrade-guide-8.3.md)|
 
 ### Recommended Reading Path
 

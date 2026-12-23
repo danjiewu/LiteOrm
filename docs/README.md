@@ -107,7 +107,7 @@
 |[性能报告](https://github.com/danjiewu/LiteOrm/tree/master/LiteOrm.Benchmark/LiteOrm.Benchmark.OrmBenchmark-report-github.md)|[Benchmark report](https://github.com/danjiewu/LiteOrm/tree/master/LiteOrm.Benchmark/LiteOrm.Benchmark.OrmBenchmark-report-github.md)|
 |[变更日志](./CHANGELOG.md)|[Changelog](./CHANGELOG.en.md)|
 |[8.1 升级指南](./upgrade-guides/upgrade-guide-8.1.md)|[8.1 Upgrade Guide](./upgrade-guides/upgrade-guide-8.1.en.md)|
-|[8.3.0 变更说明](./upgrade-guides/RELEASE_NOTES_8.3.0.md)|[8.3.0 Release Notes (Chinese)](./upgrade-guides/RELEASE_NOTES_8.3.0.md)|
+|[8.3.0 变更说明](./upgrade-guides/upgrade-guide-8.3.md)|[8.3.0 Release Notes (Chinese)](./upgrade-guides/upgrade-guide-8.3.md)|
 
 ### 推荐阅读路径
 
