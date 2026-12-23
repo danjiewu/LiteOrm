@@ -21,7 +21,7 @@ namespace LiteOrm.Mcp
             - 组合条件: {"$and":[{"==":[{"#":"Age"},{"@":18}]},{"!=":[{"#":"Status"},{"@":"Deleted"}]}]}
             - 函数: {"$fn":["ToUpper",{"#":"Name"}]}
             - 查询: {"$query":{"$table":"Namespace.Entity"},"where":{"==":[{"#":"Id"},{"@":1}]},"selects":[{"alias":"Name","value":{"#":"Name"}}]}
-            - 批量更新: {"$update":{"sets":{"Name":{"@":"new"}},"where":{"==":[{"#":"Id"},{"@":1}]}}}
+            - 批量更新: {"$update":{"$table":"Namespace.Entity"},"sets":[{"Name":{"@":"new"}}],"where":{"==":[{"#":"Id"},{"@":1}]}}
             用 liteorm_validate_expr 校验语法，用 liteorm_describe_entity 查看实体属性名与类型。
             """;
 

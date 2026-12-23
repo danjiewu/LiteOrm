@@ -401,6 +401,27 @@ namespace LiteOrm.Common.UnitTests
         }
 
         [Fact]
+        public void Serialize_QueryExpr_OmitsDefaultValuedProperties()
+        {
+            var expr = new QueryExpr(typeof(string));
+
+            var json = JsonSerializer.Serialize<Expr>(expr);
+
+            Assert.Contains("\"$query\"", json);
+            Assert.DoesNotContain("joins", json);
+            Assert.DoesNotContain("where", json);
+            Assert.DoesNotContain("groupBys", json);
+            Assert.DoesNotContain("having", json);
+            Assert.DoesNotContain("orderBys", json);
+            Assert.DoesNotContain("skip", json);
+            Assert.DoesNotContain("take", json);
+            Assert.DoesNotContain("selects", json);
+            Assert.DoesNotContain("setBranches", json);
+            Assert.DoesNotContain("setOperator", json);
+            Assert.DoesNotContain("alias", json);
+        }
+
+        [Fact]
         public void SerializeAndDeserialize_QueryExprWithWhere_RoundTrips()
         {
             var expr = new QueryExpr(typeof(string)) { Where = Expr.Prop("Id") == 1 };
@@ -500,6 +521,10 @@ namespace LiteOrm.Common.UnitTests
             expr.Sets.Add(new SetItem(Expr.Prop("Name"), new ValueExpr("newName")));
 
             var json = JsonSerializer.Serialize<Expr>(expr);
+            Assert.Contains("\"$update\"", json);
+            Assert.Contains("\"$table\"", json);
+            Assert.Contains("\"sets\"", json);
+            Assert.Contains("\"where\"", json);
             var result = JsonSerializer.Deserialize<Expr>(json);
 
             Assert.Equal(expr, result);
@@ -573,6 +598,11 @@ namespace LiteOrm.Common.UnitTests
             var expr = new CommonTableExpr(cteSelect);
 
             var json = JsonSerializer.Serialize<Expr>(expr);
+            Assert.Contains("\"$cte\"", json);
+            Assert.Contains("\"$query\"", json);
+            Assert.Contains("\"alias\":\"MyCTE\"", json);
+            Assert.DoesNotContain("$select", json);
+            Assert.DoesNotContain("$from", json);
             var result = JsonSerializer.Deserialize<Expr>(json);
 
             var cte = Assert.IsType<CommonTableExpr>(result);

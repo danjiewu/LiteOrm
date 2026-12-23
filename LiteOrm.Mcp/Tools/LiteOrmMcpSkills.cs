@@ -121,7 +121,6 @@ namespace LiteOrm.Mcp
                   "$query": null,
                   "where": {"==": [{"#": "Status"}, {"@": "Paid"}]},
                   "orderBys": [{"field": {"#": "Amount"}, "asc": false}],
-                  "skip": 0,
                   "take": 20,
                   "selects": [
                     {"alias": "OrderNo", "value": {"#": "OrderNo"}},
@@ -237,7 +236,6 @@ namespace LiteOrm.Mcp
               ],
               "where": {"==": [{"#":"o.Status"}, {"@":"Paid"}]},
               "orderBys": [{"field": {"#":"o.CreatedAt"}, "asc": false}],
-              "skip": 0,
               "take": 20,
               "selects": [
                 {"alias": "OrderNo", "value": {"#":"o.OrderNo"}},
@@ -326,7 +324,6 @@ namespace LiteOrm.Mcp
                 "entity": "Order",
                 "selectExpr": {
                   "$query": {"$table": "MyApp.Models.Order"},
-                  "skip": 0,
                   "take": 50,
                   "selects": [
                     {"alias": "Code", "value": {"#": "OrderNo"}}
@@ -336,8 +333,7 @@ namespace LiteOrm.Mcp
                       "$query": {"$table": "MyApp.Models.Refund"},
                       "selects": [
                         {"alias": "Code", "value": {"#": "RefundNo"}}
-                      ],
-                      "setOperator": "UnionAll"
+                      ]
                     },
                     {
                       "$query": {"$table": "MyApp.Models.Adjustment"},

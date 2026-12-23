@@ -40,7 +40,6 @@ LiteOrm 序列化 `QueryExpr` 时输出单个查询块，形状大致如下：
       "asc": false
     }
   ],
-  "skip": 0,
   "take": 5
 }
 ```
@@ -101,7 +100,6 @@ const payload = {
     "orderBys": [
         { "field": { "#": "CreatedTime" }, "asc": false }
     ],
-    "skip": 0,
     "take": 5
 };
 

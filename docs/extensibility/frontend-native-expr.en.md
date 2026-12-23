@@ -40,7 +40,6 @@ When LiteOrm serializes a `QueryExpr`, the output is a single query block shaped
       "asc": false
     }
   ],
-  "skip": 0,
   "take": 5
 }
 ```
@@ -101,7 +100,6 @@ const payload = {
     "orderBys": [
         { "field": { "#": "CreatedTime" }, "asc": false }
     ],
-    "skip": 0,
     "take": 5
 };
 

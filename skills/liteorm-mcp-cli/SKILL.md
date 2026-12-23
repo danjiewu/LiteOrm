@@ -302,7 +302,6 @@ stdio 代理常用启动参数：
         ]
       },
       "orderBys": [{"field": {"#": "Amount"}, "asc": false}],
-      "skip": 0,
       "take": 20,
       "selects": [
         {"alias": "OrderNo", "value": {"#": "OrderNo"}},
@@ -874,7 +873,6 @@ null
     "entity": "Order",
     "selectExpr": {
       "$query": {"$table": "MyApp.Models.Order"},
-      "skip": 0,
       "take": 50,
       "selects": [
         {"alias": "Code", "value": {"#": "OrderNo"}}
@@ -882,8 +880,7 @@ null
       "setBranches": [
         {
           "$query": {"$table": "MyApp.Models.Refund"},
-          "selects": [{"alias": "Code", "value": {"#": "RefundNo"}}],
-          "setOperator": "UnionAll"
+          "selects": [{"alias": "Code", "value": {"#": "RefundNo"}}]
         },
         {
           "$query": {"$table": "MyApp.Models.Adjustment"},

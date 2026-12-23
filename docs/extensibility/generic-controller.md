@@ -179,7 +179,6 @@ Content-Type: application/json
   "orderBys": [
     {"field": {"#": "Name"}, "asc": true}
   ],
-  "skip": 0,
   "take": 20
 }
 ```

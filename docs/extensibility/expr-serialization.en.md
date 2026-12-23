@@ -231,7 +231,7 @@ Constant scalars are written bare (for example `{"==": [{"#": "Age"}, 18]}`), wh
 }
 ```
 
-**Note:** `QueryExpr` uses `$query` as its marker; the value of `$query` is the data source (`TableExpr`, subquery, or CTE), and query clauses sit at the same level.
+**Note:** `QueryExpr` uses `$query` as its marker; the value of `$query` is the data source (`TableExpr`, subquery, or CTE), and query clauses sit at the same level. Query fragments emit only non-default values: empty `Joins`, `GroupBys`, `OrderBys`, `Selects`, `SetBranches` are omitted, null or empty `Where`, `Having`, `Alias` are omitted, zero `Skip` and `Take` are omitted, and `SetOperator` is omitted when it is `UnionAll`; the `$query` marker is always kept and `Source` is written as `"$query": null` when null.
 
 **QueryExpr:**
 
@@ -242,21 +242,18 @@ Constant scalars are written bare (for example `{"==": [{"#": "Age"}, 18]}`), wh
     "tableArgs": ["2024", "01"],
     "alias": "u"
   },
-  "joins": [],
   "where": {
     "&": [
       {"==": [{"#": "Status"}, {"@": "Pending"}]},
       {">=": [{"#": "TotalAmount"}, {"@": 300}]}
     ]
   },
-  "groupBys": [],
-  "having": null,
   "orderBys": [{"field": {"#": "CreatedTime"}, "asc": false}],
-  "skip": 0,
   "take": 10,
   "selects": [{"alias": "Name", "value": {"#": "Name"}}]
 }
 ```
+
 
 ### 2.9 WHERE Condition
 
@@ -297,8 +294,40 @@ When no table is specified, write `$query` as `null` and it is filled from the e
   "orderBys": [
     {"field": {"#": "CreatedTime"}, "asc": false}
   ],
-  "skip": 0,
   "take": 10
+}
+```
+
+### 2.12 CTE Expression (CommonTableExpr)
+
+The value of `$cte` is the CTE definition query block using the `$query` marker; `alias` sits at the same level as `$cte`. Later references with the same alias compress to `{"$cte":"Alias"}`:
+
+```json
+{
+  "$query": {
+    "$cte": {
+      "$query": null,
+      "where": {"==": [{"#": "Status"}, {"@": 1}]},
+      "selects": [
+        {"alias": "Id", "value": {"#": "Id"}},
+        {"alias": "Name", "value": {"#": "Name"}}
+      ]
+    },
+    "alias": "ActiveUsers"
+  },
+  "selects": [{"alias": "Name", "value": {"#": "Name"}}]
+}
+```
+
+### 2.13 Update Expression (UpdateExpr)
+
+The value of `$update` is the target table `TableExpr` (using the `$table` marker); `sets` and `where` sit at the same level as `$update`:
+
+```json
+{
+  "$update": {"$table": "LiteOrm.Tests.Models.TestUser"},
+  "sets": [{"Name": {"@": "newName"}}],
+  "where": {"==": [{"#": "Id"}, {"@": 1}]}
 }
 ```
 
@@ -318,7 +347,6 @@ When no table is specified, write `$query` as `null` and it is filled from the e
     {"field": {"#": "TotalAmount"}, "asc": false},
     {"field": {"#": "CreatedTime"}, "asc": false}
   ],
-  "skip": 0,
   "take": 5
 }
 ```
@@ -373,8 +401,8 @@ Formats from earlier versions are supported for compatibility with historical da
 | `Query` | `{"$query": <Source>, "joins":[...], "where":..., "groupBys":[...], "having":..., "orderBys":[...], "skip":0, "take":10, "selects":[...], "setBranches":[...], "setOperator":"UnionAll", "alias":...}` | Current format only |
 | `SelectItem` | Inline `{"alias":...,"value":...}` | `{"$":"selectitem","alias":...,"value":...}` |
 | `Delete` | `{"$delete": <Table>, "where":...}` | `{"$":"delete",...}` |
-| `Update` | `{"$update": <Table>, "sets":[...], "where":...}` | `{"$":"update",...}` |
-| `CommonTable` | `{"$cte": <Source>, "alias":...}`; alias reference `{"$cte":"Alias"}` | `{"$":"cte","alias":...,"source":...}` |
+| `Update` | `{"$update": {"$table":"..."}, "sets":[{"Name":<Value>}], "where":...}` | Current format only |
+| `CommonTable` | `{"$cte": {"$query": ...}, "alias":"..."}`; alias reference `{"$cte":"Alias"}` | Current format only |
 | `Lambda` | Parsed to its inner expression; not emitted directly | `-` |
 
 > Compatible reading also accepts `$<op>`, `$prop`, `$not`, `$func`, `$value`, `$const` and similar forms where a `$` marker directly precedes the object body (same semantics as the corresponding compatible format above); these forms are kept for historical version compatibility and are compatibility read only.

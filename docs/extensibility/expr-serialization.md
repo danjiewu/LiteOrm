@@ -231,7 +231,7 @@ true
 }
 ```
 
-**说明：** `QueryExpr` 使用 `$query` 作为标记，`$query` 的值是数据源（`TableExpr`、子查询或 CTE），查询子句与 `$query` 同级。
+**说明：** `QueryExpr` 使用 `$query` 作为标记，`$query` 的值是数据源（`TableExpr`、子查询或 CTE），查询子句与 `$query` 同级。查询片段只输出非默认值：`Joins`、`GroupBys`、`OrderBys`、`Selects`、`SetBranches` 为空时不输出，`Where`、`Having`、`Alias` 为 `null` 或空字符串时不输出，`Skip`、`Take` 为 `0` 时不输出，`SetOperator` 为 `UnionAll` 时不输出；`$query` 节点标记始终保留，`Source` 为 `null` 时写作 `"$query": null`。
 
 **QueryExpr：**
 
@@ -242,21 +242,18 @@ true
     "tableArgs": ["2024", "01"],
     "alias": "u"
   },
-  "joins": [],
   "where": {
     "&": [
       {"==": [{"#": "Status"}, {"@": "Pending"}]},
       {">=": [{"#": "TotalAmount"}, {"@": 300}]}
     ]
   },
-  "groupBys": [],
-  "having": null,
   "orderBys": [{"field": {"#": "CreatedTime"}, "asc": false}],
-  "skip": 0,
   "take": 10,
   "selects": [{"alias": "Name", "value": {"#": "Name"}}]
 }
 ```
+
 
 ### 2.9 WHERE 条件
 
@@ -297,8 +294,40 @@ true
   "orderBys": [
     {"field": {"#": "CreatedTime"}, "asc": false}
   ],
-  "skip": 0,
   "take": 10
+}
+```
+
+### 2.12 CTE 表达式（CommonTableExpr）
+
+`$cte` 的值是 CTE 定义查询块，使用 `$query` 标记；`alias` 与 `$cte` 同级。后续同别名引用压缩为 `{"$cte":"Alias"}`：
+
+```json
+{
+  "$query": {
+    "$cte": {
+      "$query": null,
+      "where": {"==": [{"#": "Status"}, {"@": 1}]},
+      "selects": [
+        {"alias": "Id", "value": {"#": "Id"}},
+        {"alias": "Name", "value": {"#": "Name"}}
+      ]
+    },
+    "alias": "ActiveUsers"
+  },
+  "selects": [{"alias": "Name", "value": {"#": "Name"}}]
+}
+```
+
+### 2.13 更新表达式（UpdateExpr）
+
+`$update` 的值是目标表 `TableExpr`（使用 `$table` 标记），`sets` 与 `where` 与 `$update` 同级：
+
+```json
+{
+  "$update": {"$table": "LiteOrm.Tests.Models.TestUser"},
+  "sets": [{"Name": {"@": "newName"}}],
+  "where": {"==": [{"#": "Id"}, {"@": 1}]}
 }
 ```
 
@@ -318,7 +347,6 @@ true
     {"field": {"#": "TotalAmount"}, "asc": false},
     {"field": {"#": "CreatedTime"}, "asc": false}
   ],
-  "skip": 0,
   "take": 5
 }
 ```
@@ -373,8 +401,8 @@ true
 | `Query` | `{"$query": <Source>, "joins":[...], "where":..., "groupBys":[...], "having":..., "orderBys":[...], "skip":0, "take":10, "selects":[...], "setBranches":[...], "setOperator":"UnionAll", "alias":...}` | 仅支持当前格式 |
 | `SelectItem` | 内联 `{"alias":...,"value":...}` | `{"$":"selectitem","alias":...,"value":...}` |
 | `Delete` | `{"$delete": <Table>, "where":...}` | `{"$":"delete",...}` |
-| `Update` | `{"$update": <Table>, "sets":[...], "where":...}` | `{"$":"update",...}` |
-| `CommonTable` | `{"$cte": <Source>, "alias":...}`；别名引用 `{"$cte":"Alias"}` | `{"$":"cte","alias":...,"source":...}` |
+| `Update` | `{"$update": {"$table":"..."}, "sets":[{"Name":<Value>}], "where":...}` | 仅支持当前格式 |
+| `CommonTable` | `{"$cte": {"$query": ...}, "alias":"..."}`；别名引用 `{"$cte":"Alias"}` | 仅支持当前格式 |
 | `Lambda` | 解析为内部表达式，不直接输出 | `-` |
 
 > 8.3.0 起查询片段只支持 `$query` 单节点格式，旧的分层 `$from`/`$group`/`$having`/`$orderBy`/`$section`/`$select` 与 `nextSelects`/`setType` 不再读取；标量表达式仍保留上表列出的历史兼容读取。

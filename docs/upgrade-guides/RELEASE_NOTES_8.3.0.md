@@ -117,7 +117,6 @@ public override void BuildQuerySql(ref SqlValueStringBuilder subSelect, ref Valu
         "where": {"==": [{"#": "Status"}, {"@": "Pending"}]}
       },
       "orderBys": [{"field": {"#": "CreatedTime"}, "asc": false}],
-      "skip": 0,
       "take": 10
     }
   },
@@ -132,7 +131,6 @@ public override void BuildQuerySql(ref SqlValueStringBuilder subSelect, ref Valu
   "$query": null,
   "where": {"==": [{"#": "Status"}, {"@": "Pending"}]},
   "orderBys": [{"field": {"#": "CreatedTime"}, "asc": false}],
-  "skip": 0,
   "take": 10,
   "selects": [{"alias": "Name", "value": {"#": "Name"}}]
 }
@@ -143,14 +141,12 @@ public override void BuildQuerySql(ref SqlValueStringBuilder subSelect, ref Valu
 ```json
 {
   "$query": {"$table": "MyApp.Models.Order"},
-  "skip": 0,
   "take": 50,
   "selects": [{"alias": "Code", "value": {"#": "OrderNo"}}],
   "setBranches": [
     {
       "$query": {"$table": "MyApp.Models.Refund"},
-      "selects": [{"alias": "Code", "value": {"#": "RefundNo"}}],
-      "setOperator": "UnionAll"
+      "selects": [{"alias": "Code", "value": {"#": "RefundNo"}}]
     },
     {
       "$query": {"$table": "MyApp.Models.Adjustment"},
@@ -160,6 +156,8 @@ public override void BuildQuerySql(ref SqlValueStringBuilder subSelect, ref Valu
   ]
 }
 ```
+
+CTE 定义保持 `{"$cte": <QueryExpr>, "alias":"..."}`，其中 `<QueryExpr>` 使用 `$query` 标记；`$update` 保持 `{"$update": <TableExpr>, "sets":[...], "where":...}`，目标表使用 `$table` 标记。
 
 查询片段只读取新的 `$query` 格式，旧的分层 `$from`、`$group`、`$having`、`$orderBy`、`$section`、`$select` 标记与 `nextSelects`、`setType` 不再兼容读取。标量表达式仍保留原有极简格式与历史兼容读取。
 
