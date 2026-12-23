@@ -9,7 +9,7 @@
 
 ## 一、变更概览
 
-8.3.0 将查询表达式从多节点包装链改为单个查询块节点 `QueryExpr`。原 `SelectExpr`、`FromExpr`、`GroupByExpr`、`HavingExpr`、`OrderByExpr`、`SectionExpr` 承担的查询子句，全部成为 `QueryExpr` 的属性；`Source` 只表示数据源，不再串联查询子句。
+8.3.0 将查询表达式从多节点包装链改为单个查询块节点 `QueryExpr`，并移除 `WhereExpr`。原 `SelectExpr`、`FromExpr`、`GroupByExpr`、`HavingExpr`、`OrderByExpr`、`SectionExpr` 承担的查询子句，全部成为 `QueryExpr` 的属性；`Source` 只表示数据源，不再串联查询子句。
 
 同时统一命名：
 
@@ -19,6 +19,13 @@
 - `ISqlBuilder.BuildSelectSql` 改为 `BuildQuerySql`
 - `ISqlBuilder.ToSelectSetTypeSql` 改为 `ToSetOperatorSql`
 - `DAOBase.ToSelectExpr` 改为 `ToQueryExpr`
+
+### 其他改进
+
+- **Expr JSON 属性名默认为 camelCase**（`LiteOrm.Common`）：属性名与标记按 camelCase 输出，反序列化忽略大小写。
+- **未匹配列不再自动补表别名**（`LiteOrm.Common`）：`PropertyExpr` 与计算列占位符未匹配到列时按原样输出列名，显式表别名仍保留。
+- **MCP 支持在线获取技能**（`LiteOrm.Mcp`）：新增 `liteorm_list_skills` / `liteorm_get_skill` 工具及 `liteorm://skills`、`liteorm://skills/{name}` 资源，内置基础技能 `liteorm-basic`（覆盖只读查询与集合运算），并支持通过 `LiteOrmMcpOptions.AddSkill` 扩展或覆盖。
+- **Expr JSON 支持集合运算**（`LiteOrm.Common`）：`QueryExpr.SetBranches` 与分支 `SetOperator` 支持极简 JSON 读写；MCP 动态查询支持集合运算并按整体结果分页截断。
 
 ## 二、目标模型
 
@@ -54,8 +61,11 @@ public enum SetOperator
 
 ### 3.1 类型删除与新增
 
+删除 `WhereExpr`、`SelectExpr`、`FromExpr`、`GroupByExpr`、`HavingExpr`、`OrderByExpr`、`SectionExpr` 及全部锚点接口；`Where` 统一为 `QueryExpr.Where`，JSON 使用 `where` 字段，不再有独立 `$where` 标记。
+
 删除：
 
+- `WhereExpr`
 - `SelectExpr`
 - `FromExpr`
 - `GroupByExpr`
@@ -74,7 +84,7 @@ public enum SetOperator
 - `QueryExpr`
 - `SetOperator`
 
-`ExprType` 删除 `From`、`GroupBy`、`Having`、`OrderBy`、`Section`、`Select`，新增 `Query`。
+`ExprType` 删除 `Where`、`From`、`GroupBy`、`Having`、`OrderBy`、`Section`、`Select`，新增 `Query`。
 
 ### 3.2 扩展方法与签名
 

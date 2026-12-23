@@ -13,7 +13,7 @@
     <Description>LiteOrm MCP contracts, tool/resource adapters and options built on the official Model Context Protocol SDK</Description>
     <PackageReleaseNotes>
       8.3.0:
-      - 同步 LiteOrm 8.3.0 版本。
+      - 同步 LiteOrm 8.3.0 版本；动态查询支持 QueryExpr 的 $query JSON 与 SetBranches、SetOperator 集合运算，并提供 liteorm_list_skills、liteorm_get_skill 及内置技能 liteorm-basic。
     </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
     <PackageIcon>icon.png</PackageIcon>

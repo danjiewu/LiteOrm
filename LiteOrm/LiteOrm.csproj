@@ -18,7 +18,9 @@
 		<PackageTags>orm;sql;oracle;mysql;sql server;sqlite</PackageTags>
 <PackageReleaseNotes>
 	8.3.0:
-	- 扁平化查询表达式模型，查询子句统一到 QueryExpr。
+	- 扁平化查询表达式模型，查询子句统一到 QueryExpr；移除 WhereExpr、SelectExpr、FromExpr、GroupByExpr、HavingExpr、OrderByExpr、SectionExpr 及锚点接口。
+	- DAO 与服务接口的 SelectExpr 参数改为 QueryExpr，ToSelectExpr 改名为 ToQueryExpr；集合运算字段改为 SetBranches、SetOperator。
+	- Expr JSON 查询改为单个 $query 对象，默认属性不输出，移除 $where、$from、$group、$having、$orderBy、$section、$select 分层标记；属性名默认 camelCase。
 </PackageReleaseNotes>
 		<Copyright>Copyright @ 2026 danjiewu</Copyright>
 		<RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>

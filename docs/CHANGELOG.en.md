@@ -4,27 +4,19 @@
 
 ### Breaking Changes
 
-- **Flattened query expressions** (`LiteOrm.Common`): added `QueryExpr : SourceExpr` as the single query block and removed `SelectExpr`, `FromExpr`, `GroupByExpr`, `HavingExpr`, `OrderByExpr`, `SectionExpr`, and all anchor interfaces; `Source`, `Joins`, `Where`, `GroupBys`, `Having`, `Selects`, `OrderBys`, `Skip`, `Take`, `SetBranches`, `SetOperator`, and `Alias` are now properties of `QueryExpr`.
+- **Flattened query expressions** (`LiteOrm.Common`): added `QueryExpr : SourceExpr` as the single query block and removed `WhereExpr`, `SelectExpr`, `FromExpr`, `GroupByExpr`, `HavingExpr`, `OrderByExpr`, `SectionExpr`, and all anchor interfaces; `Where` is unified as `QueryExpr.Where`, and `ExprType` removes `Where`, `From`, `GroupBy`, `Having`, `OrderBy`, `Section`, `Select` and adds `Query`; `Source`, `Joins`, `Where`, `GroupBys`, `Having`, `Selects`, `OrderBys`, `Skip`, `Take`, `SetBranches`, `SetOperator`, and `Alias` are now properties of `QueryExpr`.
 - **Set operation naming** (`LiteOrm.Common`): `SelectSetType` is renamed to `SetOperator`, `NextSelects` to `SetBranches`, and `SetType` to `SetOperator`; set branches still live on the query block as before.
 - **SQL builder interface** (`LiteOrm.Common`): `ISqlBuilder.BuildSelectSql` is renamed to `BuildQuerySql`, and `ToSelectSetTypeSql` to `ToSetOperatorSql`.
-- **Flattened Expr JSON** (`LiteOrm.Common`): queries serialize as a single `$query` object with `joins`, `where`, `groupBys`, `having`, `orderBys`, `skip`, `take`, `selects`, `setBranches`, `setOperator`, and `alias`; the layered `$from`, `$group`, `$having`, `$orderBy`, `$section`, `$select` markers and `nextSelects`, `setType` are removed.
+- **Flattened Expr JSON** (`LiteOrm.Common`): queries serialize as a single `$query` object with `joins`, `where`, `groupBys`, `having`, `orderBys`, `skip`, `take`, `selects`, `setBranches`, `setOperator`, and `alias`; the layered `$where`, `$from`, `$group`, `$having`, `$orderBy`, `$section`, `$select` markers and `nextSelects`, `setType` are removed, and the condition is written to the query object's `where`.
 - **DAO and service signatures** (`LiteOrm` / `LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Mcp`): `SelectExpr` parameters become `QueryExpr`, and `DAOBase.ToSelectExpr` is renamed to `ToQueryExpr`; the `LiteOrm.Mcp` dynamic query contract, remote proxies, and CLI are updated accordingly.
 - **Projection boundary and mutable building**: `QueryExpr` fluent methods mutate the current block in place; `Where`, `GroupBy`, `Having`, `Select`, `Join`, and `OrderBy` after a non-empty `Selects` create a new outer `QueryExpr`, while `Skip` and `Take` still update the current block; call `Clone()` explicitly when reusing a base query.
 
-***
-
-## v8.2.9 (2026-12-21)
-
-### Breaking Changes
-
-- **Removed `WhereExpr`** (`LiteOrm.Common`): `Where` is now `FromExpr.Where`; `WhereExpr` and `ExprType.Where` are removed; `FromExpr()` defaults `Source` to `null`; JSON drops `$where` and places `Where` beside `$from`.
-
 ### Improvements
 
-- **Expr JSON property names now default to camelCase** (`LiteOrm.Common`): deserialization ignores case for property names and markers, and `$orderby` is emitted as `$orderBy`.
+- **Expr JSON property names now default to camelCase** (`LiteOrm.Common`): deserialization ignores case for property names and markers.
 - **No auto table alias for unmatched columns** (`LiteOrm.Common`): `PropertyExpr` and computed column placeholders are emitted as written when no column matches; explicit table aliases are still preserved.
-- **Online skills for MCP** (`LiteOrm.Mcp`): added `liteorm_list_skills` / `liteorm_get_skill` tools and `liteorm://skills`, `liteorm://skills/{name}` resources, a built-in basic skill `liteorm-basic` (covering read-only queries and `NextSelects` set operations), and extensibility via `LiteOrmMcpOptions.AddSkill`.
-- **`NextSelects` set operations in Expr JSON** (`LiteOrm.Common`): `SelectExpr.NextSelects` and `SetType` now round-trip in compact JSON; MCP dynamic queries support set operations and apply paging to the combined result.
+- **Online skills for MCP** (`LiteOrm.Mcp`): added `liteorm_list_skills` / `liteorm_get_skill` tools and `liteorm://skills`, `liteorm://skills/{name}` resources, a built-in basic skill `liteorm-basic` (covering read-only queries and set operations), and extensibility via `LiteOrmMcpOptions.AddSkill`.
+- **Set operations in Expr JSON** (`LiteOrm.Common`): `QueryExpr.SetBranches` and branch `SetOperator` now round-trip in compact JSON; MCP dynamic queries support set operations and apply paging to the combined result.
 
 ***
 

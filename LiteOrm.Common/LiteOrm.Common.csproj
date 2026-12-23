@@ -17,7 +17,10 @@
     <Description>LiteOrm 公共库：表达式树、SQL 片段、表元数据与公共特性，由 LiteOrm 包自动引用。</Description>
     <PackageReleaseNotes>
       8.3.0:
-      - 新增 QueryExpr 替代 SelectExpr 及查询子句包装节点；SelectSetType 改为 SetOperator，NextSelects 改为 SetBranches；ISqlBuilder.BuildSelectSql 改为 BuildQuerySql。
+      - 新增 QueryExpr : SourceExpr 作为唯一查询块，移除 WhereExpr、SelectExpr、FromExpr、GroupByExpr、HavingExpr、OrderByExpr、SectionExpr 及锚点接口；Where 统一为 QueryExpr.Where。
+      - SelectSetType 改为 SetOperator，NextSelects 改为 SetBranches，SetType 改为 SetOperator；ISqlBuilder.BuildSelectSql 改为 BuildQuerySql，ToSelectSetTypeSql 改为 ToSetOperatorSql。
+      - Expr JSON 查询改为单个 $query 对象，字段含 joins、where、groupBys、having、orderBys、skip、take、selects、setBranches、setOperator、alias，默认属性不输出；移除 $where、$from、$group、$having、$orderBy、$section、$select 及 nextSelects、setType。
+      - Expr JSON 属性名默认 camelCase，反序列化忽略大小写；PropertyExpr 与计算列占位符未匹配列时不自动补表别名。
     </PackageReleaseNotes>
     <RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

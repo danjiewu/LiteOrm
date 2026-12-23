@@ -4,27 +4,19 @@
 
 ### 破坏性变更
 
-- **扁平化查询表达式**（`LiteOrm.Common`）：新增 `QueryExpr : SourceExpr` 作为唯一查询块，删除 `SelectExpr`、`FromExpr`、`GroupByExpr`、`HavingExpr`、`OrderByExpr`、`SectionExpr` 及全部锚点接口；`Source`、`Joins`、`Where`、`GroupBys`、`Having`、`Selects`、`OrderBys`、`Skip`、`Take`、`SetBranches`、`SetOperator`、`Alias` 统一为 `QueryExpr` 属性。
+- **扁平化查询表达式**（`LiteOrm.Common`）：新增 `QueryExpr : SourceExpr` 作为唯一查询块，删除 `WhereExpr`、`SelectExpr`、`FromExpr`、`GroupByExpr`、`HavingExpr`、`OrderByExpr`、`SectionExpr` 及全部锚点接口，`Where` 统一为 `QueryExpr.Where`，`ExprType` 删除 `Where`、`From`、`GroupBy`、`Having`、`OrderBy`、`Section`、`Select` 并新增 `Query`；`Source`、`Joins`、`Where`、`GroupBys`、`Having`、`Selects`、`OrderBys`、`Skip`、`Take`、`SetBranches`、`SetOperator`、`Alias` 统一为 `QueryExpr` 属性。
 - **集合运算命名调整**（`LiteOrm.Common`）：`SelectSetType` 改为 `SetOperator`，`NextSelects` 改为 `SetBranches`，`SetType` 改为 `SetOperator`；集合分支仍沿用原设计挂在查询块上。
 - **SQL 构建接口调整**（`LiteOrm.Common`）：`ISqlBuilder.BuildSelectSql` 改为 `BuildQuerySql`，`ToSelectSetTypeSql` 改为 `ToSetOperatorSql`。
-- **Expr JSON 结构扁平化**（`LiteOrm.Common`）：查询序列化为单个 `$query` 对象，字段为 `joins`、`where`、`groupBys`、`having`、`orderBys`、`skip`、`take`、`selects`、`setBranches`、`setOperator`、`alias`；移除 `$from`、`$group`、`$having`、`$orderBy`、`$section`、`$select` 分层标记及 `nextSelects`、`setType`。
+- **Expr JSON 结构扁平化**（`LiteOrm.Common`）：查询序列化为单个 `$query` 对象，字段为 `joins`、`where`、`groupBys`、`having`、`orderBys`、`skip`、`take`、`selects`、`setBranches`、`setOperator`、`alias`；移除 `$where`、`$from`、`$group`、`$having`、`$orderBy`、`$section`、`$select` 分层标记及 `nextSelects`、`setType`，条件写入查询对象的 `where`。
 - **DAO 与服务签名调整**（`LiteOrm` / `LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Mcp`）：`SelectExpr` 参数改为 `QueryExpr`，`DAOBase.ToSelectExpr` 改名为 `ToQueryExpr`；`LiteOrm.Mcp` 动态查询契约、远端代理与 CLI 同步调整。
 - **投影边界与可变构建**：`QueryExpr` 链式方法原地修改当前块；`Selects` 非空后的 `Where`、`GroupBy`、`Having`、`Select`、`Join`、`OrderBy` 新建外层 `QueryExpr`，`Skip`、`Take` 仍写入当前块；复用基础查询需显式 `Clone()`。
 
-***
-
-## v8.2.9 (2026-12-21)
-
-### 破坏性变更
-
-- **移除 `WhereExpr`**（`LiteOrm.Common`）：`Where` 改为 `FromExpr.Where`，`WhereExpr` 与 `ExprType.Where` 删除；`FromExpr()` 默认 `Source` 为 `null`；JSON 移除 `$where`，条件写入 `$from` 同级的 `Where`。
-
 ### 改进
 
-- **Expr JSON 属性名默认为 camelCase**（`LiteOrm.Common`）：反序列化忽略属性名与标记大小写，`$orderby` 输出为 `$orderBy`。
+- **Expr JSON 属性名默认为 camelCase**（`LiteOrm.Common`）：反序列化忽略属性名与标记大小写。
 - **未匹配列不再自动补表别名**（`LiteOrm.Common`）：`PropertyExpr` 与计算列占位符未匹配到列时按原样输出列名，显式表别名仍保留。
-- **MCP 支持在线获取技能**（`LiteOrm.Mcp`）：新增 `liteorm_list_skills` / `liteorm_get_skill` 工具及 `liteorm://skills`、`liteorm://skills/{name}` 资源，内置基础技能 `liteorm-basic`（覆盖只读查询与 `NextSelects` 集合运算），并支持通过 `LiteOrmMcpOptions.AddSkill` 扩展或覆盖。
-- **Expr JSON 支持 `NextSelects` 集合运算**（`LiteOrm.Common`）：`SelectExpr` 的 `NextSelects` 与 `SetType` 支持极简 JSON 读写；MCP 动态查询支持集合运算并按整体结果分页截断。
+- **MCP 支持在线获取技能**（`LiteOrm.Mcp`）：新增 `liteorm_list_skills` / `liteorm_get_skill` 工具及 `liteorm://skills`、`liteorm://skills/{name}` 资源，内置基础技能 `liteorm-basic`（覆盖只读查询与集合运算），并支持通过 `LiteOrmMcpOptions.AddSkill` 扩展或覆盖。
+- **Expr JSON 支持集合运算**（`LiteOrm.Common`）：`QueryExpr` 的 `SetBranches` 与分支 `SetOperator` 支持极简 JSON 读写；MCP 动态查询支持集合运算并按整体结果分页截断。
 
 ***
 
