@@ -7,13 +7,13 @@
     <LangVersion>14.0</LangVersion>
     <IsAotCompatible>true</IsAotCompatible>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
-    <AssemblyVersion>8.3.0.0</AssemblyVersion>
-    <FileVersion>8.3.0.0</FileVersion>
-    <VersionPrefix>8.3.0</VersionPrefix>
+    <AssemblyVersion>8.3.1.0</AssemblyVersion>
+    <FileVersion>8.3.1.0</FileVersion>
+    <VersionPrefix>8.3.1</VersionPrefix>
     <Description>LiteOrm MCP contracts, tool/resource adapters and options built on the official Model Context Protocol SDK</Description>
     <PackageReleaseNotes>
-      8.3.0:
-      - 同步 LiteOrm 8.3.0 版本；动态查询支持 QueryExpr 的 $query JSON 与 SetBranches、SetOperator 集合运算，并提供 liteorm_list_skills、liteorm_get_skill 及内置技能 liteorm-basic。
+      8.3.1:
+      - 同步 LiteOrm 8.3.1 版本；服务日志支持程序集级 ServiceLog 默认配置。
     </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
     <PackageIcon>icon.png</PackageIcon>

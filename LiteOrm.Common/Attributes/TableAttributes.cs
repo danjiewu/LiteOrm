@@ -54,6 +54,9 @@ namespace LiteOrm.Common
         /// </summary>
         public SyncTableMode SyncTable { get; set; }
 
+        private bool _autoGenerateColumns = true;
+        private bool _autoGenerateColumnsSet;
+
         /// <summary>
         /// 获取或设置一个值，该值指示是否自动为未标注 <see cref="ColumnAttribute"/> 的属性生成列定义。
         /// 默认为 <c>true</c>：未标注 <see cref="ColumnAttribute"/> 的属性中，已知标量类型（数值、<see cref="string"/>、
@@ -63,6 +66,16 @@ namespace LiteOrm.Common
         /// 排除）的属性才映射为列，未标注的属性一律忽略；标注 <see cref="ForeignColumnAttribute"/> 的属性仍作为外键列参与关联查询。
         /// 该标记同时作用于运行时表信息提供器与源生成器。
         /// </summary>
-        public bool AutoGenerateColumns { get; set; } = true;
+        public bool AutoGenerateColumns
+        {
+            get => _autoGenerateColumns;
+            set { _autoGenerateColumns = value; _autoGenerateColumnsSet = true; }
+        }
+
+        /// <summary>
+        /// 是否显式设置过 <see cref="AutoGenerateColumns"/>，用于区分“未设置”与“显式设置为 true”，
+        /// 以便未设置时回退到程序集级默认值。
+        /// </summary>
+        internal bool IsAutoGenerateColumnsSet => _autoGenerateColumnsSet;
     }
 }

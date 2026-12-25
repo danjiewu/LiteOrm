@@ -25,6 +25,7 @@ namespace LiteOrm.Generators
     public class TableInfoGenerator : IIncrementalGenerator
     {
         private const string TableAttributeFullTypeName = "LiteOrm.Common.TableAttribute";
+        private const string DataSourceAttributeFullTypeName = "LiteOrm.Common.DataSourceAttribute";
         private const string CodeGenAttributeFullTypeName = "LiteOrm.Common.LiteOrmCodeGenAttribute";
 
         // 与 LiteOrm.Common.LiteOrmCodeGenKind 的位值一一对应（按位比较，避免反射依赖）。
@@ -390,6 +391,51 @@ namespace LiteOrm.Generators
         }
 
 
+        private struct AssemblyDataSourceDefaults
+        {
+            public string? DataSourceName;
+            public int SyncTable;
+            public bool? AutoGenerateColumns;
+        }
+
+        /// <summary>
+        /// 读取当前编译程序集上的 <c>[assembly: DataSource]</c>，作为实体 <see cref="TableAttribute"/> 未显式设置时的默认值。
+        /// </summary>
+        private static AssemblyDataSourceDefaults GetAssemblyDataSourceDefaults(Compilation compilation)
+        {
+            var defaults = new AssemblyDataSourceDefaults();
+            AttributeData? dataSourceAttr = null;
+            foreach (var attr in compilation.Assembly.GetAttributes())
+            {
+                if (attr.AttributeClass != null &&
+                    attr.AttributeClass.ToDisplayString() == DataSourceAttributeFullTypeName)
+                {
+                    dataSourceAttr = attr;
+                    break;
+                }
+            }
+            if (dataSourceAttr == null) return defaults;
+
+            string? dataSourceName = null;
+            if (dataSourceAttr.ConstructorArguments.Length > 0 &&
+                dataSourceAttr.ConstructorArguments[0].Value is string ctorName)
+            {
+                dataSourceName = ctorName;
+            }
+            if (TryGetNamedArg(dataSourceAttr.NamedArguments, "DataSourceName", out var dsn) && !dsn.IsNull)
+                dataSourceName = dsn.Value?.ToString();
+            if (!string.IsNullOrWhiteSpace(dataSourceName))
+                defaults.DataSourceName = dataSourceName;
+
+            if (TryGetNamedArg(dataSourceAttr.NamedArguments, "SyncTable", out var st) && !st.IsNull)
+                defaults.SyncTable = Convert.ToInt32(st.Value);
+
+            if (TryGetNamedArg(dataSourceAttr.NamedArguments, "AutoGenerateColumns", out var agc) && !agc.IsNull && agc.Value is bool agcValue)
+                defaults.AutoGenerateColumns = agcValue;
+
+            return defaults;
+        }
+
         // ──────────────────────────────────────────────────────────────
         // 获取类型及基类的所有实例属性（含继承层次）
         // ──────────────────────────────────────────────────────────────
@@ -430,18 +476,28 @@ namespace LiteOrm.Generators
                 tableName = tableAttr.ConstructorArguments[0].Value?.ToString();
             info.TableName = string.IsNullOrEmpty(tableName) ? type.Name : tableName;
 
-            // DataSource
+            var assemblyDefaults = GetAssemblyDataSourceDefaults(compilation);
+
+            // DataSource：Table > Assembly > Default
             if (TryGetNamedArg(tableAttr.NamedArguments, "DataSource", out var ds) && !ds.IsNull)
                 info.DataSource = ds.Value?.ToString();
+            if (string.IsNullOrWhiteSpace(info.DataSource))
+                info.DataSource = assemblyDefaults.DataSourceName;
 
-            // SyncTable
+            // SyncTable：Table（非 Default） > Assembly（非 Default） > Default
+            int syncTable = 0;
             if (TryGetNamedArg(tableAttr.NamedArguments, "SyncTable", out var st) && !st.IsNull)
-                info.SyncTableInt = Convert.ToInt32(st.Value);
+                syncTable = Convert.ToInt32(st.Value);
+            if (syncTable == 0)
+                syncTable = assemblyDefaults.SyncTable;
+            info.SyncTableInt = syncTable;
 
-            // AutoGenerateColumns：控制未标注 [Column] 的属性是否自动映射为列，默认 true。
-            bool autoGenerateColumns = true;
+            // AutoGenerateColumns：控制未标注 [Column] 的属性是否自动映射为列；Table（显式） > Assembly > true。
+            bool autoGenerateColumns;
             if (TryGetNamedArg(tableAttr.NamedArguments, "AutoGenerateColumns", out var agc) && !agc.IsNull && agc.Value is bool autoGenerateColumnsValue)
                 autoGenerateColumns = autoGenerateColumnsValue;
+            else
+                autoGenerateColumns = assemblyDefaults.AutoGenerateColumns ?? true;
 
             // 收集列
             foreach (var prop in GetAllInstanceProperties(type))

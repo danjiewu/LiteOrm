@@ -169,9 +169,9 @@ public class UserView : User
 | 参数 | 说明 |
 | --- | --- |
 | `Name` | 数据库表名，支持占位符分表。 |
-| `DataSource` | 指定当前实体所属数据源。 |
-| `SyncTable` | 实体级表结构同步模式，枚举 `SyncTableMode`（`Default` / `Never` / `Always`），默认 `Default`。`Never`/`Always` 覆盖数据源级 `SyncTable` 配置。 |
-| `AutoGenerateColumns` | 是否为未标注 `[Column]` 的属性自动生成列，默认 `true`。设为 `false` 时只有显式标注 `[Column]` 的属性才映射为列，未标注的一律忽略，`[ForeignColumn]` 不受影响。 |
+| `DataSource` | 指定当前实体所属数据源。未设置时回退到程序集级 `[assembly: DataSource]` 的 `DataSourceName`，仍未设置则使用默认数据源；优先级：`[Table]` > 程序集 > 默认数据源。 |
+| `SyncTable` | 实体级表结构同步模式，枚举 `SyncTableMode`（`Default` / `Never` / `Always`），默认 `Default`。`Never`/`Always` 覆盖数据源级 `SyncTable` 配置；`Default` 时回退到程序集级 `[assembly: DataSource(SyncTable = ...)]`。 |
+| `AutoGenerateColumns` | 是否为未标注 `[Column]` 的属性自动生成列，默认 `true`。设为 `false` 时只有显式标注 `[Column]` 的属性才映射为列，未标注的一律忽略，`[ForeignColumn]` 不受影响。未显式设置时回退到程序集级 `[assembly: DataSource(AutoGenerateColumns = ...)]`。 |
 
 ```csharp
 [Table("Logs", SyncTable = SyncTableMode.Always)] // 始终自动建表，即使数据源 SyncTable=false
@@ -181,7 +181,7 @@ public class Log { ... }
 public class Legacy { ... }
 ```
 
-> `SyncTable` 判定优先级：`OnTableSyncing` 事件 > `[Table(SyncTable = ...)]`（`Never`/`Always`）> 连接池级 `SyncTable`。
+> `SyncTable` 判定优先级：`OnTableSyncing` 事件 > `[Table(SyncTable = ...)]`（`Never`/`Always`）> 程序集级 `[assembly: DataSource(SyncTable = ...)]` > 连接池级 `SyncTable`。
 
 ## 三、服务定义
 
@@ -409,7 +409,12 @@ public class Order : ObjectBase, IArged
 ```csharp
 [Table("Users", DataSource = "Secondary")]
 public class User : ObjectBase { ... }
+
+// 程序集级默认值（仅覆盖 Table 属性，不定义连接串/Provider/连接池等数据源配置）
+[assembly: DataSource("Secondary", SyncTable = SyncTableMode.Never, AutoGenerateColumns = false)]
 ```
+
+优先级：实体 `[Table]` > 程序集 `[assembly: DataSource]` > 全局默认。
 
 ### 自定义 DAO / Service
 
@@ -947,7 +952,7 @@ SqlBuilder.Instance.RegisterDbValueConverter<SqlBuilder, string, OrderSettings>(
 
 ## 十五、日志、服务鉴权与远程服务
 
-- 日志：基于 `Microsoft.Extensions.Logging`。`[ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Full)]` 可标在方法 / 类 / 接口；`IEntityServiceAsync<T>` 等内置接口默认 Debug 级；慢SQL日志由 `DbCommandProxy` 按单条 SQL 耗时输出，阈值通过数据源 `SlowQueryThreshold` 配置。
+- 日志：基于 `Microsoft.Extensions.Logging`。`[ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Full)]` 可标在方法 / 类 / 接口 / 程序集（优先级：方法 > 类/接口 > 程序集 > 默认）；`IEntityServiceAsync<T>` 等内置接口默认 Debug 级；慢SQL日志由 `DbCommandProxy` 按单条 SQL 耗时输出，阈值通过数据源 `SlowQueryThreshold` 配置。
 - 服务鉴权：`[ServicePermission]`（要求已认证）、`[ServicePermission(AllowRoles = "Admin, Manager")]`、`[ServicePermission(true)]`（匿名）。需要注册 `IUserContext`（`IPrincipal UserPrincipal`）后角色才生效；未注册时放行；失败抛 `ServicePermissionException`。依赖 `RegisterLiteOrm()` 的 AOP。
 - 远程服务：两端共享 `[Service]` 接口定义；服务端 `builder.Services.AddRemoteServer()`，客户端 `AddRemoteService<T>()`（或 `AddRemoteServiceFactory<TFactory>()`）并配置 `RemoteServiceUri`。接口签名与本地调用完全一致。
 

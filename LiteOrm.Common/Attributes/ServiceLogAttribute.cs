@@ -3,9 +3,11 @@ using System;
 namespace LiteOrm
 {
     /// <summary>
-    /// 服务日志特性，用于配置服务方法的日志记录级别和格式
+    /// 服务日志特性，用于配置服务方法的日志记录级别和格式。
+    /// 标注在程序集上时，作为该程序集内服务方法的默认配置；
+    /// 优先级：方法 &gt; 类/接口 &gt; 程序集 &gt; 默认（Information / Full）。
     /// </summary>
-    [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class | AttributeTargets.Interface)]
+    [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class | AttributeTargets.Interface | AttributeTargets.Assembly)]
     public class ServiceLogAttribute : Attribute
     {
         /// <summary>

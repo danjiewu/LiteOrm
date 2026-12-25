@@ -2,12 +2,12 @@
 
 	<PropertyGroup>
 		<RootNamespace>LiteOrm</RootNamespace>
-		<AssemblyVersion>8.3.0.0</AssemblyVersion>
-		<FileVersion>8.3.0.0</FileVersion>
+		<AssemblyVersion>8.3.1.0</AssemblyVersion>
+		<FileVersion>8.3.1.0</FileVersion>
 		<TargetFrameworks>net11.0;net10.0;net8.0;netstandard2.1;netstandard2.0;</TargetFrameworks>
 		<GenerateDocumentationFile>True</GenerateDocumentationFile>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
-		<VersionPrefix>8.3.0</VersionPrefix>
+		<VersionPrefix>8.3.1</VersionPrefix>
 		<Nullable>enable</Nullable>
 		<Title>LiteOrm</Title>
 		<Authors>danjiewu</Authors>
@@ -17,10 +17,9 @@
 		<PackageReadmeFile>README.nuget.md</PackageReadmeFile>
 		<PackageTags>orm;sql;oracle;mysql;sql server;sqlite</PackageTags>
 <PackageReleaseNotes>
-	8.3.0:
-	- 扁平化查询表达式模型，查询子句统一到 QueryExpr；移除 WhereExpr、SelectExpr、FromExpr、GroupByExpr、HavingExpr、OrderByExpr、SectionExpr 及锚点接口。
-	- DAO 与服务接口的 SelectExpr 参数改为 QueryExpr，ToSelectExpr 改名为 ToQueryExpr；集合运算字段改为 SetBranches、SetOperator。
-	- Expr JSON 查询改为单个 $query 对象，默认属性不输出，移除 $where、$from、$group、$having、$orderBy、$section、$select 分层标记；属性名默认 camelCase。
+	8.3.1:
+	- 新增程序集级默认配置：DataSourceAttribute 支持标注在程序集上，提供 DataSourceName、SyncTable、AutoGenerateColumns，优先级为 [Table] > [assembly: DataSource] > 全局默认；同步运行时、源生成与启动表同步。
+	- ServiceLogAttribute 支持标注在程序集上作为默认日志配置，优先级为方法 > 类/接口 > 程序集 > 默认。
 </PackageReleaseNotes>
 		<Copyright>Copyright @ 2026 danjiewu</Copyright>
 		<RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>

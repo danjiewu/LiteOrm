@@ -6,12 +6,12 @@
     <Nullable>enable</Nullable>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
     <Description>LiteOrm 远程调用服务端</Description>
-    <AssemblyVersion>8.3.0.0</AssemblyVersion>
-    <FileVersion>8.3.0.0</FileVersion>
-    <VersionPrefix>8.3.0</VersionPrefix>
+    <AssemblyVersion>8.3.1.0</AssemblyVersion>
+    <FileVersion>8.3.1.0</FileVersion>
+    <VersionPrefix>8.3.1</VersionPrefix>
     <PackageReleaseNotes>
-      8.3.0:
-      - 同步 LiteOrm 8.3.0 版本；动态查询与 MCP 服务适配 QueryExpr、SetBranches、SetOperator 及 $query JSON 格式。
+      8.3.1:
+      - 同步 LiteOrm 8.3.1 版本；服务日志支持程序集级 ServiceLog 默认配置。
     </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
     <PackageIcon>icon.png</PackageIcon>

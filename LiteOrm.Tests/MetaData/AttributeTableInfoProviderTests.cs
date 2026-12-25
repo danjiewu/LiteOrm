@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Data.Common;
 using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
 using System.Threading.Tasks;
 
 using LiteOrm;
@@ -294,9 +297,185 @@ namespace LiteOrm.Common.UnitTests
             Assert.Throws<ArgumentNullException>(() => TableInfoProvider.Set(null!));
         }
 
+        [Fact]
+        public void GetTableDefinition_DataSourceResolvesTableOverAssembly()
+        {
+            var assembly = CreateDynamicAssembly(dataSourceName: "AsmDb");
+            var tableType = CreateDynamicEntityType(assembly, "TableDbOrder", tableDataSource: "TableDb");
+            var assemblyType = CreateDynamicEntityType(assembly, "AssemblyDbOrder", tableDataSource: null);
+            var provider = CreateProvider();
+
+            Assert.Equal("TableDb", provider.GetTableDefinition(tableType)!.DataSource);
+            Assert.Equal("AsmDb", provider.GetTableDefinition(assemblyType)!.DataSource);
+        }
+
+        [Fact]
+        public void GetTableDefinition_WithoutAssemblyDataSource_UsesNull()
+        {
+            var provider = CreateProvider();
+
+            Assert.Null(provider.GetTableDefinition(typeof(MultiForeignOrder))!.DataSource);
+            Assert.Equal(SyncTableMode.Default, provider.GetTableDefinition(typeof(MultiForeignOrder))!.SyncTable);
+        }
+
+        [Fact]
+        public void GetTableDefinition_SyncTableResolvesTableOverAssembly()
+        {
+            var assembly = CreateDynamicAssembly(syncTable: SyncTableMode.Always);
+            var tableType = CreateDynamicEntityType(assembly, "TableSyncOrder", syncTable: SyncTableMode.Never);
+            var assemblyType = CreateDynamicEntityType(assembly, "AssemblySyncOrder", syncTable: null);
+            var provider = CreateProvider();
+
+            Assert.Equal(SyncTableMode.Never, provider.GetTableDefinition(tableType)!.SyncTable);
+            Assert.Equal(SyncTableMode.Always, provider.GetTableDefinition(assemblyType)!.SyncTable);
+        }
+
+        [Fact]
+        public void GetTableDefinition_SyncTableDefaultFallsBackToAssembly()
+        {
+            var assembly = CreateDynamicAssembly(syncTable: SyncTableMode.Never);
+            var tableType = CreateDynamicEntityType(assembly, "DefaultSyncOrder", syncTable: SyncTableMode.Default);
+            var provider = CreateProvider();
+
+            Assert.Equal(SyncTableMode.Never, provider.GetTableDefinition(tableType)!.SyncTable);
+        }
+
+        [Fact]
+        public void GetTableDefinition_AutoGenerateColumnsResolvesTableOverAssembly()
+        {
+            var assembly = CreateDynamicAssembly(autoGenerateColumns: false);
+            var tableType = CreateDynamicEntityType(assembly, "StrictColumnOrder", autoGenerateColumns: null, addScalarProperty: true);
+            var explicitTrueType = CreateDynamicEntityType(assembly, "ExplicitColumnOrder", autoGenerateColumns: true, addScalarProperty: true);
+            var provider = CreateProvider();
+
+            Assert.Empty(provider.GetTableDefinition(tableType)!.Columns);
+            Assert.NotNull(provider.GetTableDefinition(explicitTrueType)!.GetColumn("Name"));
+        }
+
+        [Fact]
+        public void GetTableDefinition_AutoGenerateColumnsDefaultsToTrue()
+        {
+            var provider = CreateProvider();
+
+            Assert.NotNull(provider.GetTableDefinition(typeof(DefaultAutoColumnOrder))!.GetColumn(nameof(DefaultAutoColumnOrder.Name)));
+        }
+
         private static AttributeTableInfoProvider CreateProvider()
         {
             return new AttributeTableInfoProvider();
+        }
+
+        private sealed class DynamicAssemblyHolder
+        {
+            public AssemblyBuilder Assembly { get; }
+            public ModuleBuilder Module { get; }
+
+            public DynamicAssemblyHolder(AssemblyBuilder assembly, ModuleBuilder module)
+            {
+                Assembly = assembly;
+                Module = module;
+            }
+        }
+
+        private static DynamicAssemblyHolder CreateDynamicAssembly(
+            string? dataSourceName = null,
+            SyncTableMode syncTable = SyncTableMode.Default,
+            bool? autoGenerateColumns = null)
+        {
+            var assembly = AssemblyBuilder.DefineDynamicAssembly(
+                new AssemblyName("LiteOrmTableDefaults_" + Guid.NewGuid().ToString("N")),
+                AssemblyBuilderAccess.Run);
+            var module = assembly.DefineDynamicModule(assembly.GetName().Name!);
+            var properties = new List<PropertyInfo>();
+            var values = new List<object?>();
+            if (!string.IsNullOrWhiteSpace(dataSourceName))
+            {
+                properties.Add(typeof(DataSourceAttribute).GetProperty(nameof(DataSourceAttribute.DataSourceName))!);
+                values.Add(dataSourceName);
+            }
+            if (syncTable != SyncTableMode.Default)
+            {
+                properties.Add(typeof(DataSourceAttribute).GetProperty(nameof(DataSourceAttribute.SyncTable))!);
+                values.Add(syncTable);
+            }
+            if (autoGenerateColumns.HasValue)
+            {
+                properties.Add(typeof(DataSourceAttribute).GetProperty(nameof(DataSourceAttribute.AutoGenerateColumns))!);
+                values.Add(autoGenerateColumns.Value);
+            }
+            if (properties.Count > 0)
+            {
+                assembly.SetCustomAttribute(new CustomAttributeBuilder(
+                    typeof(DataSourceAttribute).GetConstructor(Type.EmptyTypes)!,
+                    Array.Empty<object>(),
+                    properties.ToArray(),
+                    values.ToArray()));
+            }
+            return new DynamicAssemblyHolder(assembly, module);
+        }
+
+        private static Type CreateDynamicEntityType(
+            DynamicAssemblyHolder assembly,
+            string typeName,
+            string? tableDataSource = null,
+            SyncTableMode? syncTable = null,
+            bool? autoGenerateColumns = null,
+            bool addScalarProperty = false)
+        {
+            var typeBuilder = assembly.Module.DefineType(typeName, TypeAttributes.Public | TypeAttributes.Class);
+
+            if (addScalarProperty)
+            {
+                DefineStringProperty(typeBuilder, "Name");
+            }
+
+            var properties = new List<PropertyInfo>();
+            var values = new List<object?>();
+            if (!string.IsNullOrWhiteSpace(tableDataSource))
+            {
+                properties.Add(typeof(TableAttribute).GetProperty(nameof(TableAttribute.DataSource))!);
+                values.Add(tableDataSource);
+            }
+            if (syncTable.HasValue)
+            {
+                properties.Add(typeof(TableAttribute).GetProperty(nameof(TableAttribute.SyncTable))!);
+                values.Add(syncTable.Value);
+            }
+            if (autoGenerateColumns.HasValue)
+            {
+                properties.Add(typeof(TableAttribute).GetProperty(nameof(TableAttribute.AutoGenerateColumns))!);
+                values.Add(autoGenerateColumns.Value);
+            }
+
+            typeBuilder.SetCustomAttribute(new CustomAttributeBuilder(
+                typeof(TableAttribute).GetConstructor(new[] { typeof(string) })!,
+                new object[] { typeName },
+                properties.ToArray(),
+                values.ToArray()));
+
+            return typeBuilder.CreateType()!;
+        }
+
+        private static void DefineStringProperty(TypeBuilder typeBuilder, string propertyName)
+        {
+            var field = typeBuilder.DefineField("_" + propertyName, typeof(string), FieldAttributes.Private);
+            var property = typeBuilder.DefineProperty(propertyName, PropertyAttributes.None, typeof(string), Type.EmptyTypes);
+
+            var getter = typeBuilder.DefineMethod("get_" + propertyName, MethodAttributes.Public, typeof(string), Type.EmptyTypes);
+            var getterIL = getter.GetILGenerator();
+            getterIL.Emit(OpCodes.Ldarg_0);
+            getterIL.Emit(OpCodes.Ldfld, field);
+            getterIL.Emit(OpCodes.Ret);
+
+            var setter = typeBuilder.DefineMethod("set_" + propertyName, MethodAttributes.Public, typeof(void), new[] { typeof(string) });
+            var setterIL = setter.GetILGenerator();
+            setterIL.Emit(OpCodes.Ldarg_0);
+            setterIL.Emit(OpCodes.Ldarg_1);
+            setterIL.Emit(OpCodes.Stfld, field);
+            setterIL.Emit(OpCodes.Ret);
+
+            property.SetGetMethod(getter);
+            property.SetSetMethod(setter);
         }
 
         /// <summary>

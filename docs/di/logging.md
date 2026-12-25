@@ -71,6 +71,9 @@ builder.Host.RegisterLiteOrm(options =>
 - 方法
 - 类
 - 接口
+- 程序集（作为该程序集内服务方法的默认日志配置）
+
+解析优先级：方法 > 类/接口 > 程序集 > 默认（`Information` / `Full`）。
 
 它有两个关键参数：
 
@@ -105,6 +108,14 @@ public interface IOrderService
 ```
 
 这个写法适合开发期排查“调用了什么、参数是什么”，但又不想输出完整返回值。
+
+也可以在程序集级别声明默认日志策略，作为该程序集内未单独配置日志的服务方法的默认值：
+
+```csharp
+[assembly: ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Args)]
+```
+
+方法或类/接口上的 `[ServiceLog]` 仍会覆盖程序集级默认值。
 
 ### 3.3 在单个方法上覆盖日志策略
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## v8.3.1 (2026-12-25)
+
+### New Features and Improvements
+
+- **Assembly-level table defaults** (`LiteOrm.Common` / `LiteOrm.Generators`): `DataSourceAttribute` can be applied to assemblies with `DataSourceName`, `SyncTable`, and `AutoGenerateColumns`, providing defaults for entities in the assembly when `[Table]` does not set them explicitly. It only overrides table attributes and does not define connection strings, providers, pooling, or other data-source configuration. Priority: entity `[Table]` > assembly `[assembly: DataSource]` > global defaults; runtime metadata, source generation, and startup table sync stay consistent.
+- **Assembly-level service log defaults** (`LiteOrm.Common`): `ServiceLogAttribute` can be applied to an assembly; priority: method > class/interface > assembly > default.
+
+***
+
 ## v8.3.0 (2026-12-23)
 
 ### Breaking Changes

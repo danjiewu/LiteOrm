@@ -169,9 +169,9 @@ public class UserView : User
 | Parameter | Description |
 |-----------|-------------|
 | `Name` | Database table name, supports placeholder for sharding. |
-| `DataSource` | Specifies the data source for the current entity. |
-| `SyncTable` | Entity-level table-structure sync mode, enum `SyncTableMode` (`Default` / `Never` / `Always`), defaults to `Default`. `Never`/`Always` overrides the data-source-level `SyncTable` config. |
-| `AutoGenerateColumns` | Whether to auto-generate columns for properties without a `[Column]`, defaults to `true`. When set to `false`, only properties explicitly marked with `[Column]` are mapped as columns and unmarked ones are ignored; `[ForeignColumn]` is unaffected. |
+| `DataSource` | Specifies the data source for the current entity. When unset, falls back to `DataSourceName` on the assembly-level `[assembly: DataSource]`, and then to the default data source; priority: `[Table]` > assembly > default data source. |
+| `SyncTable` | Entity-level table-structure sync mode, enum `SyncTableMode` (`Default` / `Never` / `Always`), defaults to `Default`. `Never`/`Always` overrides the data-source-level `SyncTable` config; with `Default`, it falls back to the assembly-level `[assembly: DataSource(SyncTable = ...)]`. |
+| `AutoGenerateColumns` | Whether to auto-generate columns for properties without a `[Column]`, defaults to `true`. When set to `false`, only properties explicitly marked with `[Column]` are mapped as columns and unmarked ones are ignored; `[ForeignColumn]` is unaffected. When not explicitly set, it falls back to the assembly-level `[assembly: DataSource(AutoGenerateColumns = ...)]`. |
 
 ```csharp
 [Table("Logs", SyncTable = SyncTableMode.Always)] // Always auto-create, even when the data source has SyncTable=false
@@ -181,7 +181,7 @@ public class Log { ... }
 public class Legacy { ... }
 ```
 
-> `SyncTable` decision priority: `OnTableSyncing` event > `[Table(SyncTable = ...)]` (`Never`/`Always`) > pool-level `SyncTable`.
+> `SyncTable` decision priority: `OnTableSyncing` event > `[Table(SyncTable = ...)]` (`Never`/`Always`) > assembly-level `[assembly: DataSource(SyncTable = ...)]` > pool-level `SyncTable`.
 
 ## 3. Service definitions
 
@@ -409,7 +409,12 @@ public class Order : ObjectBase, IArged
 ```csharp
 [Table("Users", DataSource = "Secondary")]
 public class User : ObjectBase { ... }
+
+// Assembly-level defaults (only overrides Table attributes; does not define connection strings, providers, pooling, etc.)
+[assembly: DataSource("Secondary", SyncTable = SyncTableMode.Never, AutoGenerateColumns = false)]
 ```
+
+Priority: entity `[Table]` > assembly `[assembly: DataSource]` > global defaults.
 
 ### Custom DAO / service
 
@@ -947,7 +952,7 @@ SqlBuilder.Instance.RegisterDbValueConverter<SqlBuilder, string, OrderSettings>(
 
 ## 15. Logging, service authorization and remote services
 
-- Logging: built on `Microsoft.Extensions.Logging`. `[ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Full)]` can mark a method, class or interface; interfaces such as `IEntityServiceAsync<T>` default to Debug; slow-SQL logs are emitted by `DbCommandProxy` per statement, with the threshold configured via the data-source `SlowQueryThreshold`.
+- Logging: built on `Microsoft.Extensions.Logging`. `[ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Full)]` can mark a method, class, interface or assembly (priority: method > class/interface > assembly > default); interfaces such as `IEntityServiceAsync<T>` default to Debug; slow-SQL logs are emitted by `DbCommandProxy` per statement, with the threshold configured via the data-source `SlowQueryThreshold`.
 - Service authorization: `[ServicePermission]` (authenticated), `[ServicePermission(AllowRoles = "Admin, Manager")]`, `[ServicePermission(true)]` (anonymous). Roles apply only after `IUserContext` (`IPrincipal UserPrincipal`) is registered; without it everything is allowed; failures throw `ServicePermissionException`. Requires the AOP from `RegisterLiteOrm()`.
 - Remote services: both sides share a `[Service]` interface; the server calls `builder.Services.AddRemoteServer()`, the client uses `AddRemoteService<T>()` (or `AddRemoteServiceFactory<TFactory>()`) plus `RemoteServiceUri`. Signatures and call sites stay identical to local calls.
 

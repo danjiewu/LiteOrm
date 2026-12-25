@@ -93,8 +93,10 @@ namespace LiteOrm.Service
         /// <param name="serviceType">服务类型（接口或实现类型），用于查找类型级权限声明；可为 null。</param>
         public static void LoadFrom(this ServiceDescription desc, MethodInfo method, Type? serviceType)
         {
-            // 日志特性
+            // 日志特性（方法 → 声明类型 → 程序集默认值）
             var logAtt = GetServiceAttribute<ServiceLogAttribute>(method);
+            if (logAtt is null && method.DeclaringType is not null)
+                logAtt = method.DeclaringType.Assembly.GetCustomAttribute<ServiceLogAttribute>();
             if (logAtt is not null)
             {
                 desc.LogFormat = logAtt.LogFormat;

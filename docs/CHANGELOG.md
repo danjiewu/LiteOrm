@@ -1,5 +1,14 @@
 # 变更日志 (Changelog)
 
+## v8.3.1 (2026-12-25)
+
+### 新特性与改进
+
+- **程序集级表默认值**（`LiteOrm.Common` / `LiteOrm.Generators`）：`DataSourceAttribute` 支持标注在程序集上，属性为 `DataSourceName`、`SyncTable`、`AutoGenerateColumns`，作为程序集内实体 `[Table]` 未显式设置时的默认值，仅覆盖表属性，不定义连接串、Provider、连接池等数据源配置。优先级：实体 `[Table]` > 程序集 `[assembly: DataSource]` > 全局默认；运行时元数据、源生成与启动表同步保持一致。
+- **程序集级服务日志默认值**（`LiteOrm.Common`）：`ServiceLogAttribute` 支持标注在程序集上，优先级：方法 > 类/接口 > 程序集 > 默认。
+
+***
+
 ## v8.3.0 (2026-12-23)
 
 ### 破坏性变更

@@ -38,9 +38,9 @@ public class User
 | Parameter | Description |
 |-----------|-------------|
 | `Name` | Database table name, supports placeholder for sharding. |
-| `DataSource` | Specifies the data source for the current entity. |
-| `SyncTable` | Entity-level table-structure sync mode, enum `SyncTableMode` (`Default` / `Never` / `Always`), defaults to `Default`. When set to `Never` or `Always`, it overrides the data-source-level `SyncTable` config. |
-| `AutoGenerateColumns` | Whether to auto-generate columns for properties without a `[Column]`, defaults to `true`. When set to `false`, only properties explicitly marked with `[Column]` are mapped as columns, and unmarked ones are ignored. |
+| `DataSource` | Specifies the data source for the current entity. When unset, falls back to `DataSourceName` on the assembly-level `[assembly: DataSource]`, and then to the default data source; priority: `[Table]` > assembly > default data source. |
+| `SyncTable` | Entity-level table-structure sync mode, enum `SyncTableMode` (`Default` / `Never` / `Always`), defaults to `Default`. When set to `Never` or `Always`, it overrides the data-source-level `SyncTable` config; with `Default`, it falls back to the assembly-level `[assembly: DataSource(SyncTable = ...)]`, and then to the data-source-level config. |
+| `AutoGenerateColumns` | Whether to auto-generate columns for properties without a `[Column]`, defaults to `true`. When set to `false`, only properties explicitly marked with `[Column]` are mapped as columns, and unmarked ones are ignored. When not explicitly set, it falls back to the assembly-level `[assembly: DataSource(AutoGenerateColumns = ...)]`, and then to `true`. |
 
 ## `[Column]` Attribute
 
@@ -299,6 +299,24 @@ public class Order
 ```
 
 This way, all default read/write operations for this entity will use the `OrderDb` data source.
+
+You can also declare a default data source at the assembly level, used when entities in that assembly do not explicitly set `DataSource`:
+
+```csharp
+[assembly: DataSource("OrderDb")]
+```
+
+The assembly-level `DataSourceAttribute` can also provide defaults for `SyncTable` and `AutoGenerateColumns`. It only overrides the corresponding `TableAttribute` properties and does not define connection strings, providers, pooling, or other data-source configuration:
+
+```csharp
+[assembly: DataSource("OrderDb", SyncTable = SyncTableMode.Never, AutoGenerateColumns = false)]
+```
+
+Resolution priority:
+
+- `DataSource`: `[Table(DataSource = ...)]` > `[assembly: DataSource("...")]` > default data source.
+- `SyncTable`: `[Table(SyncTable = ...)]` (not `Default`) > `[assembly: DataSource(SyncTable = ...)]` (not `Default`) > data-source-level `SyncTable`.
+- `AutoGenerateColumns`: `[Table(AutoGenerateColumns = ...)]` (explicitly set) > `[assembly: DataSource(AutoGenerateColumns = ...)]` > `true`.
 
 ## Sharding Parameters and `IArged`
 

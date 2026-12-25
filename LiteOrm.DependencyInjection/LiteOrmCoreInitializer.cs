@@ -116,22 +116,31 @@ namespace LiteOrm
                     return ex.Types.OfType<Type>();
                 }
             })
-            // 标记为永不同步（TableAttribute.SyncTable = Never）的类型直接排除：
+            // 标记为永不同步（实体 TableAttribute.SyncTable 或程序集级 DataSourceAttribute.SyncTable 为 Never）的类型直接排除：
             .Where(t =>
             {
                 var tableAttribute = t.GetCustomAttribute<TableAttribute>();
-                return !t.IsAbstract && tableAttribute != null && tableAttribute.SyncTable != SyncTableMode.Never;
+                if (t.IsAbstract || tableAttribute == null) return false;
+                var assemblyAttribute = t.Assembly.GetCustomAttribute<DataSourceAttribute>();
+                var syncTable = tableAttribute.SyncTable != SyncTableMode.Default
+                    ? tableAttribute.SyncTable
+                    : (assemblyAttribute?.SyncTable ?? SyncTableMode.Default);
+                return syncTable != SyncTableMode.Never;
             })
             .ToList();
 
             tableTypes = tableTypes.Where(t => !typeof(IArged).IsAssignableFrom(t)).ToList();
 
 
-            // 按数据源名称对实体类型进行分组  
+            // 按数据源名称对实体类型进行分组（Table.DataSource > Assembly DataSourceAttribute.DataSourceName > 默认数据源）
             var tableGroupsByDataSource = tableTypes.GroupBy(t =>
             {
                 var attr = t.GetCustomAttribute<TableAttribute>();
-                return attr!.DataSource ?? _dataSourceProvider.DefaultDataSourceName;
+                if (!string.IsNullOrWhiteSpace(attr?.DataSource)) return attr!.DataSource;
+                var assemblyAttr = t.Assembly.GetCustomAttribute<DataSourceAttribute>();
+                return !string.IsNullOrWhiteSpace(assemblyAttr?.DataSourceName)
+                    ? assemblyAttr!.DataSourceName
+                    : _dataSourceProvider.DefaultDataSourceName;
             }).ToList();
 
             // 预注册读取器：必须等待完成。原先的 fire-and-forget 会越过 StartAsync 继续运行，

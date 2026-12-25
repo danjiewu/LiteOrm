@@ -121,7 +121,7 @@
 
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `Name` | `string` | 必填 | 数据源名称，用于 `[Table(DataSource = "...")]` 绑定。 |
+| `Name` | `string` | 必填 | 数据源名称，用于 `[Table(DataSource = "...")]` 或程序集级 `[assembly: DataSource("...")]` 绑定。 |
 | `ConnectionString` | `string` | 必填 | 数据库连接字符串。 |
 | `Provider` | `string` | 必填 | 连接类型全名，格式为 `TypeName, AssemblyName`。加载配置时立即解析为 `DataSourceConfig.ProviderType`（`Type`），解析失败直接抛 `TypeLoadException`。 |
 | `SqlBuilder` | `string` | `null` | 自定义 SQL 构建器类型全名，加载时解析为 `DataSourceConfig.SqlBuilderType`（`Type`），不填则使用默认构建器。 |
@@ -130,7 +130,7 @@
 | `MaxPoolSize` | `int` | `100` | 最大并发连接数上限。 |
 | `ParamCountLimit` | `int` | `1000` | 单条 SQL 参数数量限制，防止参数过多导致数据库不支持。 |
 | `SlowQueryThreshold` | `TimeSpan` | `00:00:03` | 慢SQL阈值，单条 SQL 执行耗时超过该值时输出 `<SlowSQL>` 日志；为 `00:00:00` 时不捕获慢SQL。 |
-| `SyncTable` | `bool` | `false` | 是否自动同步建表，生产环境建议关闭。连接池级默认值，可被 `[Table(SyncTable = ...)]` 实体级配置或 `DatabaseSync.OnTableSyncing` 事件覆盖。 |
+| `SyncTable` | `bool` | `false` | 是否自动同步建表，生产环境建议关闭。连接池级默认值，可被 `[Table(SyncTable = ...)]` 实体级配置、程序集级 `[assembly: DataSource(SyncTable = ...)]` 或 `DatabaseSync.OnTableSyncing` 事件覆盖。 |
 | `ReadOnlyConfigs` | `array` | `[]` | 只读库配置列表，用于读写分离。 |
 
 ### 实体级同步覆盖（`[Table(SyncTable = ...)]`）
@@ -153,9 +153,15 @@ public class Log { ... }
 public class Legacy { ... }
 ```
 
+也可通过程序集级 `[assembly: DataSource]` 为整个程序集声明默认同步模式（实体显式设置优先）：
+
+```csharp
+[assembly: DataSource("main", SyncTable = SyncTableMode.Never)]
+```
+
 ### 动态同步判定（`OnTableSyncing` 事件）
 
-`SyncTable` 判定的优先级从高到低依次为：`OnTableSyncing` 事件订阅者 > `[Table(SyncTable = ...)]` 实体级配置（`Never` / `Always`）> 连接池级 `SyncTable`。若仍需更动态的控制（例如基于运行时条件），可订阅 `DAOContextPool.DatabaseSync` 的 `OnTableSyncing` 事件：
+`SyncTable` 判定的优先级从高到低依次为：`OnTableSyncing` 事件订阅者 > `[Table(SyncTable = ...)]` 实体级配置（`Never` / `Always`）> 程序集级 `[assembly: DataSource(SyncTable = ...)]`（`Never` / `Always`）> 连接池级 `SyncTable`。若仍需更动态的控制（例如基于运行时条件），可订阅 `DAOContextPool.DatabaseSync` 的 `OnTableSyncing` 事件：
 
 ```csharp
 // poolFactory 从容器解析：var poolFactory = provider.GetRequiredService<DAOContextPoolFactory>();

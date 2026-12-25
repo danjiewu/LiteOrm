@@ -121,7 +121,7 @@ This page is a complete reference for LiteOrm configuration fields, defaults, re
 
 | Field | Type | Default | Notes |
 |------|------|---------|-------|
-| `Name` | `string` | Required | data source name, used by `[Table(DataSource = "...")]` |
+| `Name` | `string` | Required | data source name, used by `[Table(DataSource = "...")]` or assembly-level `[assembly: DataSource("...")]` |
 | `ConnectionString` | `string` | Required | database connection string |
 | `Provider` | `string` | Required | fully qualified connection type, format: `TypeName, AssemblyName`. Resolved to `DataSourceConfig.ProviderType` (`Type`) immediately when the configuration is loaded; a failure throws `TypeLoadException`. |
 | `SqlBuilder` | `string` | `null` | custom SQL builder type; resolved to `DataSourceConfig.SqlBuilderType` (`Type`) on load; uses default if not set |
@@ -130,7 +130,7 @@ This page is a complete reference for LiteOrm configuration fields, defaults, re
 | `MaxPoolSize` | `int` | `100` | maximum concurrent connections |
 | `ParamCountLimit` | `int` | `1000` | parameter-count limit per SQL statement |
 | `SlowQueryThreshold` | `TimeSpan` | `00:00:03` | slow-SQL threshold; a single statement slower than this emits a `<SlowSQL>` log entry; `00:00:00` disables slow-SQL logging |
-| `SyncTable` | `bool` | `false` | whether to auto-sync table creation, disable in production. Pool-level default; can be overridden per entity type via the `[Table(SyncTable = ...)]` attribute or the `DatabaseSync.OnTableSyncing` event. |
+| `SyncTable` | `bool` | `false` | whether to auto-sync table creation, disable in production. Pool-level default; can be overridden per entity type via `[Table(SyncTable = ...)]`, per assembly via `[assembly: DataSource(SyncTable = ...)]`, or via the `DatabaseSync.OnTableSyncing` event. |
 | `ReadOnlyConfigs` | `array` | `[]` | read-only replica configuration list |
 
 ### Entity-Level Sync Override (`[Table(SyncTable = ...)]`)
@@ -153,9 +153,15 @@ public class Log { ... }
 public class Legacy { ... }
 ```
 
+You can also declare a default sync mode for the whole assembly via `[assembly: DataSource]` (an explicit entity setting wins):
+
+```csharp
+[assembly: DataSource("main", SyncTable = SyncTableMode.Never)]
+```
+
 ### Dynamic Sync Decision (`OnTableSyncing` Event)
 
-The `SyncTable` decision priority, from highest to lowest, is: `OnTableSyncing` event subscribers > `[Table(SyncTable = ...)]` entity-level config (`Never` / `Always`) > pool-level `SyncTable`. If you need more dynamic control (e.g. based on runtime conditions), subscribe to the `OnTableSyncing` event on `DAOContextPool.DatabaseSync`:
+The `SyncTable` decision priority, from highest to lowest, is: `OnTableSyncing` event subscribers > `[Table(SyncTable = ...)]` entity-level config (`Never` / `Always`) > assembly-level `[assembly: DataSource(SyncTable = ...)]` (`Never` / `Always`) > pool-level `SyncTable`. If you need more dynamic control (e.g. based on runtime conditions), subscribe to the `OnTableSyncing` event on `DAOContextPool.DatabaseSync`:
 
 ```csharp
 // Resolve poolFactory from the container: var poolFactory = provider.GetRequiredService<DAOContextPoolFactory>();

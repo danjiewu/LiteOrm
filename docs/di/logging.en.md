@@ -71,6 +71,9 @@ builder.Host.RegisterLiteOrm(options =>
 - methods
 - classes
 - interfaces
+- assemblies (as the default log configuration for service methods in that assembly)
+
+Resolution priority: method > class/interface > assembly > default (`Information` / `Full`).
 
 Its two main settings are:
 
@@ -105,6 +108,14 @@ public interface IOrderService
 ```
 
 This works well during development when you want to see what gets called and with which inputs, but do not want full return bodies.
+
+You can also declare a default logging policy at the assembly level, used by service methods in that assembly without their own log configuration:
+
+```csharp
+[assembly: ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Args)]
+```
+
+`[ServiceLog]` on a method or class/interface still overrides the assembly-level default.
 
 ### 3.3 Override logging for one method
 

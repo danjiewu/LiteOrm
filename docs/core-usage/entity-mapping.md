@@ -38,9 +38,9 @@ public class User
 | 参数 | 说明 |
 | --- | --- |
 | `Name` | 数据库表名，支持占位符分表。 |
-| `DataSource` | 指定当前实体所属数据源。 |
-| `SyncTable` | 实体级表结构同步模式，枚举 `SyncTableMode`（`Default` / `Never` / `Always`），默认 `Default`。设为 `Never` 或 `Always` 时将覆盖数据源级别的 `SyncTable` 配置。 |
-| `AutoGenerateColumns` | 是否为未标注 `[Column]` 的属性自动生成列，默认 `true`。设为 `false` 时只有显式标注 `[Column]` 的属性才映射为列，未标注的一律忽略。 |
+| `DataSource` | 指定当前实体所属数据源。未设置时回退到程序集级 `[assembly: DataSource]` 的 `DataSourceName`，仍未设置则使用默认数据源；优先级：`[Table]` > 程序集 > 默认数据源。 |
+| `SyncTable` | 实体级表结构同步模式，枚举 `SyncTableMode`（`Default` / `Never` / `Always`），默认 `Default`。设为 `Never` 或 `Always` 时将覆盖数据源级别的 `SyncTable` 配置；为 `Default` 时回退到程序集级 `[assembly: DataSource(SyncTable = ...)]`，仍未设置则沿用数据源级别配置。 |
+| `AutoGenerateColumns` | 是否为未标注 `[Column]` 的属性自动生成列，默认 `true`。设为 `false` 时只有显式标注 `[Column]` 的属性才映射为列，未标注的一律忽略。未显式设置时回退到程序集级 `[assembly: DataSource(AutoGenerateColumns = ...)]`，仍未设置则为 `true`。 |
 
 ## `[Column]` 特性
 
@@ -299,6 +299,24 @@ public class Order
 ```
 
 这样该实体的默认读写都会走 `OrderDb` 数据源。
+
+也可以在整个程序集上声明默认数据源，作为该程序集内实体未显式设置 `DataSource` 时的默认值：
+
+```csharp
+[assembly: DataSource("OrderDb")]
+```
+
+程序集级 `DataSourceAttribute` 还可同时提供 `SyncTable` 与 `AutoGenerateColumns` 的默认值；它仅用于覆盖 `TableAttribute` 对应属性，不定义连接串、Provider、连接池等数据源配置：
+
+```csharp
+[assembly: DataSource("OrderDb", SyncTable = SyncTableMode.Never, AutoGenerateColumns = false)]
+```
+
+解析优先级：
+
+- `DataSource`：`[Table(DataSource = ...)]` > `[assembly: DataSource("...")]` > 默认数据源。
+- `SyncTable`：`[Table(SyncTable = ...)]`（非 `Default`） > `[assembly: DataSource(SyncTable = ...)]`（非 `Default`） > 数据源级 `SyncTable`。
+- `AutoGenerateColumns`：`[Table(AutoGenerateColumns = ...)]`（显式设置） > `[assembly: DataSource(AutoGenerateColumns = ...)]` > `true`。
 
 ## 分表参数与 `IArged`
 

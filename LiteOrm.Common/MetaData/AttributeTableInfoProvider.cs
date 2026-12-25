@@ -134,8 +134,18 @@ namespace LiteOrm
             string? tableName = tableAttribute.TableName;
             if (String.IsNullOrEmpty(tableName)) tableName = objectType.Name;
 
+            DataSourceAttribute? assemblyAttribute = objectType.Assembly.GetCustomAttribute<DataSourceAttribute>();
+            string? dataSource = !string.IsNullOrWhiteSpace(tableAttribute.DataSource)
+                ? tableAttribute.DataSource
+                : (string.IsNullOrWhiteSpace(assemblyAttribute?.DataSourceName) ? null : assemblyAttribute!.DataSourceName);
+            SyncTableMode syncTable = tableAttribute.SyncTable != SyncTableMode.Default
+                ? tableAttribute.SyncTable
+                : (assemblyAttribute?.SyncTable ?? SyncTableMode.Default);
+            bool autoGenerateColumns = tableAttribute.IsAutoGenerateColumnsSet
+                ? tableAttribute.AutoGenerateColumns
+                : (assemblyAttribute?.AutoGenerateColumns ?? true);
+
             List<ColumnDefinition> columns = new List<ColumnDefinition>();
-            bool autoGenerateColumns = tableAttribute.AutoGenerateColumns;
 
             var properties = objectType.GetProperties(BindingFlags.Public | BindingFlags.Instance).ToList().SortProperty() ?? new List<PropertyInfo>();
             foreach (PropertyInfo property in properties)
@@ -159,8 +169,8 @@ namespace LiteOrm
             return new TableDefinition(objectType, columns)
             {
                 Name = tableName ?? objectType.Name,
-                DataSource = tableAttribute.DataSource,
-                SyncTable = tableAttribute.SyncTable,
+                DataSource = dataSource,
+                SyncTable = syncTable,
                 ConstFilter = MetaDataHelper.BuildConstFilter(columns),
                 Indexes = MetaDataHelper.BuildIndexDefinitions(columns, indexInfos, tableName ?? objectType.Name)
             };
