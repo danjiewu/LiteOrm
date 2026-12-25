@@ -89,11 +89,11 @@ stdio 代理常用启动参数：
 
 | 工具 | 必填 | 可选 | 返回 |
 |------|------|------|------|
-| `liteorm_list_entities` | 无 | `keyword`, `dataSource` | 按基础实体聚合的 `entities[]`（每基础实体一行）：`entityType`、`viewType`、`fullName`、`description`、`tableName`、`dataSource`、`columnCount`、`primaryKeyColumns`；元数据读取失败被跳过的实体记录在 `skipped[]`（`entityType`/`reason`） |
-| `liteorm_describe_entity` | `entity` | 无 | 实体结构（存在对应 `viewType` 时列与关联表优先基于视图解析）：`entityType`、`viewType`、`fullName`、`description`、`tableName`、`dataSource`、`columns[]`（含 `description`）、`primaryKeyColumns`、`identityColumn`、`timestampColumn`、`insertableColumns`、`updatableColumns`、`joins[]`、`indexes[]`（`name`、`columns[]`、`isUnique`）等 |
+| `liteorm_list_entities` | 无 | `keyword`, `dataSource` | 按基础实体聚合的 `entities[]`（每基础实体一行）：`entityType`、`viewType`、`fullName`、`description`、`displayName`、`tableName`、`dataSource`、`columnCount`、`primaryKeyColumns`；元数据读取失败被跳过的实体记录在 `skipped[]`（`entityType`/`reason`） |
+| `liteorm_describe_entity` | `entity` | 无 | 实体结构（存在对应 `viewType` 时列与关联表优先基于视图解析）：`entityType`、`viewType`、`fullName`、`description`、`displayName`、`tableName`、`dataSource`、`columns[]`（含 `description`、`displayName`）、`primaryKeyColumns`、`identityColumn`、`timestampColumn`、`insertableColumns`、`updatableColumns`、`joins[]`、`indexes[]`（`name`、`columns[]`、`isUnique`）等 |
 | `liteorm_describe_entity_relations` | `entity` | 无 | 实体正向/反向表关联图：`entityType`、`viewType`、`forward[]`、`reverse[]`，每条边含 `sourceEntity`、`targetEntity`、`keyPairs[]`（`sourcePropertyName`/`targetPropertyName`） |
-| `liteorm_list_services` | 无 | `keyword` | `services[]`：`name`、`fullName`、`description`、`methodCount`、`allowAnonymous`、`allowRoles` |
-| `liteorm_describe_service` | `service` | 无 | 服务结构：`name`、`fullName`、`description`、`isGeneric`、`allowAnonymous`、`allowRoles`、`methods[]`（`name`、`declaredName`、`returnType`、`description`、`isAsync`、`parameters[]` 含 `name`/`type`/`description`/`hasOutArgument`/`isCancellationToken`） |
+| `liteorm_list_services` | 无 | `keyword` | `services[]`：`name`、`fullName`、`description`、`displayName`、`methodCount`、`allowAnonymous`、`allowRoles` |
+| `liteorm_describe_service` | `service` | 无 | 服务结构：`name`、`fullName`、`description`、`displayName`、`isGeneric`、`allowAnonymous`、`allowRoles`、`methods[]`（`name`、`declaredName`、`returnType`、`description`、`displayName`、`isAsync`、`parameters[]` 含 `name`/`type`/`description`/`displayName`/`hasOutArgument`/`isCancellationToken`） |
 | `liteorm_list_skills` | 无 | 无 | `skills[]`：`name`、`title`、`description`、`mimeType`；内置基础技能 `liteorm-basic` |
 | `liteorm_get_skill` | `name` | 无 | `name`、`title`、`description`、`mimeType`、`content`（技能文本内容） |
 
@@ -116,6 +116,7 @@ stdio 代理常用启动参数：
       "viewType": "OrderView",
       "fullName": "MyApp.Models.Order",
       "description": "订单",
+      "displayName": "订单",
       "tableName": "Orders",
       "dataSource": "Main",
       "columnCount": 8,
@@ -140,9 +141,10 @@ stdio 代理常用启动参数：
 关键字段：
 - `entityType` / `viewType`：基础实体类型短名与对应视图类型短名；`entity` 入参可传 `entityType`、`viewType` 或类型全名，查询类工具优先使用 `viewType`；`fullName` 为实际解析出的 schema 类型全名（存在视图时为视图类型全名）。注意：`$table` / `$update.$table` 可省略并默认使用 `entity` 对应类型；显式指定时应使用 `liteorm_list_entities` 返回的基础实体 `fullName`，不要使用此处的视图 `fullName`。
 - `description`：实体描述（来自实体类型上的 `System.ComponentModel.DescriptionAttribute`；列、关联表、服务、方法、参数也有对应 `description`，未声明时为 `null`）。
+- `displayName`：实体显示名称（来自 `System.ComponentModel.DisplayNameAttribute`；列、关联表、服务、方法、参数也有对应 `displayName` 字段，未声明或特性不适用时为 `null`）。
 - `syncTable` / `hasConstFilter`：表结构同步模式与是否定义固定筛选。
-- `columns[]`：`propertyName`（Expr 中 `#` 必须用它）、`columnName`、`propertyType`、`description`、`dbType`、`mode`、`isPrimaryKey`、`isIdentity`、`isComputed`、`isTimestamp`、`isIndex`、`isUnique`、`allowNull`、`length`、`defaultValue`、`hasExpression`、`hasConstantFilter`。
-- `joins[]`：已使用的关联表，含 `alias`、`tableName`、`entity`、`description`、`joinType`。
+- `columns[]`：`propertyName`（Expr 中 `#` 必须用它）、`columnName`、`propertyType`、`description`、`displayName`、`dbType`、`mode`、`isPrimaryKey`、`isIdentity`、`isComputed`、`isTimestamp`、`isIndex`、`isUnique`、`allowNull`、`length`、`defaultValue`、`hasExpression`、`hasConstantFilter`。
+- `joins[]`：已使用的关联表，含 `alias`、`tableName`、`entity`、`description`、`displayName`、`joinType`。
 - 写操作参考 `insertableColumns` / `updatableColumns` / `identityColumn` / `timestampColumn`；不要写入未列出的列（计算列、只读列）。
 
 **`liteorm_describe_entity_relations` 调用：**
@@ -173,7 +175,7 @@ stdio 代理常用启动参数：
 ```
 
 - `liteorm_list_services` 只列出非泛型定义的服务接口；`name` 为 `[Service].Name`（未配置时为接口名，与远程调用服务名一致），`keyword` 不区分大小写匹配接口类型名与 `fullName`（若 `[Service].Name` 与接口名不同，不会按该别名匹配）；`allowAnonymous`/`allowRoles` 反映权限配置。目录可能受服务端 `ServiceFilter` 筛选。
-- `liteorm_describe_service` 的 `service` 支持非泛型短名/全名、`[Service].Name` 别名，以及 `IEntityViewService<Order>` 这样的泛型形式；返回 `name`、`fullName`、`description`、`isGeneric`、`allowAnonymous`、`allowRoles`、`methods[]`。`methods[]` 含 `name`（`[ServiceMethod].MethodName` 或方法名，即调用名）、`declaredName`（声明方法名）、`returnType`、`description`、`isAsync`、`parameters[]`；参数含 `name`、`type`、`description`、`hasOutArgument`、`isCancellationToken`。标注 `[ServiceMethod(IsService=false)]` 的方法不会暴露。调用服务方法使用 `liteorm_service_invoke`（见 2.5）；泛型方法在 `method` 中写成 `Method<Type,...>` 形式。
+- `liteorm_describe_service` 的 `service` 支持非泛型短名/全名、`[Service].Name` 别名，以及 `IEntityViewService<Order>` 这样的泛型形式；返回 `name`、`fullName`、`description`、`displayName`、`isGeneric`、`allowAnonymous`、`allowRoles`、`methods[]`。`methods[]` 含 `name`（`[ServiceMethod].MethodName` 或方法名，即调用名）、`declaredName`（声明方法名）、`returnType`、`description`、`displayName`、`isAsync`、`parameters[]`；参数含 `name`、`type`、`description`、`displayName`、`hasOutArgument`、`isCancellationToken`。标注 `[ServiceMethod(IsService=false)]` 的方法不会暴露。调用服务方法使用 `liteorm_service_invoke`（见 2.5）；泛型方法在 `method` 中写成 `Method<Type,...>` 形式。
 
 ### 2.2 Expr 校验
 

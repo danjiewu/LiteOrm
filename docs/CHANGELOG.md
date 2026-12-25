@@ -6,6 +6,7 @@
 
 - **程序集级表默认值**（`LiteOrm.Common` / `LiteOrm.Generators`）：`DataSourceAttribute` 支持标注在程序集上，属性为 `DataSourceName`、`SyncTable`、`AutoGenerateColumns`，作为程序集内实体 `[Table]` 未显式设置时的默认值，仅覆盖表属性，不定义连接串、Provider、连接池等数据源配置。优先级：实体 `[Table]` > 程序集 `[assembly: DataSource]` > 全局默认；运行时元数据、源生成与启动表同步保持一致。
 - **程序集级服务日志默认值**（`LiteOrm.Common`）：`ServiceLogAttribute` 支持标注在程序集上，优先级：方法 > 类/接口 > 程序集 > 默认。
+- **MCP 元数据显示名称**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：实体、列、关联表、服务、方法与参数元数据新增 `displayName` 字段，读取 `[DisplayName]` 特性。
 
 ***
 

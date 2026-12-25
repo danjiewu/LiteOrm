@@ -11,14 +11,17 @@ namespace LiteOrm.Tests.Models
     /// </summary>
     [Table("SqliteTestUsers")]
     [Description("SQLite 测试用户")]
+    [DisplayName("SQLite 测试用户显示名")]
     public class SqliteTestUser
     {
         [Column("Id", IsPrimaryKey = true, IsIdentity = true)]
         [Description("主键")]
+        [DisplayName("主键显示名")]
         public int Id { get; set; }
 
         [Column("Name")]
         [Description("用户名称")]
+        [DisplayName("用户名称显示名")]
         public string? Name { get; set; }
 
         [Column("Age")]

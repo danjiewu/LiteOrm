@@ -242,7 +242,7 @@ namespace LiteOrm.Mcp
             yield return new LiteOrmMcpToolDefinition
             {
                 Name = "liteorm_list_entities",
-                Description = "List the LiteOrm entity catalog (one row per base entity marked with [Table], aggregating entities with `View`-suffixed view types). Each item includes entityType (canonical name used as the 'entity' argument; writes use it), viewType (corresponding view type preferred by queries, or null if none), fullName, description, table name, data source, column count, and primary key. The 'entity' argument in other tools accepts both entityType and viewType.",
+                Description = "List the LiteOrm entity catalog (one row per base entity marked with [Table], aggregating entities with `View`-suffixed view types). Each item includes entityType (canonical name used as the 'entity' argument; writes use it), viewType (corresponding view type preferred by queries, or null if none), fullName, description, displayName, table name, data source, column count, and primary key. The 'entity' argument in other tools accepts both entityType and viewType.",
                 InputSchema = Schema(
                     ("keyword", Str("Case-insensitive filter by entity name, view name, full name, or table name"), false),
                     ("dataSource", Str("Exact data source name filter"), false)),
@@ -256,7 +256,7 @@ namespace LiteOrm.Mcp
             yield return new LiteOrmMcpToolDefinition
             {
                 Name = "liteorm_describe_entity",
-                Description = "Describe an entity's table schema: entityType, viewType (schema and queries prefer the corresponding view type when present), fullName (of the resolved schema type), description, columns (property/column name, description, type, primary key, identity, computed, timestamp, nullable, length, index), insertable/updatable columns, primary key, joined tables with descriptions, and table-level indexes (name, database column names, uniqueness). Use liteorm_describe_entity_relations to inspect the full forward/reverse relationship graph.",
+                Description = "Describe an entity's table schema: entityType, viewType (schema and queries prefer the corresponding view type when present), fullName (of the resolved schema type), description, displayName, columns (property/column name, description, displayName, type, primary key, identity, computed, timestamp, nullable, length, index), insertable/updatable columns, primary key, joined tables with descriptions/displayNames, and table-level indexes (name, database column names, uniqueness). Use liteorm_describe_entity_relations to inspect the full forward/reverse relationship graph.",
                 InputSchema = Schema(("entity", Str("Entity or view name (short name or full name); use liteorm_list_entities to discover entities"), true)),
                 Handler = async (ctx, ct) => await gateway.DescribeEntityAsync(new EntitySchemaRequest
                 {
@@ -278,7 +278,7 @@ namespace LiteOrm.Mcp
             yield return new LiteOrmMcpToolDefinition
             {
                 Name = "liteorm_list_services",
-                Description = "List service interfaces marked with [Service] (matching LiteOrm.Remote remote service names). Returns service name, description, method count, and permission summary.",
+                Description = "List service interfaces marked with [Service] (matching LiteOrm.Remote remote service names). Returns service name, description, displayName, method count, and permission summary.",
                 InputSchema = Schema(("keyword", Str("Case-insensitive filter by service name or full name"), false)),
                 Handler = async (ctx, ct) => await gateway.ListServicesAsync(new ServiceListRequest
                 {
@@ -289,7 +289,7 @@ namespace LiteOrm.Mcp
             yield return new LiteOrmMcpToolDefinition
             {
                 Name = "liteorm_describe_service",
-                Description = "Describe a service interface's description, methods, and parameter metadata (including method/parameter descriptions). Service names support generic forms (e.g. IEntityViewService<User>); method names follow [ServiceMethod] alias rules.",
+                Description = "Describe a service interface's description, displayName, methods, and parameter metadata (including method/parameter descriptions and displayNames). Service names support generic forms (e.g. IEntityViewService<User>); method names follow [ServiceMethod] alias rules.",
                 InputSchema = Schema(("service", Str("Service name (non-generic short name or generic name like IEntityViewService<User>)"), true)),
                 Handler = async (ctx, ct) => await gateway.DescribeServiceAsync(new ServiceSchemaRequest
                 {

@@ -13,7 +13,7 @@
     <Description>LiteOrm MCP contracts, tool/resource adapters and options built on the official Model Context Protocol SDK</Description>
     <PackageReleaseNotes>
       8.3.1:
-      - 同步 LiteOrm 8.3.1 版本；服务日志支持程序集级 ServiceLog 默认配置。
+      - 同步 LiteOrm 8.3.1 版本；服务日志支持程序集级 ServiceLog 默认配置；MCP 元数据新增 DisplayName 支持。
     </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
     <PackageIcon>icon.png</PackageIcon>

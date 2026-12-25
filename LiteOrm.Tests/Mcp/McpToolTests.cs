@@ -15,6 +15,7 @@ namespace LiteOrm.Tests.Mcp
     {
         [ServiceMethod(MethodName = "add")]
         [Description("两数相加")]
+        [DisplayName("加法显示名")]
         int Add([Description("第一个加数")] int a, [Description("第二个加数")] int b);
 
         [ServiceMethod(IsService = false)]
@@ -51,6 +52,7 @@ namespace LiteOrm.Tests.Mcp
             var entity = Assert.Single(entities, e => e!["entityType"]!.GetValue<string>() == SqliteTestUser);
             Assert.Equal("SqliteTestUsers", entity!["tableName"]!.GetValue<string>());
             Assert.Equal("SQLite 测试用户", entity["description"]!.GetValue<string>());
+            Assert.Equal("SQLite 测试用户显示名", entity["displayName"]!.GetValue<string>());
             Assert.Equal(4, entity["columnCount"]!.GetValue<int>());
             Assert.Contains("Id", entity["primaryKeyColumns"]!.AsArray().Select(n => n!.GetValue<string>()));
         }
@@ -64,6 +66,7 @@ namespace LiteOrm.Tests.Mcp
 
             Assert.Equal(SqliteTestUser, schema["entityType"]!.GetValue<string>());
             Assert.Equal("SQLite 测试用户", schema["description"]!.GetValue<string>());
+            Assert.Equal("SQLite 测试用户显示名", schema["displayName"]!.GetValue<string>());
             Assert.Equal("SqliteTestUsers", schema["tableName"]!.GetValue<string>());
             Assert.Contains("Id", schema["primaryKeyColumns"]!.AsArray().Select(n => n!.GetValue<string>()));
             Assert.Equal("Id", schema["identityColumn"]!.GetValue<string>());
@@ -74,12 +77,14 @@ namespace LiteOrm.Tests.Mcp
             Assert.True(idColumn["isPrimaryKey"]!.GetValue<bool>());
             Assert.True(idColumn["isIdentity"]!.GetValue<bool>());
             Assert.Equal("主键", idColumn["description"]!.GetValue<string>());
+            Assert.Equal("主键显示名", idColumn["displayName"]!.GetValue<string>());
             Assert.Equal("SqliteTestUsers", schema["tableName"]!.GetValue<string>());
 
             var nameColumn = Assert.Single(columns, c => c!["propertyName"]!.GetValue<string>() == "Name")!;
             Assert.Equal("Name", nameColumn["columnName"]!.GetValue<string>());
             Assert.Equal("String", nameColumn["propertyType"]!.GetValue<string>());
             Assert.Equal("用户名称", nameColumn["description"]!.GetValue<string>());
+            Assert.Equal("用户名称显示名", nameColumn["displayName"]!.GetValue<string>());
             Assert.Empty(schema["indexes"]!.AsArray());
         }
 
@@ -91,6 +96,7 @@ namespace LiteOrm.Tests.Mcp
                 cancellationToken: TestContext.Current.CancellationToken);
 
             var schema = await host.CallToolSuccessAsync("liteorm_describe_entity", Args(("entity", nameof(McpIndexedEntity))));
+            Assert.Null(schema["displayName"]);
             var indexes = schema["indexes"]!.AsArray();
 
             Assert.Equal(2, indexes.Count);
@@ -122,17 +128,22 @@ namespace LiteOrm.Tests.Mcp
             var list = await host.CallToolSuccessAsync("liteorm_list_services", Args(("keyword", "McpSampleService")));
             var service = Assert.Single(list["services"]!.AsArray(), s => s!["name"]!.GetValue<string>() == "McpSampleService");
             Assert.Equal("MCP 示例服务", service!["description"]!.GetValue<string>());
+            Assert.Null(service!["displayName"]);
             Assert.Equal(1, service!["methodCount"]!.GetValue<int>());
 
             var schema = await host.CallToolSuccessAsync("liteorm_describe_service", Args(("service", "McpSampleService")));
             Assert.Equal("MCP 示例服务", schema["description"]!.GetValue<string>());
+            Assert.Null(schema["displayName"]);
             var methods = schema["methods"]!.AsArray();
             var add = Assert.Single(methods, m => m!["name"]!.GetValue<string>() == "add")!;
             Assert.Equal("Add", add["declaredName"]!.GetValue<string>());
             Assert.Equal("两数相加", add["description"]!.GetValue<string>());
+            Assert.Equal("加法显示名", add["displayName"]!.GetValue<string>());
             Assert.Equal(2, add["parameters"]!.AsArray().Count);
             Assert.Equal("第一个加数", add["parameters"]![0]!["description"]!.GetValue<string>());
+            Assert.Null(add["parameters"]![0]!["displayName"]);
             Assert.Equal("第二个加数", add["parameters"]![1]!["description"]!.GetValue<string>());
+            Assert.Null(add["parameters"]![1]!["displayName"]);
             Assert.False(schema["allowAnonymous"]!.GetValue<bool>());
             // [ServiceMethod(IsService = false)] 的方法不暴露
             Assert.DoesNotContain(methods, m => m!["name"]!.GetValue<string>() == "Hidden");
@@ -731,7 +742,9 @@ namespace LiteOrm.Tests.Mcp
             Assert.Null(schema["name"]);
             Assert.Equal("TestUser", schema["entityType"]!.GetValue<string>());
             Assert.Equal("TestUserView", schema["viewType"]!.GetValue<string>());
-            Assert.Contains(schema["joins"]!.AsArray(), j => j!["entity"]!.GetValue<string>() == "TestDepartment");
+            Assert.Contains(schema["joins"]!.AsArray(), j =>
+                j!["entity"]!.GetValue<string>() == "TestDepartment" &&
+                j["displayName"]!.GetValue<string>() == "测试部门");
 
             var relations = await host.CallToolSuccessAsync("liteorm_describe_entity_relations", Args(("entity", "TestUser")));
             Assert.Equal("TestUser", relations["entityType"]!.GetValue<string>());

@@ -1,8 +1,10 @@
 using LiteOrm.Common;
+using System.ComponentModel;
 
 namespace LiteOrm.Tests.Models
 {
     [Table("TestDepartments")]
+    [DisplayName("测试部门")]
     public class TestDepartment : ObjectBase
     {
         [Column("Id", IsPrimaryKey = true, IsIdentity = true)]

@@ -113,6 +113,9 @@ namespace LiteOrm.Mcp
         /// <summary>实体描述（来自实体类型上的 <see cref="System.ComponentModel.DescriptionAttribute"/>）。</summary>
         public string? Description { get; set; }
 
+        /// <summary>实体显示名称（来自实体类型上的 <see cref="System.ComponentModel.DisplayNameAttribute"/>）。</summary>
+        public string? DisplayName { get; set; }
+
         /// <summary>数据库表名。</summary>
         public string? TableName { get; set; }
 
@@ -147,6 +150,9 @@ namespace LiteOrm.Mcp
 
         /// <summary>实体描述（来自实体类型上的 <see cref="System.ComponentModel.DescriptionAttribute"/>）。</summary>
         public string? Description { get; set; }
+
+        /// <summary>实体显示名称（来自实体类型上的 <see cref="System.ComponentModel.DisplayNameAttribute"/>）。</summary>
+        public string? DisplayName { get; set; }
 
         /// <summary>数据库表名。</summary>
         public string? TableName { get; set; }
@@ -213,6 +219,9 @@ namespace LiteOrm.Mcp
         /// <summary>列描述（来自属性上的 <see cref="System.ComponentModel.DescriptionAttribute"/>）。</summary>
         public string? Description { get; set; }
 
+        /// <summary>列显示名称（来自属性上的 <see cref="System.ComponentModel.DisplayNameAttribute"/>）。</summary>
+        public string? DisplayName { get; set; }
+
         /// <summary>显式指定的数据库值类型。</summary>
         public string DbType { get; set; } = string.Empty;
 
@@ -267,6 +276,9 @@ namespace LiteOrm.Mcp
 
         /// <summary>目标实体描述（来自目标实体类型上的 <see cref="System.ComponentModel.DescriptionAttribute"/>）。</summary>
         public string? Description { get; set; }
+
+        /// <summary>目标实体显示名称（来自目标实体类型上的 <see cref="System.ComponentModel.DisplayNameAttribute"/>）。</summary>
+        public string? DisplayName { get; set; }
 
         /// <summary>连接类型。</summary>
         public string JoinType { get; set; } = string.Empty;
@@ -344,6 +356,9 @@ namespace LiteOrm.Mcp
         /// <summary>服务描述（来自服务接口上的 <see cref="System.ComponentModel.DescriptionAttribute"/>）。</summary>
         public string? Description { get; set; }
 
+        /// <summary>服务显示名称（来自服务接口上的 <see cref="System.ComponentModel.DisplayNameAttribute"/>）。</summary>
+        public string? DisplayName { get; set; }
+
         /// <summary>公开方法数量。</summary>
         public int MethodCount { get; set; }
 
@@ -373,6 +388,9 @@ namespace LiteOrm.Mcp
         /// <summary>服务描述（来自服务接口上的 <see cref="System.ComponentModel.DescriptionAttribute"/>）。</summary>
         public string? Description { get; set; }
 
+        /// <summary>服务显示名称（来自服务接口上的 <see cref="System.ComponentModel.DisplayNameAttribute"/>）。</summary>
+        public string? DisplayName { get; set; }
+
         /// <summary>是否为开放泛型定义。</summary>
         public bool IsGeneric { get; set; }
 
@@ -401,6 +419,9 @@ namespace LiteOrm.Mcp
         /// <summary>方法描述（来自方法上的 <see cref="System.ComponentModel.DescriptionAttribute"/>）。</summary>
         public string? Description { get; set; }
 
+        /// <summary>方法显示名称（来自方法上的 <see cref="System.ComponentModel.DisplayNameAttribute"/>）。</summary>
+        public string? DisplayName { get; set; }
+
         /// <summary>是否异步方法（返回 Task/Task&lt;T&gt;）。</summary>
         public bool IsAsync { get; set; }
 
@@ -419,6 +440,9 @@ namespace LiteOrm.Mcp
 
         /// <summary>参数描述（来自参数上的 <see cref="System.ComponentModel.DescriptionAttribute"/>）。</summary>
         public string? Description { get; set; }
+
+        /// <summary>参数显示名称（来自参数上的 <see cref="System.ComponentModel.DisplayNameAttribute"/>）。</summary>
+        public string? DisplayName { get; set; }
 
         /// <summary>是否带 <see cref="ArgumentOutAttribute"/> 回写标记。</summary>
         public bool HasOutArgument { get; set; }

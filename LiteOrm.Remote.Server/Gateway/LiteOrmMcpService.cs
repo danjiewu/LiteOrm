@@ -90,6 +90,7 @@ namespace LiteOrm.Remote.Server
                     EntityType = type.Name,
                     ViewType = viewType?.Name,
                     Description = GetDescription(type),
+                    DisplayName = GetDisplayName(type),
                     TableName = tableName,
                     DataSource = ds,
                     ColumnCount = def?.Columns.Count ?? 0,
@@ -117,6 +118,7 @@ namespace LiteOrm.Remote.Server
                 EntityType = entityType.Name,
                 ViewType = viewType?.Name,
                 Description = GetDescription(schemaType) ?? GetDescription(entityType),
+                DisplayName = GetDisplayName(schemaType) ?? GetDisplayName(entityType),
                 TableName = def.Name,
                 DataSource = def.DataSource,
                 SyncTable = def.SyncTable.ToString(),
@@ -142,6 +144,7 @@ namespace LiteOrm.Remote.Server
                     ColumnName = column.Name ?? column.PropertyName,
                     PropertyType = TypeResolverHelper.GetName(column.PropertyType),
                     Description = GetDescription(column.Property),
+                    DisplayName = GetDisplayName(column.Property),
                     DbType = column.DbType.ToString(),
                     Mode = column.Mode.ToString(),
                     IsPrimaryKey = column.IsPrimaryKey,
@@ -169,6 +172,7 @@ namespace LiteOrm.Remote.Server
                         TableName = joined.TableDefinition?.Name,
                         Entity = joined.TableDefinition?.ObjectType?.Name ?? string.Empty,
                         Description = GetDescription(joined.TableDefinition?.ObjectType),
+                        DisplayName = GetDisplayName(joined.TableDefinition?.ObjectType),
                         JoinType = joined.JoinType.ToString(),
                     });
                 }
@@ -260,6 +264,7 @@ namespace LiteOrm.Remote.Server
                     Name = !string.IsNullOrEmpty(attr?.Name) ? attr!.Name! : TypeResolverHelper.GetName(type),
                     FullName = type.FullName ?? type.Name,
                     Description = GetDescription(type),
+                    DisplayName = GetDisplayName(type),
                     MethodCount = _catalog.GetServiceMethods(type).Count,
                     AllowAnonymous = perm?.AllowAnonymous ?? false,
                     AllowRoles = perm?.AllowRoles,
@@ -283,6 +288,7 @@ namespace LiteOrm.Remote.Server
                 Name = !string.IsNullOrEmpty(attr?.Name) ? attr!.Name! : TypeResolverHelper.GetName(type),
                 FullName = type.FullName ?? type.Name,
                 Description = GetDescription(type),
+                DisplayName = GetDisplayName(type),
                 IsGeneric = type.IsGenericType,
                 AllowAnonymous = perm?.AllowAnonymous ?? false,
                 AllowRoles = perm?.AllowRoles,
@@ -296,6 +302,7 @@ namespace LiteOrm.Remote.Server
                     DeclaredName = method.Method.Name,
                     ReturnType = TypeResolverHelper.GetName(method.Method.ReturnType),
                     Description = GetDescription(method.Method),
+                    DisplayName = GetDisplayName(method.Method),
                     IsAsync = typeof(Task).IsAssignableFrom(method.Method.ReturnType),
                 };
 
@@ -306,6 +313,7 @@ namespace LiteOrm.Remote.Server
                         Name = param.Name ?? string.Empty,
                         Type = TypeResolverHelper.GetName(param.ParameterType),
                         Description = param.GetCustomAttribute<DescriptionAttribute>(true)?.Description,
+                        DisplayName = GetDisplayName(param),
                         HasOutArgument = param.GetCustomAttribute<LiteOrm.Common.ArgumentOutAttribute>(true) is not null,
                         IsCancellationToken = param.ParameterType == typeof(CancellationToken),
                     });
@@ -882,6 +890,16 @@ namespace LiteOrm.Remote.Server
         private static string? GetDescription(MemberInfo? member)
         {
             return member?.GetCustomAttribute<DescriptionAttribute>(true)?.Description;
+        }
+
+        private static string? GetDisplayName(MemberInfo? member)
+        {
+            return member?.GetCustomAttribute<DisplayNameAttribute>(true)?.DisplayName;
+        }
+
+        private static string? GetDisplayName(ParameterInfo? parameter)
+        {
+            return parameter?.GetCustomAttribute<DisplayNameAttribute>(true)?.DisplayName;
         }
 
         private static TExpr DeserializeExpr<TExpr>(JsonElement element, string argumentName) where TExpr : Expr
