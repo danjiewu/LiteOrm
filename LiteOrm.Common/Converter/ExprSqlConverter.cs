@@ -146,6 +146,29 @@ namespace LiteOrm.Common
         }
 
         /// <summary>
+        /// 将当前表达式按指定的外层运算符优先级转换为 SQL 字符串片段。
+        /// 当表达式自身优先级低于 <paramref name="priority"/> 时会自动补括号，
+        /// 便于将结果以该优先级的运算符（如 AND）与其他条件拼接。
+        /// </summary>
+        /// <param name="expr">表达式。</param>
+        /// <param name="context">生成 SQL 的上下文环境，包含表信息、别名、SQL 构建器与输出参数集合。</param>
+        /// <param name="priority">外层运算符优先级，如 <see cref="AndPriority"/>。</param>
+        /// <returns>表示该表达式的 SQL 字符串片段，必要时带括号。</returns>
+        public static string ToSql(this Expr expr, SqlBuildContext context, int priority)
+        {
+            if (expr == null) return string.Empty;
+
+            using (context.BeginPriority(priority))
+            {
+                var sb = ValueStringBuilder.Create(256);
+                ToSqlInternal(ref sb, expr, context);
+                string sql = sb.ToString();
+                sb.Dispose();
+                return sql;
+            }
+        }
+
+        /// <summary>
         /// 使用上下文中收集到的 CTE 定义拼出 WITH 子句。
         /// CTE 在收集时已按依赖顺序排列（后序遍历保证依赖的定义先入列），此处按顺序输出即可。
         /// </summary>

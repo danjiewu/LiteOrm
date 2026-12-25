@@ -648,13 +648,15 @@ namespace LiteOrm
         }
 
         /// <summary>
-        /// 为command创建根据主键查询的条件，在参数集合中添加参数并返回where条件的语句
+        /// 为command创建根据主键查询的条件，在参数集合中添加参数并返回where条件的语句。
+        /// 表中声明了固定筛选条件时直接以 AND 拼接到主键条件之后。
         /// </summary>
-        /// <param name="paramValues">参数集合</param>
+        /// <param name="context">SQL 构建上下文，参数写入其 OutputParams。</param>
         /// <returns>where条件的语句</returns>
-        protected string MakeKeyCondition(ICollection<Param> paramValues)
+        protected string MakeKeyCondition(SqlBuildContext context)
         {
             ThrowExceptionIfNoKeys();
+            var paramValues = context.OutputParams;
             var strConditions = ValueStringBuilder.Create(128);
             var keys = Table.Keys;
             int count = keys.Count;
@@ -670,6 +672,8 @@ namespace LiteOrm
             }
             string result = strConditions.ToString();
             strConditions.Dispose();
+            string? constFilter = MakeConstFilterCondition(context);
+            if (!String.IsNullOrEmpty(constFilter)) result = $"{result} AND {constFilter}";
             return result;
         }
 
@@ -677,7 +681,8 @@ namespace LiteOrm
         /// 生成表固定筛选条件（<see cref="TableDefinition.ConstFilter"/>，由 <see cref="ColumnAttribute.Constant"/> 收敛而来）的 SQL 片段。
         /// </summary>
         /// <remarks>
-        /// 条件产生的参数写入 <see cref="SqlBuildContext.OutputParams"/>，因此须在键条件参数追加之后调用；
+        /// 固定筛选条件总是以 AND 拼接到其他条件之后，因此按 <see cref="ExprSqlConverter.AndPriority"/> 渲染，顶层 OR 会自动补括号。
+        /// 条件产生的参数写入 <see cref="SqlBuildContext.OutputParams"/>，因此须在其他条件参数追加之后调用；
         /// 条件中若含 CTE，会被收集到 <paramref name="context"/>，由调用方用 <see cref="ExprSqlConverter.BuildCteSql"/> 拼出 WITH 子句。
         /// </remarks>
         /// <param name="context">渲染固定筛选条件的上下文，表、别名、参数集合与收集到的 CTE 都由调用方配置和读取。</param>
@@ -686,21 +691,7 @@ namespace LiteOrm
         {
             LogicExpr? constFilter = TableDefinition.ConstFilter;
             if (constFilter is null) return null;
-            return constFilter.ToSql(context);
-        }
-
-        /// <summary>
-        /// 将固定筛选条件以 AND 追加到已有 WHERE 条件之后。
-        /// </summary>
-        /// <param name="where">已有 WHERE 条件，可为空。</param>
-        /// <param name="context">渲染固定筛选条件的上下文，同时收集其参数与 CTE。</param>
-        /// <returns>合并后的 WHERE 条件；表中未声明固定筛选时原样返回 <paramref name="where"/>。</returns>
-        protected string AppendConstFilter(string where, SqlBuildContext context)
-        {
-            string? constFilter = MakeConstFilterCondition(context);
-            if (constFilter is null || constFilter.Length == 0) return where;
-            if (String.IsNullOrEmpty(where)) return constFilter;
-            return $"{where} AND {constFilter}";
+            return constFilter.ToSql(context, ExprSqlConverter.AndPriority);
         }
 
         /// <summary>

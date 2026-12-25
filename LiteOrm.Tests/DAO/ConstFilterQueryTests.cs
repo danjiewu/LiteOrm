@@ -100,6 +100,28 @@ namespace LiteOrm.Tests
         }
 
         [Fact]
+        public async Task DataDAO_UpdateAllValues_OrCondition_KeepsConstFilterPrecedence()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var visible = NewOrder("OrVisible", ConstFilterOrderState.Enabled);
+            var hidden = NewOrder("OrHidden", ConstFilterOrderState.Disabled);
+
+            var values = new List<KeyValuePair<string, object>>
+            {
+                new(nameof(ConstFilterOrder.Name), "OrUpdated")
+            };
+            // 顶层 OR 条件与固定筛选以 AND 拼接时，固定筛选必须约束整条 OR 条件而非仅最后一个分支
+            LogicExpr condition = (Expr.Prop(nameof(ConstFilterOrder.Name)) == "OrVisible")
+                | (Expr.Prop(nameof(ConstFilterOrder.Name)) == "OrHidden");
+            int affected = await DataDao.UpdateAllValues(values, condition).GetResultAsync(ct);
+
+            Assert.Equal(1, affected);
+            var rows = await ReadRawOrdersAsync(ct);
+            Assert.Contains(rows, row => row.Id == visible.Id && row.Name == "OrUpdated");
+            Assert.Contains(rows, row => row.Id == hidden.Id && row.Name == "OrHidden");
+        }
+
+        [Fact]
         public async Task AsyncWrites_RespectConstFilter()
         {
             var ct = TestContext.Current.CancellationToken;

@@ -202,7 +202,8 @@ namespace LiteOrm
             if (timestamp != null)
             {
                 var timestampCol = TableDefinition.Columns.First(c => c.IsTimestamp);
-                parameters[paramIndex].Value = timestampCol.ToDbValue(timestamp, SqlBuilder);
+                // 时间戳参数追加在主键参数与固定筛选条件参数之后，始终位于参数列表末尾
+                parameters[parameters.Count - 1].Value = timestampCol.ToDbValue(timestamp, SqlBuilder);
             }
             return await updateCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) > 0;
         }

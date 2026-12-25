@@ -74,10 +74,10 @@ namespace LiteOrm
                 paramValues.Add(new Param(paramName, null, column.GetDbValueType(SqlBuilder)));
             }
 
-            // 构建 WHERE 子句
-            string where = MakeKeyCondition(paramValues);
+            // 构建 WHERE 子句：主键条件与固定筛选条件
+            string where = MakeKeyCondition(context);
 
-            // 处理时间戳条件
+            // 处理时间戳条件，参数追加在固定筛选条件参数之后（始终为最后一个参数）
             if (withTimestamp)
             {
                 if (TimestampColumn == null) throw new InvalidOperationException("Entity does not have a timestamp column for concurrency control.");
@@ -85,8 +85,6 @@ namespace LiteOrm
                 paramValues.Add(new Param(paramName, null, TimestampColumn.GetDbValueType(SqlBuilder)));
                 where += $" AND {ToColumnSql(TimestampColumn)} = {ToSqlParam(paramName)}";
             }
-
-            where = AppendConstFilter(where, context);
 
             string sql = $"{ExprSqlConverter.BuildCteSql(context)}UPDATE {ToSqlName(FactTableName)} SET {strColumns.ToString()} \nWHERE {where}";
             strColumns.Dispose();
@@ -102,7 +100,7 @@ namespace LiteOrm
             // 构建 WHERE 子句，固定筛选条件参与限定删除范围
             SqlBuildContext context = CreateSqlBuildContext(true);
             var paramValues = context.OutputParams;
-            string where = AppendConstFilter(MakeKeyCondition(paramValues), context);
+            string where = MakeKeyCondition(context);
 
             string sql = $"{ExprSqlConverter.BuildCteSql(context)}DELETE FROM {ToSqlName(FactTableName)} \nWHERE {where}";
             return new PreparedSql(sql, paramValues);

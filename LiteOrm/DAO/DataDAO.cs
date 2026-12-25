@@ -61,9 +61,8 @@ namespace LiteOrm
             }
             var context = CreateSqlBuildContext(true);
             context.OutputParams = paramValues;
-            string where = expr.ToSql(context);
-            // 固定筛选条件追加在调用方条件之后，与参数顺序保持一致；与主条件共用上下文，CTE 统一在最前面输出一次
-            where = AppendConstFilter(where, context);
+            // 条件表达式直接与固定筛选条件以 AND 组合后输出，优先级与 CTE 由转换器统一处理
+            string where = (expr & TableDefinition.ConstFilter)?.ToSql(context) ?? string.Empty;
             string whereClause = String.IsNullOrEmpty(where) ? "" : "\nWHERE " + where;
             string updateSql = $"{ExprSqlConverter.BuildCteSql(context)}UPDATE {ParamTable} SET {String.Join(", ", strSets.ToArray())} {whereClause}";
             var command = MakeNamedParamCommand(updateSql, paramValues);

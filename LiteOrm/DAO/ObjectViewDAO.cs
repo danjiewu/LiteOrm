@@ -87,7 +87,7 @@ namespace LiteOrm
         {           
             SqlBuildContext context = CreateSqlBuildContext(true);
             var paramValues = context.OutputParams;
-            string where = AppendConstFilter(MakeKeyCondition(paramValues), context);
+            string where = MakeKeyCondition(context);
 
             string sql = $"{ExprSqlConverter.BuildCteSql(context)}SELECT {AllFields} \nFROM {From} \nWHERE {where}";
             return new PreparedSql(sql, paramValues);
@@ -103,7 +103,7 @@ namespace LiteOrm
 
             SqlBuildContext context = CreateSqlBuildContext(true);
             var paramValues = context.OutputParams;
-            string where = AppendConstFilter(MakeKeyCondition(paramValues), context);
+            string where = MakeKeyCondition(context);
 
             string sql = $"{ExprSqlConverter.BuildCteSql(context)}SELECT 1 \nFROM {From} \nWHERE {where}";
             return new PreparedSql(sql, paramValues);

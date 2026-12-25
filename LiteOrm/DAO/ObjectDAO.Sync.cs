@@ -185,7 +185,8 @@ namespace LiteOrm
             if (timestamp != null)
             {
                 if (TimestampColumn == null) throw new InvalidOperationException("Entity does not have a timestamp column for concurrency control.");
-                parameters[paramIndex++].Value = TimestampColumn.ToDbValue(timestamp, SqlBuilder);
+                // 时间戳参数追加在主键参数与固定筛选条件参数之后，始终位于参数列表末尾
+                parameters[parameters.Count - 1].Value = TimestampColumn.ToDbValue(timestamp, SqlBuilder);
             }
 
             return updateCommand.ExecuteNonQuery() > 0;
