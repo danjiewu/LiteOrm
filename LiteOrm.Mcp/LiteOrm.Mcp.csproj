@@ -7,13 +7,13 @@
     <LangVersion>14.0</LangVersion>
     <IsAotCompatible>true</IsAotCompatible>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
-    <AssemblyVersion>8.3.1.0</AssemblyVersion>
-    <FileVersion>8.3.1.0</FileVersion>
-    <VersionPrefix>8.3.1</VersionPrefix>
+    <AssemblyVersion>8.3.2.0</AssemblyVersion>
+    <FileVersion>8.3.2.0</FileVersion>
+    <VersionPrefix>8.3.2</VersionPrefix>
     <Description>LiteOrm MCP contracts, tool/resource adapters and options built on the official Model Context Protocol SDK</Description>
     <PackageReleaseNotes>
-      8.3.1:
-      - 同步 LiteOrm 8.3.1 版本；服务日志支持程序集级 ServiceLog 默认配置；MCP 元数据新增 DisplayName 支持。
+      8.3.2:
+      - 同步 LiteOrm 8.3.2 版本。
     </PackageReleaseNotes>
     <PackageProjectUrl>https://danjiewu.github.io/LiteOrm</PackageProjectUrl>
     <PackageIcon>icon.png</PackageIcon>

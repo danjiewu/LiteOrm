@@ -1,10 +1,18 @@
 # Changelog
 
-## v8.3.1 (2026-12-25)
+## v8.3.2 (2026-12-25)
 
 ### Breaking Changes
 
 - **Function handler and expression priority parameter changes** (`LiteOrm` / `LiteOrm.Common`): `ISqlBuilder.BuildFunctionSql`, `SqlBuilder.BuildFunctionSql`, `SqlBuilder.DefaultFunctionSqlHandler`, and `FunctionSqlHandler` no longer take a `priority` parameter; the enclosing expression priority is now provided by `SqlBuildContext.Priority`, and custom handlers take three parameters and read `context.Priority`.
+
+### Bug Fixes and Improvements
+
+- **Constant filter generation refactor** (`LiteOrm` / `LiteOrm.Common`): `DAOBase.MakeKeyCondition` now appends `TableDefinition.ConstFilter` directly, and `AppendConstFilter` is removed; `DataDAO.UpdateAllValues` combines the condition expression with `ConstFilter` directly before output; `ExprSqlConverter` adds a `ToSql` overload that renders an expression at a specified outer priority, and constant filters are rendered at AND priority so top-level OR conditions are parenthesized correctly when joined with AND.
+
+***
+
+## v8.3.1 (2026-12-25)
 
 ### New Features and Improvements
 

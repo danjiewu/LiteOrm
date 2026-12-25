@@ -2,12 +2,12 @@
 
 	<PropertyGroup>
 		<RootNamespace>LiteOrm</RootNamespace>
-		<AssemblyVersion>8.3.1.0</AssemblyVersion>
-		<FileVersion>8.3.1.0</FileVersion>
+		<AssemblyVersion>8.3.2.0</AssemblyVersion>
+		<FileVersion>8.3.2.0</FileVersion>
 		<TargetFrameworks>net11.0;net10.0;net8.0;netstandard2.1;netstandard2.0;</TargetFrameworks>
 		<GenerateDocumentationFile>True</GenerateDocumentationFile>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
-		<VersionPrefix>8.3.1</VersionPrefix>
+		<VersionPrefix>8.3.2</VersionPrefix>
 		<Nullable>enable</Nullable>
 		<Title>LiteOrm</Title>
 		<Authors>danjiewu</Authors>
@@ -17,9 +17,11 @@
 		<PackageReadmeFile>README.nuget.md</PackageReadmeFile>
 		<PackageTags>orm;sql;oracle;mysql;sql server;sqlite</PackageTags>
 <PackageReleaseNotes>
-	8.3.1:
-	- 新增程序集级默认配置：DataSourceAttribute 支持标注在程序集上，提供 DataSourceName、SyncTable、AutoGenerateColumns，优先级为 [Table] > [assembly: DataSource] > 全局默认；同步运行时、源生成与启动表同步。
-	- ServiceLogAttribute 支持标注在程序集上作为默认日志配置，优先级为方法 > 类/接口 > 程序集 > 默认。
+	8.3.2:
+	- 函数处理器与表达式优先级参数调整：ISqlBuilder.BuildFunctionSql、SqlBuilder.BuildFunctionSql、SqlBuilder.DefaultFunctionSqlHandler 与 FunctionSqlHandler 移除 priority 参数；外层表达式优先级改由 SqlBuildContext.Priority 提供，自定义处理器改为三参数并从 context.Priority 读取。
+	- 重构固定筛选条件生成机制：DAOBase.MakeKeyCondition 直接拼接 TableDefinition.ConstFilter，移除 AppendConstFilter；DataDAO.UpdateAllValues 的条件表达式直接与 ConstFilter 组合后输出。
+	- 固定筛选条件按 AND 优先级渲染，修复顶层 OR 条件与固定筛选条件以 AND 拼接时的优先级错误，顶层 OR 自动补括号。
+	- ExprSqlConverter 新增按指定外层优先级渲染表达式的 ToSql 重载。
 </PackageReleaseNotes>
 		<Copyright>Copyright @ 2026 danjiewu</Copyright>
 		<RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>

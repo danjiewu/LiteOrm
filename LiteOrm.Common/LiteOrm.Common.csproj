@@ -2,11 +2,11 @@
   <PropertyGroup>
     <TargetFrameworks>net11.0;net10.0;net8.0;netstandard2.1;netstandard2.0;</TargetFrameworks>
     <RootNamespace>LiteOrm.Common</RootNamespace>
-    <AssemblyVersion>8.3.1.0</AssemblyVersion>
-    <FileVersion>8.3.1.0</FileVersion>
+    <AssemblyVersion>8.3.2.0</AssemblyVersion>
+    <FileVersion>8.3.2.0</FileVersion>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
-    <VersionPrefix>8.3.1</VersionPrefix>
+    <VersionPrefix>8.3.2</VersionPrefix>
     <Nullable>enable</Nullable>
     <Title>LiteOrm.Common</Title>
     <Authors>danjiewu</Authors>
@@ -16,9 +16,9 @@
     <PackageTags>orm;sql;oracle;mysql;sql server;sqlite</PackageTags>
     <Description>LiteOrm 公共库：表达式树、SQL 片段、表元数据与公共特性，由 LiteOrm 包自动引用。</Description>
     <PackageReleaseNotes>
-      8.3.1:
-      - DataSourceAttribute 支持标注在程序集上，提供 DataSourceName、SyncTable、AutoGenerateColumns，作为程序集内实体 TableAttribute 的默认值，仅覆盖表属性，不定义数据源连接配置；优先级为 [Table] > [assembly: DataSource] > 全局默认。
-      - ServiceLogAttribute 支持标注在程序集上作为默认日志配置，优先级为方法 > 类/接口 > 程序集 > 默认。
+      8.3.2:
+      - ISqlBuilder.BuildFunctionSql、SqlBuilder.BuildFunctionSql、SqlBuilder.DefaultFunctionSqlHandler 与 FunctionSqlHandler 移除 priority 参数，外层表达式优先级改由 SqlBuildContext.Priority 提供。
+      - ExprSqlConverter 新增按指定外层优先级渲染表达式的 ToSql(Expr, SqlBuildContext, int) 重载，供条件拼接时按 AND 优先级自动补括号。
     </PackageReleaseNotes>
     <RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
