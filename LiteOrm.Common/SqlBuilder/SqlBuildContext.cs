@@ -40,7 +40,7 @@ namespace LiteOrm.Common
 
         /// <summary>
         /// 重置上下文的渲染状态：丢弃渲染过程中累积的作用域、表别名映射、表别名序列与已收集的 CTE，
-        /// 回到构造时的根作用域配置。<see cref="TableArgs"/>、<see cref="SingleTable"/> 等调用方配置保持不变，
+        /// 并将 <see cref="Priority"/> 重置为 <see cref="ExprSqlConverter.RootPriority"/>，回到构造时的根作用域配置。<see cref="TableArgs"/>、<see cref="SingleTable"/> 等调用方配置保持不变，
         /// <see cref="OutputParams"/> 由调用方管理，不做清空。顶层调用 <see cref="ExprSqlConverter.ToSql(Expr, SqlBuildContext, bool)"/>（<c>isRoot</c> 为 <see langword="true"/>）时会自动调用该方法。
         /// </summary>
         public void Init()
@@ -59,6 +59,7 @@ namespace LiteOrm.Common
                 CurrentScope.AddTableAlias(_aliasName ?? Constants.DefaultTableAlias, _table);
             }
             Sequence = 1;
+            Priority = ExprSqlConverter.RootPriority;
             _commonTableExprs.Clear();
         }
 
@@ -185,6 +186,37 @@ namespace LiteOrm.Common
         /// 是否单表模式，单表模式下字段名前无需加表名
         /// </summary>
         public bool SingleTable { get => CurrentScope!.SingleTable; set => CurrentScope!.SingleTable = value; }
+
+        /// <summary>
+        /// 当前表达式的外层优先级，用于判断当前表达式是否需要补括号。
+        /// 初始值为 <see cref="ExprSqlConverter.RootPriority"/>。
+        /// </summary>
+        public int Priority { get; set; } = ExprSqlConverter.RootPriority;
+
+        /// <summary>
+        /// 临时将 <see cref="Priority"/> 设置为指定优先级，释放返回值时恢复原优先级。
+        /// </summary>
+        /// <param name="priority">要设置的外层表达式优先级</param>
+        /// <returns>用于恢复原优先级的作用域对象</returns>
+        internal PriorityScope BeginPriority(int priority) => new PriorityScope(this, priority);
+
+        /// <summary>
+        /// 优先级作用域，释放时恢复进入前的优先级。
+        /// </summary>
+        internal readonly struct PriorityScope : IDisposable
+        {
+            private readonly SqlBuildContext _context;
+            private readonly int _previousPriority;
+
+            internal PriorityScope(SqlBuildContext context, int priority)
+            {
+                _context = context;
+                _previousPriority = context.Priority;
+                context.Priority = priority;
+            }
+
+            public void Dispose() => _context.Priority = _previousPriority;
+        }
 
         /// <summary>
         /// 根据别名获取表定义

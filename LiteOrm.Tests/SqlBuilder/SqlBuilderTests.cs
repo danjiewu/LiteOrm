@@ -352,9 +352,9 @@ namespace LiteOrm.Tests
             static PriorityProbeBuilder()
             {
                 Instance.RegisterFunctionSqlHandler("PRIORITY_PROBE",
-                    (ref ValueStringBuilder outSql, FunctionExpr expr, SqlBuildContext context, int priority) =>
+                    (ref ValueStringBuilder outSql, FunctionExpr expr, SqlBuildContext context) =>
                     {
-                        LastPriority = priority;
+                        LastPriority = context.Priority;
                         outSql.Append("probe");
                     });
             }

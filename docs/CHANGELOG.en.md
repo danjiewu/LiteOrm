@@ -2,6 +2,10 @@
 
 ## v8.3.1 (2026-12-25)
 
+### Breaking Changes
+
+- **Function handler and expression priority parameter changes** (`LiteOrm` / `LiteOrm.Common`): `ISqlBuilder.BuildFunctionSql`, `SqlBuilder.BuildFunctionSql`, `SqlBuilder.DefaultFunctionSqlHandler`, and `FunctionSqlHandler` no longer take a `priority` parameter; the enclosing expression priority is now provided by `SqlBuildContext.Priority`, and custom handlers take three parameters and read `context.Priority`.
+
 ### New Features and Improvements
 
 - **Assembly-level table defaults** (`LiteOrm.Common` / `LiteOrm.Generators`): `DataSourceAttribute` can be applied to assemblies with `DataSourceName`, `SyncTable`, and `AutoGenerateColumns`, providing defaults for entities in the assembly when `[Table]` does not set them explicitly. It only overrides table attributes and does not define connection strings, providers, pooling, or other data-source configuration. Priority: entity `[Table]` > assembly `[assembly: DataSource]` > global defaults; runtime metadata, source generation, and startup table sync stay consistent.

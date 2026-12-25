@@ -130,16 +130,19 @@ namespace LiteOrm.Common
             // 根节点：先重置上下文，再渲染主体（渲染过程中出现的 CTE 会被收集），最后拼出 WITH 子句
             if (isRoot) context.Init();
 
-            var sb = ValueStringBuilder.Create(256);
-            ToSqlInternal(ref sb, expr, context);
-            string sql = sb.ToString();
-            sb.Dispose();
-
-            if (isRoot && context.SqlBuilder.SupportCteExpr && context.CommonTableExprs.Count > 0)
+            using (context.BeginPriority(RootPriority))
             {
-                sql = $"{BuildCteSql(context)}{sql}";
+                var sb = ValueStringBuilder.Create(256);
+                ToSqlInternal(ref sb, expr, context);
+                string sql = sb.ToString();
+                sb.Dispose();
+
+                if (isRoot && context.SqlBuilder.SupportCteExpr && context.CommonTableExprs.Count > 0)
+                {
+                    sql = $"{BuildCteSql(context)}{sql}";
+                }
+                return sql;
             }
-            return sql;
         }
 
         /// <summary>
@@ -164,7 +167,10 @@ namespace LiteOrm.Common
                 first = false;
                 sb.Append(context.SqlBuilder.ToSqlName(cte.Alias!));
                 sb.Append(" AS ");
-                ToSqlInternal(ref sb, cte.Source, context, MaxPriority);
+                using (context.BeginPriority(MaxPriority))
+                {
+                    ToSqlInternal(ref sb, cte.Source, context);
+                }
                 sb.NewLine(0);
             }
             if (context.OutputParams.Count != paramCountBefore)
@@ -217,7 +223,10 @@ namespace LiteOrm.Common
             {
                 using (context.BeginScope())
                 {
-                    ToSqlInternal(ref sb, expr.Source, context, MaxPriority);
+                    using (context.BeginPriority(MaxPriority))
+                    {
+                        ToSqlInternal(ref sb, expr.Source, context);
+                    }
                 }
             }
 
@@ -225,7 +234,10 @@ namespace LiteOrm.Common
             {
                 sb.Append(" ON ");
                 int lenBefore = sb.Length;
-                ToSqlInternal(ref sb, onExpr, context);
+                using (context.BeginPriority(RootPriority))
+                {
+                    ToSqlInternal(ref sb, onExpr, context);
+                }
                 if (sb.Length == lenBefore) sb.Length = lenBefore;
             }
         }
@@ -290,7 +302,10 @@ namespace LiteOrm.Common
         /// <param name="context">生成 SQL 的上下文环境，包含表信息、别名、SQL 构建器与输出参数集合。</param>
         public static void ToSql(this Expr expr, ref ValueStringBuilder sb, SqlBuildContext context)
         {
-            ToSqlInternal(ref sb, expr, context);
+            using (context.BeginPriority(RootPriority))
+            {
+                ToSqlInternal(ref sb, expr, context);
+            }
         }
 
         /// <summary>
@@ -299,12 +314,12 @@ namespace LiteOrm.Common
         /// <param name="sb">用于接收 SQL 片段的字符串构建器。</param>
         /// <param name="expr">要转换的表达式，为空时不输出任何内容。</param>
         /// <param name="context">生成 SQL 的上下文环境。</param>
-        /// <param name="priority">外层表达式优先级，当前表达式优先级更低时会补上括号。</param>
-        private static void ToSqlInternal(ref ValueStringBuilder sb, Expr? expr, SqlBuildContext context, int priority = RootPriority)
+        private static void ToSqlInternal(ref ValueStringBuilder sb, Expr? expr, SqlBuildContext context)
         {
             if (expr == null) return;
             expr = expr.Reduce()!;
 
+            int priority = context.Priority;
             int curPriority = GetPriority(expr);
             bool needParen = curPriority < priority;
             if (needParen) sb.Append('(');
@@ -317,7 +332,7 @@ namespace LiteOrm.Common
                 case UnaryExpr vu: ToSql(ref sb, vu, context); break;
                 case ValueExpr value: ToSql(ref sb, value, context); break;
                 case PropertyExpr prop: ToSql(ref sb, prop, context); break;
-                case FunctionExpr func: ToSql(ref sb, func, context, priority); break;
+                case FunctionExpr func: ToSql(ref sb, func, context); break;
                 case LambdaExpr lambda: ToSql(ref sb, lambda, context); break;
                 case GenericSqlExpr generic: ToSql(ref sb, generic, context); break;
                 case ForeignExpr foreign: ToSql(ref sb, foreign, context); break;

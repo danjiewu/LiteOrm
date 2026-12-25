@@ -2,6 +2,10 @@
 
 ## v8.3.1 (2026-12-25)
 
+### 破坏性变更
+
+- **函数处理器与表达式优先级参数调整**（`LiteOrm` / `LiteOrm.Common`）：`ISqlBuilder.BuildFunctionSql`、`SqlBuilder.BuildFunctionSql`、`SqlBuilder.DefaultFunctionSqlHandler` 与 `FunctionSqlHandler` 移除 `priority` 参数；外层表达式优先级改由 `SqlBuildContext.Priority` 提供，自定义处理器改为三参数并从 `context.Priority` 读取。
+
 ### 新特性与改进
 
 - **程序集级表默认值**（`LiteOrm.Common` / `LiteOrm.Generators`）：`DataSourceAttribute` 支持标注在程序集上，属性为 `DataSourceName`、`SyncTable`、`AutoGenerateColumns`，作为程序集内实体 `[Table]` 未显式设置时的默认值，仅覆盖表属性，不定义连接串、Provider、连接池等数据源配置。优先级：实体 `[Table]` > 程序集 `[assembly: DataSource]` > 全局默认；运行时元数据、源生成与启动表同步保持一致。

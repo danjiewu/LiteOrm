@@ -16,7 +16,10 @@ namespace LiteOrm.Common
         /// <param name="context">生成 SQL 的上下文环境。</param>
         private static void AddSqlSegment(ref SqlValueStringBuilder sql, QueryExpr expr, SqlBuildContext context)
         {
-            ToSqlInternal(ref sql.From, expr, context, MaxPriority);
+            using (context.BeginPriority(MaxPriority))
+            {
+                ToSqlInternal(ref sql.From, expr, context);
+            }
             string aliasName = expr.Alias ?? NextAlias(context);
             sql.From.Append($" {aliasName}");
             context.AddTableAlias(aliasName, null);
@@ -30,7 +33,10 @@ namespace LiteOrm.Common
         /// <param name="context">生成 SQL 的上下文环境。</param>
         private static void AddSqlSegment(ref SqlValueStringBuilder sql, SourceExpr expr, SqlBuildContext context)
         {
-            ToSqlInternal(ref sql.From, expr, context);
+            using (context.BeginPriority(RootPriority))
+            {
+                ToSqlInternal(ref sql.From, expr, context);
+            }
         }
 
         /// <summary>
@@ -54,26 +60,38 @@ namespace LiteOrm.Common
             if (whereExpr != null)
             {
                 if (sql.Where.Length > 0) sql.Where.Append(" AND ");
-                ToSqlInternal(ref sql.Where, whereExpr, context);
+                using (context.BeginPriority(RootPriority))
+                {
+                    ToSqlInternal(ref sql.Where, whereExpr, context);
+                }
             }
             if (query.GroupBys != null && query.GroupBys.Count > 0)
             {
                 for (int i = 0; i < query.GroupBys.Count; i++)
                 {
                     if (sql.GroupBy.Length > 0) sql.GroupBy.Append(", ");
-                    ToSqlInternal(ref sql.GroupBy, query.GroupBys[i], context);
+                    using (context.BeginPriority(RootPriority))
+                    {
+                        ToSqlInternal(ref sql.GroupBy, query.GroupBys[i], context);
+                    }
                 }
             }
             if (query.Having != null)
             {
-                ToSqlInternal(ref sql.Having, query.Having, context);
+                using (context.BeginPriority(RootPriority))
+                {
+                    ToSqlInternal(ref sql.Having, query.Having, context);
+                }
             }
             if (query.OrderBys != null && query.OrderBys.Count > 0)
             {
                 for (int i = 0; i < query.OrderBys.Count; i++)
                 {
                     if (sql.OrderBy.Length > 0) sql.OrderBy.Append(", ");
-                    ToSqlInternal(ref sql.OrderBy, query.OrderBys[i].Field, context);
+                    using (context.BeginPriority(RootPriority))
+                    {
+                        ToSqlInternal(ref sql.OrderBy, query.OrderBys[i].Field, context);
+                    }
                     if (!query.OrderBys[i].Ascending) sql.OrderBy.Append(" DESC");
                 }
             }
@@ -113,7 +131,10 @@ namespace LiteOrm.Common
             if (joined.ConstFilter != null)
             {
                 if (!isFirst) sb.Append(" AND ");
-                ToSqlInternal(ref sb, joined.ConstFilter, context, AndPriority);
+                using (context.BeginPriority(AndPriority))
+                {
+                    ToSqlInternal(ref sb, joined.ConstFilter, context);
+                }
             }
         }
 
@@ -140,7 +161,10 @@ namespace LiteOrm.Common
                     {
                         if (i > 0) sql.Select.Append(", ");
                         sql.Select.NewLine(context.Indent, true);
-                        ToSqlInternal(ref sql.Select, query.Selects[i], context);
+                        using (context.BeginPriority(RootPriority))
+                        {
+                            ToSqlInternal(ref sql.Select, query.Selects[i], context);
+                        }
                     }
                 }
                 context.SqlBuilder.BuildQuerySql(ref sql, ref sb, context.Indent);
@@ -154,7 +178,10 @@ namespace LiteOrm.Common
                         sb.Append(context.SqlBuilder.ToSetOperatorSql(next.SetOperator));
                         sb.Append(" ");
                         bool hasBranchClauses = (next.OrderBys != null && next.OrderBys.Count > 0) || next.Skip != 0 || next.Take != 0;
-                        ToSqlInternal(ref sb, next, context, hasBranchClauses ? MaxPriority : SelectSetPriority);
+                        using (context.BeginPriority(hasBranchClauses ? MaxPriority : SelectSetPriority))
+                        {
+                            ToSqlInternal(ref sb, next, context);
+                        }
                     }
                 }
             }
@@ -178,7 +205,10 @@ namespace LiteOrm.Common
             }
             else
             {
-                ToSqlInternal(ref sb, expr.Value, context);
+                using (context.BeginPriority(RootPriority))
+                {
+                    ToSqlInternal(ref sb, expr.Value, context);
+                }
                 if (!string.IsNullOrEmpty(expr.Alias))
                 {
                     sb.Append(" AS ");
@@ -205,7 +235,10 @@ namespace LiteOrm.Common
                 {
                     sb.NewLine(context.Indent);
                     sb.Append("WHERE ");
-                    ToSqlInternal(ref sb, deleteWhere, context);
+                    using (context.BeginPriority(RootPriority))
+                    {
+                        ToSqlInternal(ref sb, deleteWhere, context);
+                    }
                 }
             }
         }
@@ -239,7 +272,10 @@ namespace LiteOrm.Common
                 sb.Append("(");
                 using (context.BeginScope())
                 {
-                    ToSqlInternal(ref sb, expr.Source, context);
+                    using (context.BeginPriority(RootPriority))
+                    {
+                        ToSqlInternal(ref sb, expr.Source, context);
+                    }
                 }
                 sb.Append(") ");
                 sb.Append(context.SqlBuilder.ToSqlName(expr.Alias!));
@@ -276,14 +312,20 @@ namespace LiteOrm.Common
 
                     sb.Append(" = ");
                     // 赋值右侧至少按算术表达式优先级渲染，比较等更低优先级表达式会自动补括号
-                    ToSqlInternal(ref sb, set.Value, context, AddSubtractPriority);
+                    using (context.BeginPriority(AddSubtractPriority))
+                    {
+                        ToSqlInternal(ref sb, set.Value, context);
+                    }
                 }
                 LogicExpr? updateWhere = expr.Where & GetContextConstFilter(context);
                 if (updateWhere != null)
                 {
                     sb.NewLine(context.Indent);
                     sb.Append("WHERE ");
-                    ToSqlInternal(ref sb, updateWhere, context);
+                    using (context.BeginPriority(RootPriority))
+                    {
+                        ToSqlInternal(ref sb, updateWhere, context);
+                    }
                 }
             }
         }

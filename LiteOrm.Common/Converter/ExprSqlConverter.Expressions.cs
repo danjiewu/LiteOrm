@@ -23,115 +23,124 @@ namespace LiteOrm.Common
             bool isOpposite = expr.Operator.IsNot();
             string escape = Constants.LikeEscapeChar.ToString();
             int curPriority = GetPriority(expr);
-            switch (expr.OriginOperator)
+            using (context.BeginPriority(curPriority))
             {
-                case LogicOperator.In:
-                    int begin = sb.Length;
-                    ToSqlInternal(ref sb, expr.Left, context, curPriority);
-                    sb.Append(" ");
-                    sb.Append(op);
-                    sb.Append(" ");
-                    int valuesBegin = sb.Length;
-                    ToSqlInternal(ref sb, expr.Right, context, curPriority);
-                    if (valuesBegin == sb.Length)
-                    {
-                        // IN 后面没有内容，视为空集合
-                        sb.Length = begin;
-                        if (!isOpposite) sb.Append("0=1");
-                    }
-                    break;
-                case LogicOperator.RegexpLike:
-                    // 通过构造 FunctionExpr 委托给 SqlBuilder 中注册的函数处理器生成各方言 SQL
-                    if (isOpposite) sb.Append("NOT ");
-                    var regexpFunc = Expr.Func(RegexpLikeFunctionName, expr.Left!, expr.Right!);
-                    ToSqlInternal(ref sb, regexpFunc, context);
-                    break;
-                case LogicOperator.Equal:
-                    // 特殊处理 NULL 值的比较：在 SQL 中 a = NULL 始终为假，必须使用 IS NULL
-                    if (expr.Right is null || expr.Right is ValueExpr rightValue && rightValue.Value is null)
-                    {
-                        ToSqlInternal(ref sb, expr.Left, context, curPriority);
-                        sb.Append(isOpposite ? " IS NOT NULL" : " IS NULL");
-                    }
-                    else if (expr.Left is null || expr.Left is ValueExpr leftValue && leftValue.Value is null)
-                    {
-                        ToSqlInternal(ref sb, expr.Right, context, curPriority);
-                        sb.Append(isOpposite ? " IS NOT NULL" : " IS NULL");
-                    }
-                    else
-                    {
-                        ToSqlInternal(ref sb, expr.Left, context, curPriority);
+                switch (expr.OriginOperator)
+                {
+                    case LogicOperator.In:
+                        int begin = sb.Length;
+                        ToSqlInternal(ref sb, expr.Left, context);
                         sb.Append(" ");
                         sb.Append(op);
                         sb.Append(" ");
-                        ToSqlInternal(ref sb, expr.Right, context, curPriority);
-                    }
-                    break;
-                case LogicOperator.Contains:
-                case LogicOperator.StartsWith:
-                case LogicOperator.EndsWith:
-                    if (expr.Right is ValueExpr likeValue && likeValue.Value is not Expr)
-                    {
-                        ToSqlInternal(ref sb, expr.Left, context, curPriority);
-                        sb.Append(" ");
-                        sb.Append(op);
-                        sb.Append(" ");
-                        string rawValue = likeValue.Value?.ToString() ?? string.Empty;
-                        bool needEscape = likeValue.Value is string && context.SqlBuilder.NeedLikeEscape(rawValue);
-                        string val = needEscape ? context.SqlBuilder.ToSqlLikeValue(rawValue) : rawValue;
-                        val = expr.OriginOperator switch
+                        int valuesBegin = sb.Length;
+                        ToSqlInternal(ref sb, expr.Right, context);
+                        if (valuesBegin == sb.Length)
                         {
-                            LogicOperator.StartsWith => $"{val}%",
-                            LogicOperator.EndsWith => $"%{val}",
-                            LogicOperator.Contains => $"%{val}%",
-                            _ => val
-                        };
-                        AppendParam(ref sb, context, val);
-                        if (needEscape)
-                        {
-                            sb.Append($" ESCAPE '{escape}'");
+                            // IN 后面没有内容，视为空集合
+                            sb.Length = begin;
+                            if (!isOpposite) sb.Append("0=1");
                         }
-                    }
-                    else
-                    {
-                        if (expr.OriginOperator == LogicOperator.Contains)
+                        break;
+                    case LogicOperator.RegexpLike:
+                        // 通过构造 FunctionExpr 委托给 SqlBuilder 中注册的函数处理器生成各方言 SQL
+                        if (isOpposite) sb.Append("NOT ");
+                        var regexpFunc = Expr.Func(RegexpLikeFunctionName, expr.Left!, expr.Right!);
+                        using (context.BeginPriority(RootPriority))
                         {
-                            var compExpr = Expr.Func(SubStringFunctionName, expr.Left!, expr.Right!) >= 0;
-                            if (isOpposite) compExpr = compExpr.Not();
-                            ToSqlInternal(ref sb, compExpr, context, curPriority);
+                            ToSqlInternal(ref sb, regexpFunc, context);
                         }
-                        else if (expr.OriginOperator == LogicOperator.StartsWith)
+                        break;
+                    case LogicOperator.Equal:
+                        // 特殊处理 NULL 值的比较：在 SQL 中 a = NULL 始终为假，必须使用 IS NULL
+                        if (expr.Right is null || expr.Right is ValueExpr rightValue && rightValue.Value is null)
                         {
-                            var compExpr = Expr.Func(SubStringFunctionName, expr.Left!, expr.Right!) == 0;
-                            if (isOpposite) compExpr = compExpr.Not();
-                            ToSqlInternal(ref sb, compExpr, context, curPriority);
+                            ToSqlInternal(ref sb, expr.Left, context);
+                            sb.Append(isOpposite ? " IS NOT NULL" : " IS NULL");
+                        }
+                        else if (expr.Left is null || expr.Left is ValueExpr leftValue && leftValue.Value is null)
+                        {
+                            ToSqlInternal(ref sb, expr.Right, context);
+                            sb.Append(isOpposite ? " IS NOT NULL" : " IS NULL");
                         }
                         else
                         {
-                            // EndsWith 无法通过单次调用表达式转换实现，需要生成嵌套 REPLACE 转义特殊字符后再用 LIKE 匹配结尾
-                            ToSqlInternal(ref sb, expr.Left, context, curPriority);
+                            ToSqlInternal(ref sb, expr.Left, context);
                             sb.Append(" ");
                             sb.Append(op);
                             sb.Append(" ");
-                            var nestedRightSb = ValueStringBuilder.Create(64);
-                            ToSqlInternal(ref nestedRightSb, expr.Right, context);
-                            string nestedRight = nestedRightSb.ToString();
-                            nestedRightSb.Dispose();
-
-                            string escapedRight = $"REPLACE(REPLACE({nestedRight},'{escape}', '{escape}{escape}'),'_', '{escape}_')";
-                            string right = $"REPLACE(REPLACE(REPLACE({escapedRight},'%', '{escape}%'),'[', '{escape}['),']', '{escape}]')";
-                            context.SqlBuilder.BuildConcatSql(ref sb, "'%'", right);
-                            sb.Append($" ESCAPE '{escape}'");
+                            ToSqlInternal(ref sb, expr.Right, context);
                         }
-                    }
-                    break;
-                default:
-                    ToSqlInternal(ref sb, expr.Left, context, curPriority);
-                    sb.Append(" ");
-                    sb.Append(op);
-                    sb.Append(" ");
-                    ToSqlInternal(ref sb, expr.Right, context, curPriority);
-                    break;
+                        break;
+                    case LogicOperator.Contains:
+                    case LogicOperator.StartsWith:
+                    case LogicOperator.EndsWith:
+                        if (expr.Right is ValueExpr likeValue && likeValue.Value is not Expr)
+                        {
+                            ToSqlInternal(ref sb, expr.Left, context);
+                            sb.Append(" ");
+                            sb.Append(op);
+                            sb.Append(" ");
+                            string rawValue = likeValue.Value?.ToString() ?? string.Empty;
+                            bool needEscape = likeValue.Value is string && context.SqlBuilder.NeedLikeEscape(rawValue);
+                            string val = needEscape ? context.SqlBuilder.ToSqlLikeValue(rawValue) : rawValue;
+                            val = expr.OriginOperator switch
+                            {
+                                LogicOperator.StartsWith => $"{val}%",
+                                LogicOperator.EndsWith => $"%{val}",
+                                LogicOperator.Contains => $"%{val}%",
+                                _ => val
+                            };
+                            AppendParam(ref sb, context, val);
+                            if (needEscape)
+                            {
+                                sb.Append($" ESCAPE '{escape}'");
+                            }
+                        }
+                        else
+                        {
+                            if (expr.OriginOperator == LogicOperator.Contains)
+                            {
+                                var compExpr = Expr.Func(SubStringFunctionName, expr.Left!, expr.Right!) >= 0;
+                                if (isOpposite) compExpr = compExpr.Not();
+                                ToSqlInternal(ref sb, compExpr, context);
+                            }
+                            else if (expr.OriginOperator == LogicOperator.StartsWith)
+                            {
+                                var compExpr = Expr.Func(SubStringFunctionName, expr.Left!, expr.Right!) == 0;
+                                if (isOpposite) compExpr = compExpr.Not();
+                                ToSqlInternal(ref sb, compExpr, context);
+                            }
+                            else
+                            {
+                                // EndsWith 无法通过单次调用表达式转换实现，需要生成嵌套 REPLACE 转义特殊字符后再用 LIKE 匹配结尾
+                                ToSqlInternal(ref sb, expr.Left, context);
+                                sb.Append(" ");
+                                sb.Append(op);
+                                sb.Append(" ");
+                                var nestedRightSb = ValueStringBuilder.Create(64);
+                                using (context.BeginPriority(RootPriority))
+                                {
+                                    ToSqlInternal(ref nestedRightSb, expr.Right, context);
+                                }
+                                string nestedRight = nestedRightSb.ToString();
+                                nestedRightSb.Dispose();
+
+                                string escapedRight = $"REPLACE(REPLACE({nestedRight},'{escape}', '{escape}{escape}'),'_', '{escape}_')";
+                                string right = $"REPLACE(REPLACE(REPLACE({escapedRight},'%', '{escape}%'),'[', '{escape}['),']', '{escape}]')";
+                                context.SqlBuilder.BuildConcatSql(ref sb, "'%'", right);
+                                sb.Append($" ESCAPE '{escape}'");
+                            }
+                        }
+                        break;
+                    default:
+                        ToSqlInternal(ref sb, expr.Left, context);
+                        sb.Append(" ");
+                        sb.Append(op);
+                        sb.Append(" ");
+                        ToSqlInternal(ref sb, expr.Right, context);
+                        break;
+                }
             }
         }
 
@@ -148,19 +157,32 @@ namespace LiteOrm.Common
                 throw new NotSupportedException($"Value operator {expr.Operator} is not supported.");
             }
             int curPriority = GetPriority(expr);
-            if (expr.Operator == ValueOperator.Concat)
+            using (context.BeginPriority(curPriority))
             {
-                ToSqlInternal(ref sb, new ValueSet(ValueJoinType.Concat, expr.Left, expr.Right), context, curPriority);
-            }
-            else
-            {
-                // 对于非交换运算符（减、除、取模），右操作数相同优先级也需要括号，以保证左结合性
-                bool isCommutative = expr.Operator is ValueOperator.Add or ValueOperator.Multiply;
-                ToSqlInternal(ref sb, expr.Left, context, curPriority);
-                sb.Append(" ");
-                sb.Append(op);
-                sb.Append(" ");
-                ToSqlInternal(ref sb, expr.Right, context, isCommutative ? curPriority : curPriority + 1);
+                if (expr.Operator == ValueOperator.Concat)
+                {
+                    ToSqlInternal(ref sb, new ValueSet(ValueJoinType.Concat, expr.Left, expr.Right), context);
+                }
+                else
+                {
+                    // 对于非交换运算符（减、除、取模），右操作数相同优先级也需要括号，以保证左结合性
+                    bool isCommutative = expr.Operator is ValueOperator.Add or ValueOperator.Multiply;
+                    ToSqlInternal(ref sb, expr.Left, context);
+                    sb.Append(" ");
+                    sb.Append(op);
+                    sb.Append(" ");
+                    if (isCommutative)
+                    {
+                        ToSqlInternal(ref sb, expr.Right, context);
+                    }
+                    else
+                    {
+                        using (context.BeginPriority(curPriority + 1))
+                        {
+                            ToSqlInternal(ref sb, expr.Right, context);
+                        }
+                    }
+                }
             }
         }
 
@@ -174,7 +196,10 @@ namespace LiteOrm.Common
         {
             int curPriority = GetPriority(expr);
             sb.Append("NOT ");
-            ToSqlInternal(ref sb, expr.Operand, context, curPriority);
+            using (context.BeginPriority(curPriority))
+            {
+                ToSqlInternal(ref sb, expr.Operand, context);
+            }
         }
 
         /// <summary>
@@ -199,7 +224,10 @@ namespace LiteOrm.Common
                 default:
                     throw new NotSupportedException($"Unary operator {expr.Operator} is not supported.");
             }
-            ToSqlInternal(ref sb, expr.Operand, context);
+            using (context.BeginPriority(RootPriority))
+            {
+                ToSqlInternal(ref sb, expr.Operand, context);
+            }
         }
 
         /// <summary>
@@ -238,26 +266,32 @@ namespace LiteOrm.Common
             }
             else if (value is Expr innerExpr)
             {
-                ToSqlInternal(ref sb, innerExpr, context);
+                using (context.BeginPriority(RootPriority))
+                {
+                    ToSqlInternal(ref sb, innerExpr, context);
+                }
             }
             else if (value is IEnumerable enumerable && !(value is string))
             {
-                bool first = true;
-                foreach (var item in enumerable)
+                using (context.BeginPriority(RootPriority))
                 {
-                    if (first) sb.Append('(');
-                    else sb.Append(',');
-                    if (item is Expr e)
+                    bool first = true;
+                    foreach (var item in enumerable)
                     {
-                        ToSqlInternal(ref sb, e, context);
+                        if (first) sb.Append('(');
+                        else sb.Append(',');
+                        if (item is Expr e)
+                        {
+                            ToSqlInternal(ref sb, e, context);
+                        }
+                        else
+                        {
+                            AppendParam(ref sb, context, item);
+                        }
+                        first = false;
                     }
-                    else
-                    {
-                        AppendParam(ref sb, context, item);
-                    }
-                    first = false;
+                    if (!first) sb.Append(')');
                 }
-                if (!first) sb.Append(')');
             }
             else
             {
@@ -281,17 +315,20 @@ namespace LiteOrm.Common
 
             if (column != null)
             {
-                if (expr.TableAlias != null)
+                using (context.BeginPriority(RootPriority))
                 {
-                    // 指定了表别名时临时切换默认别名，使计算列等表达式按该别名解析
-                    var prevDefaultAlias = context.DefaultTableAliasName;
-                    context.DefaultTableAliasName = expr.TableAlias;
-                    column.ToSql(ref sb, context);
-                    context.DefaultTableAliasName = prevDefaultAlias;
-                }
-                else
-                {
-                    column.ToSql(ref sb, context);
+                    if (expr.TableAlias != null)
+                    {
+                        // 指定了表别名时临时切换默认别名，使计算列等表达式按该别名解析
+                        var prevDefaultAlias = context.DefaultTableAliasName;
+                        context.DefaultTableAliasName = expr.TableAlias;
+                        column.ToSql(ref sb, context);
+                        context.DefaultTableAliasName = prevDefaultAlias;
+                    }
+                    else
+                    {
+                        column.ToSql(ref sb, context);
+                    }
                 }
             }
             else
@@ -349,7 +386,10 @@ namespace LiteOrm.Common
                 int whereBegin = sb.Length;
                 sb.Append("WHERE ");
                 int lenBefore = sb.Length;
-                ToSqlInternal(ref sb, whereExpr, context);
+                using (context.BeginPriority(RootPriority))
+                {
+                    ToSqlInternal(ref sb, whereExpr, context);
+                }
                 // 过滤条件全为空时回退掉已输出的 WHERE 关键字
                 if (sb.Length == lenBefore) sb.Length = whereBegin;
 
@@ -363,10 +403,9 @@ namespace LiteOrm.Common
         /// <param name="sb">用于接收 SQL 片段的字符串构建器。</param>
         /// <param name="expr">要转换的函数表达式。</param>
         /// <param name="context">生成 SQL 的上下文环境。</param>
-        /// <param name="priority">外层表达式优先级，传给函数处理器用于判断是否需要补括号。</param>
-        private static void ToSql(ref ValueStringBuilder sb, FunctionExpr expr, SqlBuildContext context, int priority)
+        private static void ToSql(ref ValueStringBuilder sb, FunctionExpr expr, SqlBuildContext context)
         {
-            context.SqlBuilder.BuildFunctionSql(ref sb, expr, context, priority);
+            context.SqlBuilder.BuildFunctionSql(ref sb, expr, context);
         }
 
         /// <summary>
@@ -377,7 +416,10 @@ namespace LiteOrm.Common
         /// <param name="context">生成 SQL 的上下文环境。</param>
         private static void ToSql(ref ValueStringBuilder sb, LambdaExpr expr, SqlBuildContext context)
         {
-            ToSqlInternal(ref sb, expr.InnerExpr, context);
+            using (context.BeginPriority(RootPriority))
+            {
+                ToSqlInternal(ref sb, expr.InnerExpr, context);
+            }
         }
 
         /// <summary>
@@ -403,24 +445,27 @@ namespace LiteOrm.Common
             if (count == 0) return;
             int curPriority = GetPriority(expr);
 
-            bool first = true;
-            for (int i = 0; i < count; i++)
+            using (context.BeginPriority(curPriority))
             {
-                int lenBefore = sb.Length;
-                sb.NewLine(context.Indent, true);
-                if (!first) sb.Append(" AND ");
-                int lenWithJoin = sb.Length;
-
-                ToSqlInternal(ref sb, expr[i], context, curPriority);
-
-                if (sb.Length == lenWithJoin)
+                bool first = true;
+                for (int i = 0; i < count; i++)
                 {
-                    // 当前项未产生任何输出，回退掉换行与连接符
-                    sb.Length = lenBefore;
-                }
-                else
-                {
-                    first = false;
+                    int lenBefore = sb.Length;
+                    sb.NewLine(context.Indent, true);
+                    if (!first) sb.Append(" AND ");
+                    int lenWithJoin = sb.Length;
+
+                    ToSqlInternal(ref sb, expr[i], context);
+
+                    if (sb.Length == lenWithJoin)
+                    {
+                        // 当前项未产生任何输出，回退掉换行与连接符
+                        sb.Length = lenBefore;
+                    }
+                    else
+                    {
+                        first = false;
+                    }
                 }
             }
         }
@@ -436,24 +481,27 @@ namespace LiteOrm.Common
             int count = expr.Count;
             if (count == 0) return;
             int curPriority = GetPriority(expr);
-            bool first = true;
-            for (int i = 0; i < count; i++)
+            using (context.BeginPriority(curPriority))
             {
-                int lenBefore = sb.Length;
-                sb.NewLine(context.Indent, true);
-                if (!first) sb.Append(" OR ");
-                int lenWithJoin = sb.Length;
-
-                ToSqlInternal(ref sb, expr[i], context, curPriority);
-
-                if (sb.Length == lenWithJoin)
+                bool first = true;
+                for (int i = 0; i < count; i++)
                 {
-                    // 当前项未产生任何输出，回退掉换行与连接符
-                    sb.Length = lenBefore;
-                }
-                else
-                {
-                    first = false;
+                    int lenBefore = sb.Length;
+                    sb.NewLine(context.Indent, true);
+                    if (!first) sb.Append(" OR ");
+                    int lenWithJoin = sb.Length;
+
+                    ToSqlInternal(ref sb, expr[i], context);
+
+                    if (sb.Length == lenWithJoin)
+                    {
+                        // 当前项未产生任何输出，回退掉换行与连接符
+                        sb.Length = lenBefore;
+                    }
+                    else
+                    {
+                        first = false;
+                    }
                 }
             }
         }
@@ -469,44 +517,47 @@ namespace LiteOrm.Common
             int count = expr.Count;
             if (count == 0) return;
 
-            if (expr.JoinType == ValueJoinType.Concat)
+            using (context.BeginPriority(RootPriority))
             {
-                var subExprs = new List<string>();
-                var subSb = ValueStringBuilder.Create(64);
-                // 把累积的内容切分成独立的拼接项，其余表达式一律走标准转换路径
-                void Flush(ref ValueStringBuilder buffer)
+                if (expr.JoinType == ValueJoinType.Concat)
                 {
-                    if (buffer.Length > 0)
+                    var subExprs = new List<string>();
+                    var subSb = ValueStringBuilder.Create(64);
+                    // 把累积的内容切分成独立的拼接项，其余表达式一律走标准转换路径
+                    void Flush(ref ValueStringBuilder buffer)
                     {
-                        subExprs.Add(buffer.ToString());
-                        buffer.Length = 0;
+                        if (buffer.Length > 0)
+                        {
+                            subExprs.Add(buffer.ToString());
+                            buffer.Length = 0;
+                        }
                     }
+                    for (int i = 0; i < count; i++)
+                    {
+                        // 字符串常量优先输出为字面量，无法字面量化时回退到参数化
+                        if (expr[i] is ValueExpr { IsConst: true, Value: string str }
+                            && context.SqlBuilder.TryAppendSqlLiteral(ref subSb, str))
+                        {
+                            continue;
+                        }
+                        Flush(ref subSb);
+                        ToSqlInternal(ref subSb, expr[i], context);
+                        Flush(ref subSb);
+                    }
+                    Flush(ref subSb);
+                    subSb.Dispose();
+                    context.SqlBuilder.BuildConcatSql(ref sb, subExprs.ToArray());
+                    return;
                 }
+
+                string joinStr = expr.JoinType == ValueJoinType.Blank ? " " : ",";
+                bool first = true;
                 for (int i = 0; i < count; i++)
                 {
-                    // 字符串常量优先输出为字面量，无法字面量化时回退到参数化
-                    if (expr[i] is ValueExpr { IsConst: true, Value: string str }
-                        && context.SqlBuilder.TryAppendSqlLiteral(ref subSb, str))
-                    {
-                        continue;
-                    }
-                    Flush(ref subSb);
-                    ToSqlInternal(ref subSb, expr[i], context);
-                    Flush(ref subSb);
+                    if (!first) sb.Append(joinStr);
+                    ToSqlInternal(ref sb, expr[i], context);
+                    first = false;
                 }
-                Flush(ref subSb);
-                subSb.Dispose();
-                context.SqlBuilder.BuildConcatSql(ref sb, subExprs.ToArray());
-                return;
-            }
-
-            string joinStr = expr.JoinType == ValueJoinType.Blank ? " " : ",";
-            bool first = true;
-            for (int i = 0; i < count; i++)
-            {
-                if (!first) sb.Append(joinStr);
-                ToSqlInternal(ref sb, expr[i], context);
-                first = false;
             }
         }
 
@@ -515,7 +566,10 @@ namespace LiteOrm.Common
         /// </summary>
         private static void ToSql(ref ValueStringBuilder sb, OrderByItemExpr expr, SqlBuildContext context)
         {
-            ToSqlInternal(ref sb, expr.Field, context);
+            using (context.BeginPriority(RootPriority))
+            {
+                ToSqlInternal(ref sb, expr.Field, context);
+            }
             if (!expr.Ascending) sb.Append(" DESC");
         }
     }
