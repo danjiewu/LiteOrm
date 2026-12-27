@@ -1,4 +1,5 @@
 using LiteOrm.Common;
+using LiteOrm.Service;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
@@ -16,7 +17,7 @@ namespace LiteOrm
     /// <para>
     /// 这是与 DI 集成（<c>AddLiteOrm()</c> / <c>RegisterLiteOrm()</c>）<b>完全分开</b>的一条线路：
     /// 本类型不引用 <c>IServiceCollection</c>，不注册 <c>IConfiguration</c>；
-    /// <see cref="CreateSession"/> 会把新建会话绑定为 <see cref="SessionManager.Current"/>，
+    /// <see cref="CreateSession()"/> 会把新建会话绑定为 <see cref="SessionManager.Current"/>，
     /// 其余生命周期都由创建方自己持有。
     /// </para>
     ///
@@ -96,8 +97,19 @@ namespace LiteOrm
         /// </remarks>
         public SessionManager CreateSession()
         {
+            return CreateSession(null);
+        }
+
+        /// <summary>
+        /// 创建一个会话，并指定该会话使用的用户上下文。
+        /// </summary>
+        /// <param name="userContext">用户上下文；为 null 时会话的 <see cref="SessionManager.UserContext"/> 为 null。</param>
+        /// <returns>新建的会话管理器。</returns>
+        /// <exception cref="ObjectDisposedException">上下文已释放时抛出。</exception>
+        public SessionManager CreateSession(IUserContext? userContext)
+        {
             ThrowIfDisposed();
-            var session = new SessionManager(PoolFactory, _sessionLogger);
+            var session = new SessionManager(PoolFactory, userContext, _sessionLogger);
             SessionManager.SetCurrent(() => session);
             return session;
         }

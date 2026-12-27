@@ -284,8 +284,11 @@ namespace LiteOrm.DependencyInjection
             builder.RegisterType<DAOContextPoolFactory>()
                 .SingleInstance();
 
-            // 会话管理器 - 每作用域一个实例
-            builder.RegisterType<SessionManager>()
+            // 会话管理器 - 每作用域一个实例；解析作用域内的 IUserContext 传入会话
+            builder.Register(ctx => new SessionManager(
+                    ctx.Resolve<DAOContextPoolFactory>(),
+                    ctx.ResolveOptional<IUserContext>(),
+                    ctx.ResolveOptional<ILogger<SessionManager>>()))
                 .InstancePerLifetimeScope();
 
             // 表信息提供程序 - 单例。

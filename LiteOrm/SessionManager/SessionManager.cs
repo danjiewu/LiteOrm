@@ -1,3 +1,4 @@
+using LiteOrm.Service;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
@@ -62,6 +63,13 @@ namespace LiteOrm
         public string SessionID { get; } = ShortId.NewId();
 
         /// <summary>
+        /// 当前用户上下文，供 SQL 生成与数据过滤等场景读取当前用户身份。
+        /// 在构造时确定，创建后不可更改；默认为 null（未提供身份来源）。
+        /// DI 注册时会从容器解析并传入，手动创建时通过构造函数参数指定。
+        /// </summary>
+        public IUserContext? UserContext { get; }
+
+        /// <summary>
         /// 当前异步上下文的会话管理器。通过 <see cref="SetCurrent"/> 设置的工厂委托延迟创建并缓存；
         /// 当前上下文未设置工厂、工厂返回 null 或实例已释放时返回 null。
         /// </summary>
@@ -104,9 +112,23 @@ namespace LiteOrm
         /// <summary>
         /// 构造函数
         /// </summary>
+        /// <param name="daoContextPoolFactory">连接池工厂。</param>
+        /// <param name="logger">日志记录器。</param>
         public SessionManager(DAOContextPoolFactory daoContextPoolFactory, ILogger<SessionManager>? logger = null)
+            : this(daoContextPoolFactory, null, logger)
+        {
+        }
+
+        /// <summary>
+        /// 构造函数
+        /// </summary>
+        /// <param name="daoContextPoolFactory">连接池工厂。</param>
+        /// <param name="userContext">当前用户上下文；为 null 表示未提供身份来源。</param>
+        /// <param name="logger">日志记录器。</param>
+        public SessionManager(DAOContextPoolFactory daoContextPoolFactory, IUserContext? userContext, ILogger<SessionManager>? logger = null)
         {
             _daoContextPoolFactory = daoContextPoolFactory ?? throw new ArgumentNullException(nameof(daoContextPoolFactory));
+            UserContext = userContext;
             _logger = logger;
             _logger?.LogDebug("[{SessionID}]Session created.", SessionID);
         }

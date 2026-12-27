@@ -249,9 +249,11 @@ namespace LiteOrm
         /// <returns>SQL 构建上下文实例。</returns>
         public virtual SqlBuildContext CreateSqlBuildContext(bool initTable = false)
         {
-            return initTable
+            SqlBuildContext context = initTable
                 ? new SqlBuildContext(SqlBuilder, Table, IsView ? Constants.DefaultTableAlias : Table.Name!, TableArgs) { SingleTable = !IsView }
                 : new SqlBuildContext(SqlBuilder) { TableArgs = TableArgs, SingleTable = !IsView };
+            context.UserContext = Session.UserContext;
+            return context;
         }
 
         /// <summary>

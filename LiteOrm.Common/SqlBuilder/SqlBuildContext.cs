@@ -1,3 +1,4 @@
+using LiteOrm.Service;
 using System;
 using System.Collections.Generic;
 
@@ -69,6 +70,12 @@ namespace LiteOrm.Common
         /// SQL 构建器，提供当前数据库方言的名称、参数与函数处理。在构造时注入，保证非空。
         /// </summary>
         public ISqlBuilder SqlBuilder { get; }
+
+        /// <summary>
+        /// 当前用户上下文，供 SQL 生成过程中读取当前用户身份（如 <see cref="GenericSqlExpr"/> 回调）。
+        /// 默认为 null，表示未提供身份来源；该属性属于调用方配置，不参与 <see cref="Init"/> 重置。
+        /// </summary>
+        public IUserContext? UserContext { get; set; }
 
         /// <summary>
         /// 构建 SQL 过程中产生的参数集合，渲染表达式时生成的参数会依次追加到该集合。

@@ -1,3 +1,4 @@
+using LiteOrm.Service;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Data;
@@ -19,6 +20,18 @@ namespace LiteOrm
         public static SessionManager NewSession(this DAOContextPoolFactory factory, ILogger<SessionManager>? logger = null)
         {
             return new SessionManager(factory, logger);
+        }
+
+        /// <summary>
+        /// 创建新的 SessionManager 实例并指定用户上下文
+        /// </summary>
+        /// <param name="factory">DAOContext 连接池工厂类</param>
+        /// <param name="logger">日志输出</param>
+        /// <param name="userContext">用户上下文；为 null 时会话的 <see cref="SessionManager.UserContext"/> 为 null</param>
+        /// <returns>SessionManager 实例</returns>
+        public static SessionManager NewSession(this DAOContextPoolFactory factory, ILogger<SessionManager>? logger, IUserContext? userContext)
+        {
+            return new SessionManager(factory, userContext, logger);
         }
 
         /// <summary>

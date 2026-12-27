@@ -66,12 +66,11 @@ namespace LiteOrm
             services.TryAddSingleton<TableInfoProvider>(_ => TableInfoProvider.Instance);
 
             // Scoped 服务——每个作用域获得独立的 SessionManager。
-            // 通过工厂构造并绑定 SessionManager.Current，使 Current 仅作为供外部使用的便捷入口，
-            // 而 DAO 内的会话由构造参数注入，不再依赖 Current。
             services.TryAddScoped<SessionManager>(sp =>
             {
                 var sessionManager = new SessionManager(
                     sp.GetRequiredService<DAOContextPoolFactory>(),
+                    sp.GetService<IUserContext>(),
                     sp.GetService<ILogger<SessionManager>>());
                 SessionManager.SetCurrent(() => sp.GetRequiredService<SessionManager>());
                 return sessionManager;

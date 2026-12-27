@@ -517,7 +517,7 @@ namespace LiteOrm.Service
                 return;
 
             // 未注入用户上下文：DI 保持 fail-open 兼容（没有身份来源，不校验角色）
-            var userContext = _serviceProvider.GetService<IUserContext>();
+            var userContext = _sessionManager.UserContext ?? _serviceProvider.GetService<IUserContext>();
             ServiceAuthorization.Ensure(
                 invocation.Method,
                 invocation.TargetType,

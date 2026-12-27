@@ -1,4 +1,5 @@
 using LiteOrm.Common;
+using LiteOrm.Service;
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -42,6 +43,13 @@ namespace LiteOrm.CodeGen
         /// 获取与设置当前实体类型关联的 SQL 构建器实例，用于生成特定数据库方言的 SQL 语句，默认为 LiteOrm.SqlBuilder.Instance 实例。
         /// </summary>
         public ISqlBuilder SqlBuilder { get; set; } = LiteOrm.SqlBuilder.Instance;
+
+        /// <summary>
+        /// 获取或设置 SQL 生成过程中使用的用户上下文，默认为 null（未提供身份来源）。
+        /// 创建 <see cref="SqlBuildContext"/> 时会将该值传递给上下文的 <see cref="SqlBuildContext.UserContext"/>。
+        /// </summary>
+        public IUserContext? UserContext { get; set; }
+
         /// <summary>
         /// 创建一个新的 <see cref="SqlBuildContext"/> 实例，用于在 SQL 生成过程中维护上下文信息。
         /// </summary>
@@ -51,10 +59,11 @@ namespace LiteOrm.CodeGen
             Justification = "ObjectType (runtime target entity type, guaranteed to be a [Table] type by the caller) is passed to GetTableView; its metadata is preserved via [Table] plus the source generator.")]
         public SqlBuildContext CreateSqlBuildContext(bool initTable = false)
         {
-            if (initTable)
-                return new SqlBuildContext(SqlBuilder, TableInfoProvider.Instance.GetTableView(ObjectType), Constants.DefaultTableAlias, TableArgs);
-            else
-                return new SqlBuildContext(SqlBuilder) { TableArgs = TableArgs };
+            SqlBuildContext context = initTable
+                ? new SqlBuildContext(SqlBuilder, TableInfoProvider.Instance.GetTableView(ObjectType), Constants.DefaultTableAlias, TableArgs)
+                : new SqlBuildContext(SqlBuilder) { TableArgs = TableArgs };
+            context.UserContext = UserContext;
+            return context;
         }
 
         /// <summary>
