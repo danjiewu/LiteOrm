@@ -1,5 +1,16 @@
 # 变更日志 (Changelog)
 
+## v8.3.3 (2026-12-27)
+
+### 问题修复与改进
+
+- **SQLite 函数处理器修复**（`LiteOrm`）：`AddSeconds` / `AddMinutes` / `AddHours` / `AddDays` / `AddMonths` / `AddYears` 改用 `strftime` 保留时间与毫秒，修复 `DATE()` 将结果截断到当天 0 点的问题；`TotalSeconds` / `TotalDays` / `TotalHours` / `TotalMinutes` / `TotalMilliseconds` 支持多天与负值 `TimeSpan`；`Format` 修复毫秒输出重复秒与单字符数字补零问题。
+- **方言 SQL 生成修复**（`LiteOrm`）：PostgreSQL `DateTime` 列建表使用 `TIMESTAMP`；PostgreSQL JSON 路径函数对常量路径使用 `#>` / `#>>`，动态路径回退 `jsonb_path_query_first`；修复 PostgreSQL 参数名被重复添加 `@` 前缀的问题；补全 SQLite / PostgreSQL / Oracle / SQL Server / 达梦的 `GetSqlTypeName`（`CAST` 类型名）映射。
+- **分页与批量语句修复**（`LiteOrm`）：修复仅指定 `Skip` 而未指定 `Take` 时分页被忽略的问题（SQLite 使用 `LIMIT -1 OFFSET n`，MySQL 使用 `LIMIT n,18446744073709551615`，基础方言输出 `OFFSET n ROWS`）；修复复合主键 `BuildBatchIDExistsSql` 缺少列括号的语法错误，以及 `BuildBatchDeleteSql` 中 `OR` 键组与固定筛选条件以 `AND` 拼接时的优先级错误。
+- **表达式 SQL 生成修复**（`LiteOrm.Common`）：动态值的 `Contains` / `StartsWith` 改用 `IndexOf` 定位；`char` 常量按字符串字面量输出；一元取负与按位取反的操作数补括号，修复 `-(a+b)` 丢失括号及 `-(-a)` 生成 `--` 注释的问题。
+
+***
+
 ## v8.3.2 (2026-12-27)
 
 ### 破坏性变更

@@ -1,5 +1,16 @@
 # Changelog
 
+## v8.3.3 (2026-12-27)
+
+### Bug Fixes and Improvements
+
+- **SQLite function handlers** (`LiteOrm`): `AddSeconds` / `AddMinutes` / `AddHours` / `AddDays` / `AddMonths` / `AddYears` now use `strftime` to preserve the time and milliseconds, fixing `DATE()` truncating results to midnight; `TotalSeconds` / `TotalDays` / `TotalHours` / `TotalMinutes` / `TotalMilliseconds` now support multi-day and negative `TimeSpan` values; `Format` fixes duplicated seconds in fractional-second output and zero-padding for single-character numeric tokens.
+- **Dialect SQL generation** (`LiteOrm`): PostgreSQL `DateTime` columns now use `TIMESTAMP` in DDL; PostgreSQL JSON path functions use `#>` / `#>>` for constant paths and fall back to `jsonb_path_query_first` for dynamic paths; fixed PostgreSQL parameter names receiving a duplicate `@` prefix; completed `GetSqlTypeName` (`CAST` type name) mappings for SQLite / PostgreSQL / Oracle / SQL Server / Dameng.
+- **Pagination and batch statements** (`LiteOrm`): fixed paging being ignored when only `Skip` is specified without `Take` (SQLite uses `LIMIT -1 OFFSET n`, MySQL uses `LIMIT n,18446744073709551615`, base dialects emit `OFFSET n ROWS`); fixed the syntax error from missing parentheses around composite key columns in `BuildBatchIDExistsSql`, and the operator-precedence bug when the `OR` key groups in `BuildBatchDeleteSql` are combined with a constant filter via `AND`.
+- **Expression SQL generation** (`LiteOrm.Common`): `Contains` / `StartsWith` with dynamic values now use `IndexOf`; `char` constants are rendered as string literals; operands of unary negation and bitwise not are parenthesized, fixing `-(a+b)` losing parentheses and `-(-a)` producing a `--` comment.
+
+***
+
 ## v8.3.2 (2026-12-27)
 
 ### Breaking Changes
