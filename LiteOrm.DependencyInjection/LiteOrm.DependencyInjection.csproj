@@ -3,11 +3,11 @@
 	<PropertyGroup>
 		<TargetFrameworks>net11.0;net10.0;net8.0;netstandard2.1;netstandard2.0;</TargetFrameworks>
 		<RootNamespace>LiteOrm.DependencyInjection</RootNamespace>
-		<AssemblyVersion>8.3.2.0</AssemblyVersion>
-		<FileVersion>8.3.2.0</FileVersion>
+		<AssemblyVersion>8.3.3.0</AssemblyVersion>
+		<FileVersion>8.3.3.0</FileVersion>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>True</GenerateDocumentationFile>
-		<VersionPrefix>8.3.2</VersionPrefix>
+		<VersionPrefix>8.3.3</VersionPrefix>
 		<Nullable>enable</Nullable>
 		<Title>LiteOrm.DependencyInjection</Title>
 		<Authors>danjiewu</Authors>
@@ -19,9 +19,8 @@
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
 		<PackageReadmeFile>README.DependencyInjection.nuget.md</PackageReadmeFile>
 		<PackageReleaseNotes>
-      8.3.2:
-      - 同步 LiteOrm 8.3.2 版本。
-      - RegisterLiteOrm 注册 SessionManager 时自动注入作用域内 IUserContext；ServiceInvokeInterceptor 优先使用 SessionManager.UserContext。
+      8.3.3:
+      - 同步 LiteOrm 8.3.3 版本。
     </PackageReleaseNotes>
 	</PropertyGroup>
 	<PropertyGroup>
