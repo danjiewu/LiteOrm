@@ -22,7 +22,7 @@
 	- 重构固定筛选条件生成机制：DAOBase.MakeKeyCondition 直接拼接 TableDefinition.ConstFilter，移除 AppendConstFilter；DataDAO.UpdateAllValues 的条件表达式直接与 ConstFilter 组合后输出。
 	- 固定筛选条件按 AND 优先级渲染，修复顶层 OR 条件与固定筛选条件以 AND 拼接时的优先级错误，顶层 OR 自动补括号。
 	- ExprSqlConverter 新增按指定外层优先级渲染表达式的 ToSql 重载。
-	- 用户上下文接入 SQL 生成：SessionManager 新增只读 UserContext（构造参数在 logger 之前），DAOBase.CreateSqlBuildContext 将其传入 SqlBuildContext.UserContext；SqlGen 新增 UserContext 属性；LiteOrmContext.CreateSession 与 SessionManagerExtensions.NewSession 支持传入 IUserContext。
+	- 用户上下文接入 SQL 生成：SessionManager、SqlBuildContext、SqlGen 新增 UserContext 属性；LiteOrmContext.CreateSession 与 SessionManagerExtensions.NewSession 支持传入 IUserContext。
 </PackageReleaseNotes>
 		<Copyright>Copyright @ 2026 danjiewu</Copyright>
 		<RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>
