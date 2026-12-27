@@ -92,6 +92,10 @@ The bulk-write provider interface for database-native bulk imports (e.g. `MySqlB
 
 An Expr cycle-reference detector (`static class`) exposing `HasCycle` / `FindCycle` / `Detect` methods. It detects circular references in Expr trees using reference equality (`ReferenceEquals`), preventing stack overflows during traversal and conversion. Located in the `LiteOrm.Common` namespace.
 
+## `UserContext`
+
+The default `IUserContext` implementation in the `LiteOrm.Service` namespace. It carries a single readable/writable `IPrincipal? UserPrincipal` and is intended for tests, manual construction, or simple scenarios; the framework does not register it automatically. User identity flows through `SessionManager` (read-only `UserContext`, passed to the constructor) into `SqlBuildContext.UserContext` and `SqlGen.UserContext`, where `GenericSqlExpr` callbacks and custom function handlers can read it during SQL generation; it stays `null` when nothing is registered. Located in the `LiteOrm.Common` assembly.
+
 ## `SqlBuildContext`
 
-The SQL build context, carrying table aliases, scopes, table-name arguments, and the CTEs collected during rendering (`CommonTableExprs`) for use by `ISqlBuilder` and the Expr-to-SQL pipeline. DAOs can customize the context by overriding `CreateSqlBuildContext` (e.g. to inject sharding arguments); a root-level call `ToSql(context, true)` (or `ToPreparedSql`) calls `Init()` automatically to reset the scope, alias sequence and collected CTEs (`OutputParams` stays under the caller's control). Located in the `LiteOrm.Common` namespace.
+The SQL build context, carrying table aliases, scopes, table-name arguments, the CTEs collected during rendering (`CommonTableExprs`), and the current user context (`UserContext`, supplied by `SessionManager.UserContext` or `SqlGen.UserContext`, `null` by default) for use by `ISqlBuilder` and the Expr-to-SQL pipeline. DAOs can customize the context by overriding `CreateSqlBuildContext` (e.g. to inject sharding arguments); a root-level call `ToSql(context, true)` (or `ToPreparedSql`) calls `Init()` automatically to reset the scope, alias sequence and collected CTEs (`UserContext`, `OutputParams` and other caller configuration stay unchanged). Located in the `LiteOrm.Common` namespace.

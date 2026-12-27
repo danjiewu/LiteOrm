@@ -305,6 +305,7 @@ var users = await userService.SearchAsync(expr);
 1. **必须预注册**：通过 `ConcurrentDictionary` 维护全局注册表，未注册的 key 会抛出异常
 2. **支持参数化**：`Arg` 交由表达式渲染（`arg.ToSql(context)`），非 const 的 `ValueExpr` 写入 `context.OutputParams`，常量字符串则转义后内联为字面量
 3. **参数传递**：业务参数以 `Expr` 形式传入 `Arg`（如 `Expr.Value(...)`），由渲染过程参数化
+4. **身份来源**：回调可通过 `context.UserContext` 读取当前用户（由作用域内 `IUserContext` 经 `SessionManager.UserContext` 传入；未注册时为 `null`）。不要把 `null` 当成“无限制”静默放行，安全过滤应显式抛错；用户值同样通过 `context.OutputParams` 参数化，不要拼进 SQL 文本
 
 如果你是想把它用于“当前用户范围过滤”或“多租户过滤”等业务场景，请再结合[权限过滤](../advanced-topics/permission-filtering.md)一并阅读，那里更强调**什么时候该用运行时 Expr / GenericSqlExpr，什么时候该用 `ConstFilter` 或表路由**。
 

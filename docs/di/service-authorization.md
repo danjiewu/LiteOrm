@@ -134,6 +134,29 @@ builder.Services.AddScoped<IUserContext, HttpUserContext>();
 
 主体来源如果是 `AsyncLocal` 或请求作用域，不要用 `Singleton` 包装访问器，小心读到别的请求的值。
 
+### 3.4 默认 `UserContext` 与 SQL 生成上下文
+
+`LiteOrm.Service.UserContext` 是框架提供的默认 `IUserContext` 实现，只承载一个可读写的 `IPrincipal? UserPrincipal`，适合测试、手动构造或简单场景。框架不会自动注册它，需要时按上面的方式显式注册或自行实现 `IUserContext`。
+
+注册的 `IUserContext` 会随作用域注入 `SessionManager`：
+
+- `SessionManager.UserContext` 为只读属性，在构造时确定；构造参数顺序为 `(DAOContextPoolFactory, IUserContext?, ILogger<SessionManager>?)`，原 `(DAOContextPoolFactory, ILogger<SessionManager>?)` 重载保留。`RegisterLiteOrm` 与 `AddLiteOrm` 会自动解析作用域内的 `IUserContext` 传入，无需手工赋值。
+- 手动创建会话时通过构造函数或 `LiteOrmContext.CreateSession(userContext)`、`SessionManagerExtensions.NewSession(factory, logger, userContext)` 传入。
+- 未注册 `IUserContext` 时 `SessionManager.UserContext` 为 `null`，不改变既有的 fail-open 兼容行为。
+
+`DAOBase.CreateSqlBuildContext` 会把 `Session.UserContext` 赋给 `SqlBuildContext.UserContext`；`SqlGen` 也提供 `UserContext` 属性，创建上下文时同样传递。这样 `GenericSqlExpr` 回调和自定义函数处理器可以直接从 `context.UserContext` 读取当前用户，不必再维护静态访问器。`SqlBuildContext.UserContext` 默认为 `null`，不参与 `Init()` 重置；回调中拿到 `null` 时应按业务选择抛出异常（fail-closed），不要静默放行。
+
+```csharp
+GenericSqlExpr.Register("CurrentUserFilter", (context, _) =>
+{
+    var principal = context.UserContext?.UserPrincipal
+        ?? throw new InvalidOperationException("Current user not found.");
+    // 从 principal 取用户标识并按 context.OutputParams 参数化，示例见权限过滤文档
+});
+```
+
+在只能静态访问的场景可用 `SessionManager.Current?.UserContext`，但需确保处于正确的作用域；安全过滤优先使用 `context.UserContext`。
+
 ## 4. 异常处理
 
 校验不通过时抛 `ServicePermissionException`，它继承 `ServiceException`。

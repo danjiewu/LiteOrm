@@ -98,7 +98,7 @@ builder.Host.RegisterLiteOrm(options =>
 
 #### LiteOrmContext（不使用 DI 容器）
 
-不引入任何 DI 容器时，用 `LiteOrmContext` 登记数据源并创建会话，再把会话直接传给 DAO 构造函数。这条线路与上面两条**完全分开**：不注册服务、不读取 `IConfiguration`，`CreateSession()` 会把新会话绑定为 `SessionManager.Current`。
+不引入任何 DI 容器时，用 `LiteOrmContext` 登记数据源并创建会话，再把会话直接传给 DAO 构造函数。这条线路与上面两条**完全分开**：不注册服务、不读取 `IConfiguration`，`CreateSession()` 会把新会话绑定为 `SessionManager.Current`。需要当前用户身份时可用 `CreateSession(userContext)` 传入 `IUserContext`（未传则 `SessionManager.UserContext` 为 `null`）。
 
 ```csharp
 using LiteOrm;
@@ -892,6 +892,7 @@ GenericSqlExpr.Register("OwnerScope", (context, arg) =>
 });
 ```
 
+- `GenericSqlExpr` 回调可从 `context.UserContext` 读取当前用户（`IUserContext`，由 `SessionManager.UserContext` 传入；未注册时为 `null`，安全过滤应 fail-closed）；用户值同样通过 `context.OutputParams` 参数化。
 - `RawSql` 只用于无法参数化的动态值（如 `LIMIT` 行数、排序方向），必须先做数值范围或白名单校验；它不是 `Expr`，不被验证器扫描、不能 JSON 往返。
 - `ExprString` 只在 DAO 层可用：字面量是开发者写死的 SQL，格式化项中的普通值自动参数化，`Expr` 项按表达式渲染；SQL 标识符可用 `[` `]` 占位，执行前替换为方言引用符。
 
@@ -953,7 +954,7 @@ SqlBuilder.Instance.RegisterDbValueConverter<SqlBuilder, string, OrderSettings>(
 ## 十五、日志、服务鉴权与远程服务
 
 - 日志：基于 `Microsoft.Extensions.Logging`。`[ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Full)]` 可标在方法 / 类 / 接口 / 程序集（优先级：方法 > 类/接口 > 程序集 > 默认）；`IEntityServiceAsync<T>` 等内置接口默认 Debug 级；慢SQL日志由 `DbCommandProxy` 按单条 SQL 耗时输出，阈值通过数据源 `SlowQueryThreshold` 配置。
-- 服务鉴权：`[ServicePermission]`（要求已认证）、`[ServicePermission(AllowRoles = "Admin, Manager")]`、`[ServicePermission(true)]`（匿名）。需要注册 `IUserContext`（`IPrincipal UserPrincipal`）后角色才生效；未注册时放行；失败抛 `ServicePermissionException`。依赖 `RegisterLiteOrm()` 的 AOP。
+- 服务鉴权：`[ServicePermission]`（要求已认证）、`[ServicePermission(AllowRoles = "Admin, Manager")]`、`[ServicePermission(true)]`（匿名）。需要注册 `IUserContext`（`IPrincipal UserPrincipal`）后角色才生效；未注册时放行；失败抛 `ServicePermissionException`。依赖 `RegisterLiteOrm()` 的 AOP。默认实现 `LiteOrm.Service.UserContext` 可供测试/手动使用，不会自动注册；DI 注册的 `IUserContext` 会注入作用域内 `SessionManager.UserContext`（只读），并传递到 `SqlBuildContext.UserContext` / `SqlGen.UserContext`。
 - 远程服务：两端共享 `[Service]` 接口定义；服务端 `builder.Services.AddRemoteServer()`，客户端 `AddRemoteService<T>()`（或 `AddRemoteServiceFactory<TFactory>()`）并配置 `RemoteServiceUri`。接口签名与本地调用完全一致。
 
 ## 十六、性能与 NativeAOT

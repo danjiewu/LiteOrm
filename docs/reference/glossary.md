@@ -92,7 +92,11 @@ LiteOrm 的表达式对象模型，用来描述 SQL 结构，可用于动态拼�
 
 Expr 循环引用检测器（`static class`），提供 `HasCycle` / `FindCycle` / `Detect` 方法，基于引用相等性（`ReferenceEquals`）检测 Expr 树中的循环引用，防止遍历/转换时出现栈溢出。位于 `LiteOrm.Common` 命名空间。
 
+## `UserContext`
+
+`LiteOrm.Service` 命名空间下的默认 `IUserContext` 实现，只承载一个可读写的 `IPrincipal? UserPrincipal`，用于测试、手动构造或简单场景，框架不会自动注册。用户身份经 `SessionManager`（只读 `UserContext`，构造时传入）传递到 `SqlBuildContext.UserContext` 与 `SqlGen.UserContext`，供 `GenericSqlExpr` 回调、自定义函数处理器等在 SQL 生成时读取；未注册时保持 `null`。位于 `LiteOrm.Common` 程序集。
+
 ## `SqlBuildContext`
 
-SQL 构建上下文，携带构建过程中的表别名、作用域、表名参数、渲染时收集到的 CTE（`CommonTableExprs`）等状态信息，供 `ISqlBuilder` 和 Expr 转 SQL 流程使用。DAO 可通过重写 `CreateSqlBuildContext` 自定义上下文（如注入分表参数）；根节点调用 `ToSql(context, true)`（或 `ToPreparedSql`）会自动调用 `Init()` 重置作用域、别名序列与已收集的 CTE（`OutputParams` 由调用方管理）。位于 `LiteOrm.Common` 命名空间。
+SQL 构建上下文，携带构建过程中的表别名、作用域、表名参数、渲染时收集到的 CTE（`CommonTableExprs`）以及当前用户上下文（`UserContext`，由 `SessionManager.UserContext` 或 `SqlGen.UserContext` 传入，默认 `null`）等状态信息，供 `ISqlBuilder` 和 Expr 转 SQL 流程使用。DAO 可通过重写 `CreateSqlBuildContext` 自定义上下文（如注入分表参数）；根节点调用 `ToSql(context, true)`（或 `ToPreparedSql`）会自动调用 `Init()` 重置作用域、别名序列与已收集的 CTE（`UserContext`、`OutputParams` 等调用方配置保持不变）。位于 `LiteOrm.Common` 命名空间。
 

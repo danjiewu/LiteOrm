@@ -134,6 +134,29 @@ builder.Services.AddScoped<IUserContext, HttpUserContext>();
 
 If the principal source is `AsyncLocal` or request-scoped, do not wrap the accessor as `Singleton`; it may read another request's value.
 
+### 3.4 Default `UserContext` and the SQL build context
+
+`LiteOrm.Service.UserContext` is the framework's default `IUserContext` implementation. It carries a single readable/writable `IPrincipal? UserPrincipal` and is intended for tests, manual construction, or simple scenarios. The framework does not register it automatically; register it explicitly as above or implement `IUserContext` yourself.
+
+A registered `IUserContext` is injected into `SessionManager` per scope:
+
+- `SessionManager.UserContext` is read-only and fixed at construction. The constructor order is `(DAOContextPoolFactory, IUserContext?, ILogger<SessionManager>?)`; the original `(DAOContextPoolFactory, ILogger<SessionManager>?)` overload is kept. `RegisterLiteOrm` and `AddLiteOrm` resolve the scoped `IUserContext` and pass it in automatically.
+- For manual sessions, pass it via the constructor, `LiteOrmContext.CreateSession(userContext)`, or `SessionManagerExtensions.NewSession(factory, logger, userContext)`.
+- When no `IUserContext` is registered, `SessionManager.UserContext` is `null` and the existing fail-open compatibility behavior is unchanged.
+
+`DAOBase.CreateSqlBuildContext` copies `Session.UserContext` into `SqlBuildContext.UserContext`; `SqlGen` also exposes a `UserContext` property and passes it when creating a context. `GenericSqlExpr` callbacks and custom function handlers can then read the current user from `context.UserContext` without maintaining a static accessor. `SqlBuildContext.UserContext` defaults to `null` and is not reset by `Init()`; when a callback sees `null`, fail closed by throwing unless your business rules explicitly allow it.
+
+```csharp
+GenericSqlExpr.Register("CurrentUserFilter", (context, _) =>
+{
+    var principal = context.UserContext?.UserPrincipal
+        ?? throw new InvalidOperationException("Current user not found.");
+    // read the user identifier from principal and parameterize via context.OutputParams; see Permission Filtering
+});
+```
+
+Where only static access is available, `SessionManager.Current?.UserContext` can be used, but make sure the call runs in the right scope; prefer `context.UserContext` for security-related filtering.
+
 ## 4. Handling failures
 
 A failed check throws `ServicePermissionException`, which derives from `ServiceException`.

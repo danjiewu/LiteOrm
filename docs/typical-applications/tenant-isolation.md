@@ -195,6 +195,8 @@ GenericSqlExpr.Register("TenantFilter", (context, _) =>
 });
 ```
 
+> 上面读取的 `TenantContext.Current` 是应用自己的租户上下文。若当前用户身份已通过 `IUserContext` 注册到 DI，回调也可以从 `context.UserContext` 读取用户主体（由 `SessionManager.UserContext` 传入，未注册时为 `null`），不必额外维护静态用户访问器；租户标识与用户标识是两套维度，按需选用。详见[服务鉴权](../di/service-authorization.md)。
+
 再给所有实现租户接口的实体装上这个条件。关键是这一句：`TableDefinition.ConstFilter` 是公开可写的 `get; set;` 属性，取到表定义后直接赋值即可，不需要自定义元数据提供器。
 
 ```csharp

@@ -180,19 +180,21 @@ tableDefinition.ConstFilter = Expr.Sql("TenantFilter");   // 构件内部直接�
 
 ### 2.3 用 `GenericSqlExpr` 封装“从用户上下文取值”的过滤
 
-当你希望把“当前用户过滤”封装成可复用规则，但又不想把 `currentUser.Id` 作为调用参数层层往下传时，可以让 `GenericSqlExpr` 直接从用户上下文中取值：
+当你希望把“当前用户过滤”封装成可复用规则，但又不想把 `currentUser.Id` 作为调用参数层层往下传时，可以让 `GenericSqlExpr` 从 `SqlBuildContext.UserContext` 取当前用户。`context.UserContext` 来自作用域内注册的 `IUserContext`（由 `SessionManager.UserContext` 传入），未注册时为 `null`：
 
 ```csharp
+using System.Security.Claims;
 using static LiteOrm.Common.Expr;
 
-// 这里的 UserContext.Current 只是示意，请替换成你自己的用户上下文访问器
 GenericSqlExpr.Register("CurrentUserFilter", (context, _) =>
 {
-    var currentUser = UserContext.Current
+    var principal = context.UserContext?.UserPrincipal as ClaimsPrincipal
         ?? throw new InvalidOperationException("Current user not found.");
+    string userId = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value
+        ?? throw new InvalidOperationException("Current user id not found.");
 
     string paramName = context.OutputParams.Count.ToString();
-    context.OutputParams.Add(new(context.SqlBuilder.ToParamName(paramName), currentUser.Id));
+    context.OutputParams.Add(new(context.SqlBuilder.ToParamName(paramName), userId));
     return $"{context.SqlBuilder.ToSqlName(nameof(Order.CreatedByUserId))} = {context.SqlBuilder.ToSqlParam(paramName)}";
 });
 
@@ -204,7 +206,7 @@ var filter = BuildBusinessFilter(request)
 这种方式的价值在于：
 
 - 可以把“当前用户数据过滤”做成统一构件复用
-- 当前用户值来自用户上下文，而不是由调用方手动传参
+- 当前用户值来自 DI 注册的 `IUserContext`，而不是由调用方手动传参，也不需要额外维护静态访问器；未注册时 `context.UserContext` 为 `null`，按 fail-closed 处理
 - 可以和普通 Expr、软删除条件、统计查询一起组合
 - 仍然通过 `context.OutputParams` 走参数化，不需要把用户值直接拼进 SQL
 

@@ -98,7 +98,7 @@ builder.Host.RegisterLiteOrm(options =>
 
 #### LiteOrmContext (no DI container)
 
-When you don't want any DI container, use `LiteOrmContext` to register data sources and create a session, then pass the session straight to a DAO constructor. This line is **fully separate** from the two above: it registers no services and never reads `IConfiguration`, and `CreateSession()` binds the new session to `SessionManager.Current`.
+When you don't want any DI container, use `LiteOrmContext` to register data sources and create a session, then pass the session straight to a DAO constructor. This line is **fully separate** from the two above: it registers no services and never reads `IConfiguration`, and `CreateSession()` binds the new session to `SessionManager.Current`. To supply the current user, pass an `IUserContext` via `CreateSession(userContext)` (otherwise `SessionManager.UserContext` is `null`).
 
 ```csharp
 using LiteOrm;
@@ -892,6 +892,7 @@ GenericSqlExpr.Register("OwnerScope", (context, arg) =>
 });
 ```
 
+- `GenericSqlExpr` callbacks can read the current user from `context.UserContext` (`IUserContext`, supplied through `SessionManager.UserContext`; `null` when nothing is registered, so fail closed for security filters); user values are still parameterized through `context.OutputParams`.
 - `RawSql` is only for values that cannot be parameterized (e.g. `LIMIT` counts, sort direction) and must be range- or whitelist-validated first; it is not an `Expr`, is not scanned by validators, and cannot round-trip through JSON.
 - `ExprString` exists only at the DAO layer: literals are developer-authored SQL, plain values in format items are parameterized automatically, and `Expr` items are rendered as expressions. SQL identifiers may use `[` `]` placeholders that are replaced with the dialect's quote characters before execution.
 
@@ -953,7 +954,7 @@ SqlBuilder.Instance.RegisterDbValueConverter<SqlBuilder, string, OrderSettings>(
 ## 15. Logging, service authorization and remote services
 
 - Logging: built on `Microsoft.Extensions.Logging`. `[ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Full)]` can mark a method, class, interface or assembly (priority: method > class/interface > assembly > default); interfaces such as `IEntityServiceAsync<T>` default to Debug; slow-SQL logs are emitted by `DbCommandProxy` per statement, with the threshold configured via the data-source `SlowQueryThreshold`.
-- Service authorization: `[ServicePermission]` (authenticated), `[ServicePermission(AllowRoles = "Admin, Manager")]`, `[ServicePermission(true)]` (anonymous). Roles apply only after `IUserContext` (`IPrincipal UserPrincipal`) is registered; without it everything is allowed; failures throw `ServicePermissionException`. Requires the AOP from `RegisterLiteOrm()`.
+- Service authorization: `[ServicePermission]` (authenticated), `[ServicePermission(AllowRoles = "Admin, Manager")]`, `[ServicePermission(true)]` (anonymous). Roles apply only after `IUserContext` (`IPrincipal UserPrincipal`) is registered; without it everything is allowed; failures throw `ServicePermissionException`. Requires the AOP from `RegisterLiteOrm()`. The default implementation `LiteOrm.Service.UserContext` is available for tests/manual use and is not auto-registered; a DI-registered `IUserContext` is injected into the scoped `SessionManager.UserContext` (read-only) and flows to `SqlBuildContext.UserContext` / `SqlGen.UserContext`.
 - Remote services: both sides share a `[Service]` interface; the server calls `builder.Services.AddRemoteServer()`, the client uses `AddRemoteService<T>()` (or `AddRemoteServiceFactory<TFactory>()`) plus `RemoteServiceUri`. Signatures and call sites stay identical to local calls.
 
 ## 16. Performance and NativeAOT

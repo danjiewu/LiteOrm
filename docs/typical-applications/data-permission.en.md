@@ -176,6 +176,8 @@ GenericSqlExpr.Register("OwnerScope", (context, _) =>
 });
 ```
 
+> `CurrentUserContext.Current` above is an application-level user accessor. If user identity is wired through `IUserContext` in DI, the callback can read `context.UserContext` instead: it is supplied by `SessionManager.UserContext` and is `null` when nothing is registered (throw or allow explicitly as appropriate). See section 3.4 of [Service Authorization](../di/service-authorization.en.md).
+
 Then set `ConstFilter` to that fragment. `TableDefinition.ConstFilter` is a publicly writable `get; set;` property, so assign it directly on the resolved table definition; no custom metadata provider is needed:
 
 ```csharp

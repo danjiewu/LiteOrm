@@ -180,19 +180,21 @@ That also means: if you filter users with `ExistsRelated<Department>(...)`, and 
 
 ### 2.3 Wrapping "read from user context" filters with `GenericSqlExpr`
 
-When you want to reuse a "current user scope" rule but do not want to pass `currentUser.Id` through every call layer, `GenericSqlExpr` can fetch the value directly from user context:
+When you want to reuse a "current user scope" rule but do not want to pass `currentUser.Id` through every call layer, `GenericSqlExpr` can read the current user from `SqlBuildContext.UserContext`. `context.UserContext` comes from the scoped `IUserContext` (passed in through `SessionManager.UserContext`) and is `null` when nothing is registered:
 
 ```csharp
+using System.Security.Claims;
 using static LiteOrm.Common.Expr;
 
-// UserContext.Current is illustrative here; replace it with your own user-context accessor
 GenericSqlExpr.Register("CurrentUserFilter", (context, _) =>
 {
-    var currentUser = UserContext.Current
+    var principal = context.UserContext?.UserPrincipal as ClaimsPrincipal
         ?? throw new InvalidOperationException("Current user not found.");
+    string userId = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value
+        ?? throw new InvalidOperationException("Current user id not found.");
 
     string paramName = context.OutputParams.Count.ToString();
-    context.OutputParams.Add(new(context.SqlBuilder.ToParamName(paramName), currentUser.Id));
+    context.OutputParams.Add(new(context.SqlBuilder.ToParamName(paramName), userId));
     return $"{context.SqlBuilder.ToSqlName(nameof(Order.CreatedByUserId))} = {context.SqlBuilder.ToSqlParam(paramName)}";
 });
 
@@ -204,7 +206,7 @@ var filter = BuildBusinessFilter(request)
 This approach is useful because:
 
 - you can reuse "current user data scope" as a shared building block
-- the current-user value comes from user context instead of caller-provided arguments
+- the current-user value comes from the DI-registered `IUserContext` instead of caller-provided arguments, with no separate static accessor to maintain; when nothing is registered `context.UserContext` is `null`, so fail closed
 - it still composes with normal Expr, soft-delete rules, and statistics queries
 - it remains parameterized through `context.OutputParams`, rather than concatenating user values into SQL
 

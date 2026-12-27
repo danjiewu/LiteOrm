@@ -176,6 +176,8 @@ GenericSqlExpr.Register("OwnerScope", (context, _) =>
 });
 ```
 
+> 这里的 `CurrentUserContext.Current` 是应用侧的用户上下文访问器。如果用户身份已通过 `IUserContext` 接入 DI，也可以在回调里直接读取 `context.UserContext`：它由 `SessionManager.UserContext` 传入，未注册时为 `null`（需自行抛错或放行）。详见[服务鉴权](../di/service-authorization.md)第 3.4 节。
+
 再把 `ConstFilter` 设为这个构件。`TableDefinition.ConstFilter` 是公开可写的 `get; set;` 属性，取到表定义直接赋值即可，不需要自定义元数据提供器：
 
 ```csharp

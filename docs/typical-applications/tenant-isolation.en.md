@@ -195,6 +195,8 @@ GenericSqlExpr.Register("TenantFilter", (context, _) =>
 });
 ```
 
+> `TenantContext.Current` above is your application's own tenant context. If user identity is registered in DI through `IUserContext`, the callback can also read the user principal from `context.UserContext` (supplied by `SessionManager.UserContext`, `null` when nothing is registered), without maintaining a separate static user accessor. Tenant and user identity are separate dimensions; pick what each rule needs. See [Service Authorization](../di/service-authorization.en.md).
+
 Then attach it to every entity implementing the tenant interface. The key line is this one: `TableDefinition.ConstFilter` is a public read-write `get; set;` property, so getting the table definition and assigning it is all it takes. No custom metadata provider is required.
 
 ```csharp

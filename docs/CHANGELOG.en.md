@@ -6,6 +6,10 @@
 
 - **Function handler and expression priority parameter changes** (`LiteOrm` / `LiteOrm.Common`): `ISqlBuilder.BuildFunctionSql`, `SqlBuilder.BuildFunctionSql`, `SqlBuilder.DefaultFunctionSqlHandler`, and `FunctionSqlHandler` no longer take a `priority` parameter; the enclosing expression priority is now provided by `SqlBuildContext.Priority`, and custom handlers take three parameters and read `context.Priority`.
 
+### New Features and Improvements
+
+- **User context in SQL generation** (`LiteOrm.Common` / `LiteOrm` / `LiteOrm.DependencyInjection`): added the default `UserContext` type; `SessionManager` gains a read-only `UserContext` (injected by DI), propagated to `SqlBuildContext.UserContext` and `SqlGen.UserContext`.
+
 ### Bug Fixes and Improvements
 
 - **Constant filter generation refactor** (`LiteOrm` / `LiteOrm.Common`): `DAOBase.MakeKeyCondition` now appends `TableDefinition.ConstFilter` directly, and `AppendConstFilter` is removed; `DataDAO.UpdateAllValues` combines the condition expression with `ConstFilter` directly before output; `ExprSqlConverter` adds a `ToSql` overload that renders an expression at a specified outer priority, and constant filters are rendered at AND priority so top-level OR conditions are parenthesized correctly when joined with AND.

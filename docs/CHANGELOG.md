@@ -6,6 +6,10 @@
 
 - **函数处理器与表达式优先级参数调整**（`LiteOrm` / `LiteOrm.Common`）：`ISqlBuilder.BuildFunctionSql`、`SqlBuilder.BuildFunctionSql`、`SqlBuilder.DefaultFunctionSqlHandler` 与 `FunctionSqlHandler` 移除 `priority` 参数；外层表达式优先级改由 `SqlBuildContext.Priority` 提供，自定义处理器改为三参数并从 `context.Priority` 读取。
 
+### 新特性与改进
+
+- **用户上下文接入 SQL 生成**（`LiteOrm.Common` / `LiteOrm` / `LiteOrm.DependencyInjection`）：新增默认 `UserContext` 类型；`SessionManager` 新增只读 `UserContext`（由 DI 注入），并传递到 `SqlBuildContext.UserContext` 与 `SqlGen.UserContext`。
+
 ### 问题修复与改进
 
 - **固定筛选条件生成机制重构**（`LiteOrm` / `LiteOrm.Common`）：`DAOBase.MakeKeyCondition` 直接拼接 `TableDefinition.ConstFilter`，移除 `AppendConstFilter`；`DataDAO.UpdateAllValues` 将条件表达式直接与 `ConstFilter` 组合后输出；`ExprSqlConverter` 新增按指定外层优先级渲染表达式的 `ToSql` 重载，固定筛选条件按 AND 优先级渲染，修复顶层 OR 条件与固定筛选条件以 AND 拼接时的优先级错误。

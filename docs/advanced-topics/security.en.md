@@ -305,6 +305,7 @@ var users = await userService.SearchAsync(expr);
 1. **Must be pre-registered**: Maintains a global registry via `ConcurrentDictionary`; unregistered keys throw exceptions
 2. **Supports parameterization**: `Arg` is rendered as an expression (`arg.ToSql(context)`); a non-constant `ValueExpr` writes into `context.OutputParams`, while a constant string is escaped and inlined as a literal
 3. **Parameter passing**: Business parameters are passed to `Arg` as an `Expr` (e.g. `Expr.Value(...)`) and parameterized during rendering
+4. **Identity source**: callbacks can read the current user from `context.UserContext` (supplied by the scoped `IUserContext` through `SessionManager.UserContext`; `null` when nothing is registered). Do not treat `null` as "unrestricted" silently — fail closed for security filters, and parameterize user values through `context.OutputParams` instead of concatenating them into SQL text
 
 If you want to use it for business scenarios such as "current-user scope filtering" or "multi-tenant filtering", read this together with [Permission Filtering](../advanced-topics/permission-filtering.en.md), which focuses on **when to use runtime Expr / GenericSqlExpr versus `ConstFilter` or table routing**.
 

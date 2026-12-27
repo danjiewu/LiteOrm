@@ -33,7 +33,7 @@ LiteOrm 已不再把独立的 `API_REFERENCE` 文档作为主入口维护。
 - `LiteOrmContext`：`new LiteOrmContext(ILoggerFactory? loggerFactory = null)` 起链
   - `AddDataSource<TConnection>(name, connectionString, @default, syncTable, sqlBuilder, poolSize, maxPoolSize, paramCountLimit, keepAliveDuration)`：连接池参数与建表同步在此一次设定；提供程序类型取 `TConnection`
   - `AddDataSource(DataSourceConfig config, bool @default = false)`：在代码里直接构造 `DataSourceConfig` 时使用
-  - `CreateSession()` → `SessionManager`（同时绑定为 `SessionManager.Current`）
+  - `CreateSession()` / `CreateSession(IUserContext? userContext)` → `SessionManager`（同时绑定为 `SessionManager.Current`；`userContext` 为 null 时 `SessionManager.UserContext` 为 null）
   - `GetDataSource(name)` / `DataSources` / `DefaultDataSourceName`
   - `Dispose()`
 - DAO 构造：`new ObjectDAO<T>(session)` / `new ObjectViewDAO<T>(session)` / `new DataDAO<T>(session)` / `new DataViewDAO<T>(session)`
@@ -129,7 +129,8 @@ LiteOrm 已不再把独立的 `API_REFERENCE` 文档作为主入口维护。
 
 - `[Transaction]`
 - `IServiceInvokingEvent` / `IServiceInvokedEvent` / `IServiceExceptionEvent`
-- `SessionManager`
+- `SessionManager`（`UserContext` 只读属性；构造参数 `(DAOContextPoolFactory, IUserContext?, ILogger<SessionManager>?)`；`NewSession(factory, logger, userContext)`）
+- `IUserContext` / `UserContext`（`LiteOrm.Service`，默认实现，不自动注册；`SessionManager.UserContext` → `SqlBuildContext.UserContext` / `SqlGen.UserContext`）
 - `IArged` / `TableArgs`
 - 窗口函数相关扩展
 - StringAgg 聚合函数扩展（`ExprExtensions.StringAgg`）

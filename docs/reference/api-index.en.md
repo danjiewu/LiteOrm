@@ -33,7 +33,7 @@ Related guides:
 - `LiteOrmContext`: start the chain with `new LiteOrmContext(ILoggerFactory? loggerFactory = null)`
   - `AddDataSource<TConnection>(name, connectionString, @default, syncTable, sqlBuilder, poolSize, maxPoolSize, paramCountLimit, keepAliveDuration)` — pool options and table sync are set here in one call; the provider type comes from `TConnection`
   - `AddDataSource(DataSourceConfig config, bool @default = false)` — for cases where the `DataSourceConfig` is built directly in code
-  - `CreateSession()` → `SessionManager` (also binds `SessionManager.Current`)
+  - `CreateSession()` / `CreateSession(IUserContext? userContext)` → `SessionManager` (also binds `SessionManager.Current`; `SessionManager.UserContext` is `null` when `userContext` is null)
   - `GetDataSource(name)` / `DataSources` / `DefaultDataSourceName`
   - `Dispose()`
 - DAO construction: `new ObjectDAO<T>(session)` / `new ObjectViewDAO<T>(session)` / `new DataDAO<T>(session)` / `new DataViewDAO<T>(session)`
@@ -129,7 +129,8 @@ Related guides:
 
 - `[Transaction]`
 - `IServiceInvokingEvent` / `IServiceInvokedEvent` / `IServiceExceptionEvent`
-- `SessionManager`
+- `SessionManager` (read-only `UserContext`; constructor `(DAOContextPoolFactory, IUserContext?, ILogger<SessionManager>?)`; `NewSession(factory, logger, userContext)`)
+- `IUserContext` / `UserContext` (`LiteOrm.Service` default implementation, not auto-registered; `SessionManager.UserContext` → `SqlBuildContext.UserContext` / `SqlGen.UserContext`)
 - `IArged` / `TableArgs`
 - window function extensions
 - StringAgg aggregate extension (`ExprExtensions.StringAgg`)
