@@ -1,6 +1,6 @@
 # Changelog
 
-## v8.3.2 (2026-12-25)
+## v8.3.2 (2026-12-27)
 
 ### Breaking Changes
 
