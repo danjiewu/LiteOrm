@@ -19,6 +19,7 @@
       8.3.2:
       - ISqlBuilder.BuildFunctionSql、SqlBuilder.BuildFunctionSql、SqlBuilder.DefaultFunctionSqlHandler 与 FunctionSqlHandler 移除 priority 参数，外层表达式优先级改由 SqlBuildContext.Priority 提供。
       - ExprSqlConverter 新增按指定外层优先级渲染表达式的 ToSql(Expr, SqlBuildContext, int) 重载，供条件拼接时按 AND 优先级自动补括号。
+      - 新增默认用户上下文类型 LiteOrm.Service.UserContext（不自动注册）；SqlBuildContext 新增 UserContext 属性，供 SQL 生成时读取当前用户。
     </PackageReleaseNotes>
     <RepositoryUrl>https://github.com/danjiewu/LiteOrm.git</RepositoryUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

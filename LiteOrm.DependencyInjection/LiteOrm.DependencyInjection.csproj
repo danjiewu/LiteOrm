@@ -21,6 +21,7 @@
 		<PackageReleaseNotes>
       8.3.2:
       - 同步 LiteOrm 8.3.2 版本。
+      - RegisterLiteOrm 注册 SessionManager 时自动注入作用域内 IUserContext；ServiceInvokeInterceptor 优先使用 SessionManager.UserContext。
     </PackageReleaseNotes>
 	</PropertyGroup>
 	<PropertyGroup>
