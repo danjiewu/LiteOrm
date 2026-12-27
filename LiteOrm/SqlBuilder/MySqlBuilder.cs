@@ -150,7 +150,7 @@ namespace LiteOrm
                 result.Append(subSelect.OrderBy.AsSpan());
             }
 
-            if (subSelect.Take > 0)
+            if (subSelect.Take > 0 || subSelect.Skip > 0)
             {
                 result.NewLine(indent);
                 result.Append("LIMIT ");
@@ -158,8 +158,12 @@ namespace LiteOrm
                 {
                     result.Append(subSelect.Skip.ToString());
                     result.Append(",");
+                    result.Append(subSelect.Take > 0 ? subSelect.Take.ToString() : "18446744073709551615");
                 }
-                result.Append(subSelect.Take.ToString());
+                else
+                {
+                    result.Append(subSelect.Take.ToString());
+                }
             }
         }
 

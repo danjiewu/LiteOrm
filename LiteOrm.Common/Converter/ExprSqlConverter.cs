@@ -57,7 +57,7 @@ namespace LiteOrm.Common
         /// <summary>
         /// 子串定位函数名，用于 Contains、StartsWith 在无法直接构造 LIKE 时的等价改写。
         /// </summary>
-        private const string SubStringFunctionName = "SubString";
+        private const string IndexOfFunctionName = "IndexOf";
 
         // 以下优先级常量数值越大表示绑定越紧。
         /// <summary>

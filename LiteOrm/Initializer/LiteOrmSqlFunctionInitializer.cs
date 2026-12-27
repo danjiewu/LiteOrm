@@ -1,7 +1,9 @@
 using LiteOrm.Common;
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Linq;
+using System.Text;
 
 namespace LiteOrm
 {
@@ -294,7 +296,8 @@ namespace LiteOrm
 
             sqliteBuilder.RegisterFunctionSqlHandler(["AddSeconds", "AddMinutes", "AddHours", "AddDays", "AddMonths", "AddYears"],
                 (ref outSql, expr, context) =>
-                    outSql.Append($"DATE({expr.Args[0].ToSql(context)}, CAST({expr.Args[1].ToSql(context)} AS TEXT)||' {expr.FunctionName!.Substring(3).ToLower()}')"));
+                    // 使用 strftime 保留时间部分并维持 yyyy-MM-dd HH:mm:ss.fff 存储格式，避免 DATE() 截断到当天 0 点
+                    outSql.Append($"strftime('%Y-%m-%d %H:%M:%f', {expr.Args[0].ToSql(context)}, CAST({expr.Args[1].ToSql(context)} AS TEXT)||' {expr.FunctionName!.Substring(3).ToLower()}')"));
             sqliteBuilder.RegisterFunctionSqlHandler(["DateDiffMilliseconds", "DateDiffSeconds", "DateDiffMinutes", "DateDiffHours", "DateDiffDays"], (ref outSql, expr, context) =>
             {
                 var e = $"julianday({expr.Args[0].ToSql(context)}) - julianday({expr.Args[1].ToSql(context)})";
@@ -312,42 +315,40 @@ namespace LiteOrm
                 (ref outSql, expr, context) =>
                 {
                     var e = expr.Args[0].ToSql(context);
+                    // TimeSpan 以 "c" 格式文本存储：[-][d.]hh:mm:ss[.fffffff]。
+                    // SQLite 的 julianday 无法直接解析负号与天数前缀，先拆出符号/天数/时间部分再换算为总秒数。
+                    string firstColon = $"instr({e},':')";
+                    string dotBeforeColon = $"instr(substr({e},1,{firstColon}),'.')";
+                    string sign = $"(CASE WHEN substr({e},1,1)='-' THEN -1 ELSE 1 END)";
+                    string dayStart = $"(CASE WHEN substr({e},1,1)='-' THEN 2 ELSE 1 END)";
+                    string days = $"(CASE WHEN {dotBeforeColon}>0 THEN CAST(substr({e},{dayStart},{dotBeforeColon}-{dayStart}) AS INTEGER) ELSE 0 END)";
+                    string timePart = $"(CASE WHEN {dotBeforeColon}>0 THEN substr({e},{dotBeforeColon}+1) WHEN substr({e},1,1)='-' THEN substr({e},2) ELSE {e} END)";
+                    string totalSeconds = $"({sign} * ({days} * 86400.0 + (julianday('2000-01-01 ' || {timePart}) - julianday('2000-01-01')) * 86400.0))";
                     outSql.Append(expr.FunctionName switch
                     {
-                        "TotalDays" => $"(julianday('2000-01-01 ' || {e}) - julianday('2000-01-01'))",
-                        "TotalHours" => $"((julianday('2000-01-01 ' || {e}) - julianday('2000-01-01')) * 24.0)",
-                        "TotalMinutes" => $"((julianday('2000-01-01 ' || {e}) - julianday('2000-01-01')) * 1440.0)",
-                        "TotalSeconds" => $"((julianday('2000-01-01 ' || {e}) - julianday('2000-01-01')) * 86400.0)",
-                        "TotalMilliseconds" => $"((julianday('2000-01-01 ' || {e}) - julianday('2000-01-01')) * 86400000.0)",
+                        "TotalDays" => $"({totalSeconds} / 86400.0)",
+                        "TotalHours" => $"({totalSeconds} / 3600.0)",
+                        "TotalMinutes" => $"({totalSeconds} / 60.0)",
+                        "TotalSeconds" => totalSeconds,
+                        "TotalMilliseconds" => $"({totalSeconds} * 1000.0)",
                         _ => e
                     });
                 });
             sqliteBuilder.RegisterFunctionSqlHandler("Format", (ref outSql, expr, context) =>
             {
-                outSql.Append("strftime(");
+                string valueSql = expr.Args[0].ToSql(context);
                 if (expr.Args[1] is ValueExpr ve && ve.Value is string s)
                 {
-                    outSql.Append('\'');
-                    ConvertFormat(s, ref outSql, static (c, count) => c switch
-                    {
-                        'y' => count >= 4 ? "%Y" : "%y",
-                        'M' => count >= 4 ? "%B" : count == 3 ? "%b" : "%m",
-                        'd' => count >= 4 ? "%A" : count == 3 ? "%a" : "%d",
-                        'H' => "%H",
-                        'h' => "%I",
-                        'm' => "%M",
-                        's' => "%S",
-                        'f' => "%f",
-                        't' => "%p",
-                        _ => null!
-                    });
-                    outSql.Append('\'');
+                    AppendSqliteFormatSql(ref outSql, valueSql, s);
                 }
                 else
+                {
+                    outSql.Append("strftime(");
                     expr.Args[1].ToSql(ref outSql, context);
-                outSql.Append(", ");
-                expr.Args[0].ToSql(ref outSql, context);
-                outSql.Append(')');
+                    outSql.Append(", ");
+                    outSql.Append(valueSql);
+                    outSql.Append(')');
+                }
             });
             sqliteBuilder.RegisterFunctionSqlHandler("Concat", (ref outSql, expr, context) =>
             {
@@ -712,25 +713,15 @@ namespace LiteOrm
             });
             postgreSqlBuilder.RegisterFunctionSqlHandler(new[] { "jsonb_extract_path", "jsonb_extract_path_text", "jsonb_build_object", "jsonb_build_array" });
 
-            // 通用 JSON 函数映射到 PostgreSQL 语法（JsonExtract/JsonQuery 使用 ->，JsonValue 使用 ->>，JsonContains 使用 @>）
+            // 通用 JSON 函数映射到 PostgreSQL 语法：
+            // 常量 JSONPath（如 $.a.b[0]）转换为 text[] 路径字面量后使用 #>（JSON 片段）/ #>>（文本值）；
+            // 动态路径表达式回退为 jsonb_path_query_first 按 JSONPath 求值。
             postgreSqlBuilder.RegisterFunctionSqlHandler("JsonExtract", (ref outSql, expr, context) =>
-            {
-                expr.Args[0].ToSql(ref outSql, context);
-                outSql.Append(" -> ");
-                expr.Args[1].ToSql(ref outSql, context);
-            });
+                AppendPostgresJsonPathSql(ref outSql, expr, context, valueAsText: false));
             postgreSqlBuilder.RegisterFunctionSqlHandler("JsonValue", (ref outSql, expr, context) =>
-            {
-                expr.Args[0].ToSql(ref outSql, context);
-                outSql.Append(" ->> ");
-                expr.Args[1].ToSql(ref outSql, context);
-            });
+                AppendPostgresJsonPathSql(ref outSql, expr, context, valueAsText: true));
             postgreSqlBuilder.RegisterFunctionSqlHandler("JsonQuery", (ref outSql, expr, context) =>
-            {
-                expr.Args[0].ToSql(ref outSql, context);
-                outSql.Append(" -> ");
-                expr.Args[1].ToSql(ref outSql, context);
-            });
+                AppendPostgresJsonPathSql(ref outSql, expr, context, valueAsText: false));
             postgreSqlBuilder.RegisterFunctionSqlHandler("JsonContains", (ref outSql, expr, context) =>
             {
                 expr.Args[0].ToSql(ref outSql, context);
@@ -891,6 +882,214 @@ namespace LiteOrm
                 while (i < csFormat.Length && csFormat[i] == c) { count++; i++; }
                 outSql.Append(tokenMap(c, count) ?? new string(c, count));
             }
+        }
+
+        /// <summary>
+        /// 生成 SQLite 的日期格式化 SQL。对于含毫秒（f）或非补零数字（M/d/H/h/m/s 单字符）的格式，
+        /// 通过多段 strftime/substr 表达式拼接，避免 SQLite 无对应格式符导致的错误输出。
+        /// </summary>
+        private static void AppendSqliteFormatSql(ref ValueStringBuilder outSql, string valueSql, string csFormat)
+        {
+            var segments = ParseSqliteFormat(csFormat);
+            bool needExpression = false;
+            foreach (var seg in segments)
+            {
+                if (seg.IsToken && (seg.Token == 'f' || (seg.Count == 1 && "MdhHms".IndexOf(seg.Token) >= 0)))
+                {
+                    needExpression = true;
+                    break;
+                }
+            }
+
+            if (!needExpression)
+            {
+                outSql.Append("strftime('");
+                ConvertFormat(csFormat, ref outSql, static (c, count) => c switch
+                {
+                    'y' => count >= 4 ? "%Y" : "%y",
+                    'M' => count >= 4 ? "%B" : count == 3 ? "%b" : "%m",
+                    'd' => count >= 4 ? "%A" : count == 3 ? "%a" : "%d",
+                    'H' => "%H",
+                    'h' => "%I",
+                    'm' => "%M",
+                    's' => "%S",
+                    't' => "%p",
+                    _ => null!
+                });
+                outSql.Append("', ");
+                outSql.Append(valueSql);
+                outSql.Append(')');
+                return;
+            }
+
+            var fragments = new List<string>();
+            foreach (var seg in segments)
+            {
+                if (!seg.IsToken)
+                {
+                    if (seg.Literal!.Length > 0)
+                        fragments.Add("'" + seg.Literal.Replace("'", "''") + "'");
+                    continue;
+                }
+
+                string? spec = seg.Token switch
+                {
+                    'y' => seg.Count >= 4 ? "%Y" : "%y",
+                    'M' => seg.Count >= 4 ? "%B" : seg.Count == 3 ? "%b" : "%m",
+                    'd' => seg.Count >= 4 ? "%A" : seg.Count == 3 ? "%a" : "%d",
+                    'H' => "%H",
+                    'h' => "%I",
+                    'm' => "%M",
+                    's' => "%S",
+                    't' => "%p",
+                    _ => null
+                };
+                if (seg.Token == 'f')
+                {
+                    // SQLite %f 输出 SS.SSS，截取第 4 位起的毫秒部分；超过 3 位时补零
+                    fragments.Add(seg.Count <= 3
+                        ? $"substr(strftime('%f', {valueSql}), 4, {seg.Count})"
+                        : $"substr(strftime('%f', {valueSql}) || '0000000', 4, {seg.Count})");
+                }
+                else if (spec != null && seg.Count == 1 && "MdhHms".IndexOf(seg.Token) >= 0)
+                {
+                    // 单字符格式不补零：转为整数再去掉前导零
+                    fragments.Add($"CAST(CAST(strftime('{spec}', {valueSql}) AS INTEGER) AS TEXT)");
+                }
+                else if (spec != null)
+                {
+                    fragments.Add($"strftime('{spec}', {valueSql})");
+                }
+            }
+
+            if (fragments.Count == 0)
+            {
+                outSql.Append("''");
+                return;
+            }
+            for (int i = 0; i < fragments.Count; i++)
+            {
+                if (i > 0) outSql.Append(" || ");
+                outSql.Append(fragments[i]);
+            }
+        }
+
+        /// <summary>
+        /// 将 C# 日期格式串拆分为字面量与格式符片段，供 SQLite 格式化 SQL 生成使用。
+        /// </summary>
+        private static List<(bool IsToken, char Token, int Count, string Literal)> ParseSqliteFormat(string csFormat)
+        {
+            var segments = new List<(bool IsToken, char Token, int Count, string Literal)>();
+            int i = 0;
+            while (i < csFormat.Length)
+            {
+                if (csFormat[i] == '\'')
+                {
+                    i++;
+                    var literal = new StringBuilder();
+                    while (i < csFormat.Length && csFormat[i] != '\'') literal.Append(csFormat[i++]);
+                    if (i < csFormat.Length) i++;
+                    segments.Add((false, '\0', 0, literal.ToString()));
+                    continue;
+                }
+
+                char c = csFormat[i];
+                if ("yMdhHmsft".IndexOf(c) >= 0)
+                {
+                    int count = 0;
+                    while (i < csFormat.Length && csFormat[i] == c) { count++; i++; }
+                    segments.Add((true, c, count, string.Empty));
+                }
+                else
+                {
+                    int start = i;
+                    while (i < csFormat.Length && csFormat[i] != '\'' && "yMdhHmsft".IndexOf(csFormat[i]) < 0) i++;
+                    segments.Add((false, '\0', 0, csFormat.Substring(start, i - start)));
+                }
+            }
+            return segments;
+        }
+
+        /// <summary>
+        /// 生成 PostgreSQL 的 JSON 路径提取 SQL。
+        /// 常量 JSONPath 转换为 text[] 路径字面量后使用 <c>#&gt;</c> / <c>#&gt;&gt;</c>；
+        /// 动态路径表达式回退为 <c>jsonb_path_query_first</c>。
+        /// </summary>
+        private static void AppendPostgresJsonPathSql(ref ValueStringBuilder outSql, FunctionExpr expr, SqlBuildContext context, bool valueAsText)
+        {
+            if (expr.Args.Count == 0) return;
+            string sourceSql = expr.Args[0].ToSql(context);
+            if (expr.Args.Count < 2)
+            {
+                if (valueAsText) outSql.Append($"({sourceSql} #>> '{{}}')");
+                else outSql.Append(sourceSql);
+                return;
+            }
+
+            if (expr.Args[1] is ValueExpr { Value: string path } && TryConvertJsonPathToPgArrayLiteral(path) is { } arrayLiteral)
+            {
+                outSql.Append(sourceSql);
+                outSql.Append(valueAsText ? " #>> " : " #> ");
+                outSql.Append(arrayLiteral);
+                return;
+            }
+
+            string pathSql = expr.Args[1].ToSql(context);
+            if (valueAsText)
+                outSql.Append($"(jsonb_path_query_first(({sourceSql})::jsonb, {pathSql}) #>> '{{}}')");
+            else
+                outSql.Append($"jsonb_path_query_first(({sourceSql})::jsonb, {pathSql})");
+        }
+
+        /// <summary>
+        /// 尝试将 <c>$.a.b[0]</c> 形式的 JSONPath 转换为 PostgreSQL text[] 路径字面量（如 <c>'{"a","b","0"}'</c>）。
+        /// 无法识别时返回 null。
+        /// </summary>
+        private static string? TryConvertJsonPathToPgArrayLiteral(string path)
+        {
+            if (string.IsNullOrEmpty(path) || path[0] != '$') return null;
+            var segments = new List<string>();
+            int i = 1;
+            while (i < path.Length)
+            {
+                if (path[i] == '.')
+                {
+                    i++;
+                    int start = i;
+                    while (i < path.Length && path[i] != '.' && path[i] != '[') i++;
+                    if (i == start) return null;
+                    segments.Add(path.Substring(start, i - start));
+                }
+                else if (path[i] == '[')
+                {
+                    int end = path.IndexOf(']', i + 1);
+                    if (end < 0) return null;
+                    string index = path.Substring(i + 1, end - i - 1);
+                    if (index.Length == 0) return null;
+                    segments.Add(index);
+                    i = end + 1;
+                }
+                else
+                {
+                    return null;
+                }
+            }
+
+            var sb = new StringBuilder();
+            sb.Append('{');
+            for (int k = 0; k < segments.Count; k++)
+            {
+                if (k > 0) sb.Append(',');
+                sb.Append('"');
+                foreach (char ch in segments[k])
+                {
+                    if (ch == '"' || ch == '\\') sb.Append('\\');
+                    sb.Append(ch);
+                }
+                sb.Append('"');
+            }
+            sb.Append('}');
+            return "'" + sb.ToString().Replace("'", "''") + "'";
         }
     }
 }

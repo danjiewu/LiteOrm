@@ -101,13 +101,13 @@ namespace LiteOrm.Common
                         {
                             if (expr.OriginOperator == LogicOperator.Contains)
                             {
-                                var compExpr = Expr.Func(SubStringFunctionName, expr.Left!, expr.Right!) >= 0;
+                                var compExpr = Expr.Func(IndexOfFunctionName, expr.Left!, expr.Right!) >= Expr.Const(0);
                                 if (isOpposite) compExpr = compExpr.Not();
                                 ToSqlInternal(ref sb, compExpr, context);
                             }
                             else if (expr.OriginOperator == LogicOperator.StartsWith)
                             {
-                                var compExpr = Expr.Func(SubStringFunctionName, expr.Left!, expr.Right!) == 0;
+                                var compExpr = Expr.Func(IndexOfFunctionName, expr.Left!, expr.Right!) == Expr.Const(0);
                                 if (isOpposite) compExpr = compExpr.Not();
                                 ToSqlInternal(ref sb, compExpr, context);
                             }
@@ -210,6 +210,7 @@ namespace LiteOrm.Common
         /// <param name="context">生成 SQL 的上下文环境。</param>
         private static void ToSql(ref ValueStringBuilder sb, UnaryExpr expr, SqlBuildContext context)
         {
+            bool isUnaryOperator = expr.Operator is UnaryOperator.Nagive or UnaryOperator.BitwiseNot;
             switch (expr.Operator)
             {
                 case UnaryOperator.Nagive:
@@ -224,7 +225,8 @@ namespace LiteOrm.Common
                 default:
                     throw new NotSupportedException($"Unary operator {expr.Operator} is not supported.");
             }
-            using (context.BeginPriority(RootPriority))
+            // 一元运算符的操作数优先级高于其自身，低优先级表达式与嵌套一元运算需补括号（避免 -(a+b) 变成 -a+b、-(-a) 变成 --a）
+            using (context.BeginPriority(isUnaryOperator ? UnaryPriority + 1 : RootPriority))
             {
                 ToSqlInternal(ref sb, expr.Operand, context);
             }
@@ -250,6 +252,13 @@ namespace LiteOrm.Common
             else if (expr.IsConst && value is bool b)
             {
                 sb.Append(b ? "1" : "0");
+            }
+            else if (expr.IsConst && value is char c)
+            {
+                if (!context.SqlBuilder.TryAppendSqlLiteral(ref sb, c.ToString()))
+                {
+                    AppendParam(ref sb, context, c.ToString());
+                }
             }
             else if (expr.IsConst && value.GetType().IsPrimitive)
             {
@@ -337,7 +346,7 @@ namespace LiteOrm.Common
                 // 不再自动使用上下文默认表别名，避免给 SELECT 别名、CTE/派生表列或原生字段错误加限定
                 if (!string.IsNullOrEmpty(expr.TableAlias))
                 {
-                    sb.Append(context.SqlBuilder.ToSqlName(expr.TableAlias));
+                    sb.Append(context.SqlBuilder.ToSqlName(expr.TableAlias!));
                     sb.Append(".");
                 }
                 sb.Append(context.SqlBuilder.ToSqlName(columnName!));

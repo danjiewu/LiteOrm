@@ -30,6 +30,16 @@ namespace LiteOrm
         protected override string GetAutoIncrementSql(ColumnDefinition column) => $"IDENTITY({column.IdentityStart}, {column.IdentityIncreasement})";
 
         /// <summary>
+        /// 将 <see cref="DbValueType"/> 转换为达梦 CAST 表达式可用的类型名。
+        /// 达梦不支持 BINARY_DOUBLE，双精度浮点使用 DOUBLE。
+        /// </summary>
+        public override string GetSqlTypeName(DbValueType dbValueType)
+        {
+            if (dbValueType.StripArray() == DbValueType.Double) return "DOUBLE";
+            return base.GetSqlTypeName(dbValueType);
+        }
+
+        /// <summary>
         /// 达梦不支持 Oracle 的 BINARY_DOUBLE 类型，双精度浮点列使用 DOUBLE；
         /// 标识列仅支持 INT/BIGINT/DEC(n,0)，需将 Oracle 的 NUMBER 替换为整数类型。
         /// </summary>

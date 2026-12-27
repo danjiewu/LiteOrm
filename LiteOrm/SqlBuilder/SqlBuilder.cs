@@ -867,7 +867,9 @@ namespace LiteOrm
             sb.Append(" FROM ");
             sb.Append(ToSqlName(tableName));
             sb.Append(" WHERE ");
+            if (keyColumns.Count > 1) sb.Append('(');
             sb.Append(sqlKeys);
+            if (keyColumns.Count > 1) sb.Append(')');
             sb.Append(" IN (");
 
             for (int b = 0; b < batchSize; b++)
@@ -934,6 +936,8 @@ namespace LiteOrm
             }
             else
             {
+                // 复合主键用 OR 连接各键组，整体加括号以避免与后续 AND 条件产生优先级歧义
+                sb.Append("(");
                 for (int b = 0; b < batchSize; b++)
                 {
                     if (b > 0) sb.Append(" OR ");
@@ -949,6 +953,7 @@ namespace LiteOrm
                     }
                     sb.Append(")");
                 }
+                sb.Append(")");
             }
 
             if (!String.IsNullOrEmpty(constFilterSql))
@@ -1157,7 +1162,7 @@ namespace LiteOrm
                 result.Append(subSelect.OrderBy.AsSpan());
             }
 
-            if (subSelect.Take > 0)
+            if (subSelect.Take > 0 || subSelect.Skip > 0)
             {
                 if (subSelect.OrderBy.Length == 0)
                 {
@@ -1165,7 +1170,14 @@ namespace LiteOrm
                     result.Append("ORDER BY 1");
                 }
                 result.NewLine(indent);
-                result.Append($"OFFSET {subSelect.Skip} ROWS FETCH NEXT {subSelect.Take} ROWS ONLY");
+                if (subSelect.Take > 0)
+                {
+                    result.Append($"OFFSET {subSelect.Skip} ROWS FETCH NEXT {subSelect.Take} ROWS ONLY");
+                }
+                else
+                {
+                    result.Append($"OFFSET {subSelect.Skip} ROWS");
+                }
             }
         }
 

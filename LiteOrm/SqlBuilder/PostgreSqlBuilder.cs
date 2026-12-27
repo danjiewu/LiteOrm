@@ -66,6 +66,47 @@ namespace LiteOrm
         }
 
         /// <summary>
+        /// 将参数名称转换为通用名称（去掉 @ 前缀），与 <see cref="ToParamName"/> 互为逆操作。
+        /// </summary>
+        /// <param name="paramName">参数名称</param>
+        /// <returns>通用名称</returns>
+        public override string ToNativeName(string paramName)
+        {
+            return paramName.TrimStart('@');
+        }
+
+        /// <summary>
+        /// 将 <see cref="DbValueType"/> 转换为 PostgreSQL CAST 表达式可用的类型名。
+        /// </summary>
+        public override string GetSqlTypeName(DbValueType dbValueType)
+        {
+            return dbValueType.StripArray() switch
+            {
+                DbValueType.String or DbValueType.AnsiString or DbValueType.AnsiStringFixedLength
+                    or DbValueType.StringFixedLength or DbValueType.Xml
+                    or DbValueType.Json or DbValueType.Jsonb => "TEXT",
+                DbValueType.Int16 => "SMALLINT",
+                DbValueType.Int32 => "INTEGER",
+                DbValueType.Int64 => "BIGINT",
+                DbValueType.Boolean => "BOOLEAN",
+                DbValueType.UInt16 => "INTEGER",
+                DbValueType.UInt32 => "BIGINT",
+                DbValueType.UInt64 => "NUMERIC(20,0)",
+                DbValueType.Byte or DbValueType.SByte => "SMALLINT",
+                DbValueType.DateTime or DbValueType.DateTime2 => "TIMESTAMP",
+                DbValueType.DateTimeOffset => "TIMESTAMPTZ",
+                DbValueType.Date => "DATE",
+                DbValueType.Time => "TIME",
+                DbValueType.Decimal or DbValueType.Currency or DbValueType.VarNumeric => "DECIMAL",
+                DbValueType.Double => "DOUBLE PRECISION",
+                DbValueType.Single => "REAL",
+                DbValueType.Guid => "UUID",
+                DbValueType.Binary => "BYTEA",
+                _ => "TEXT"
+            };
+        }
+
+        /// <summary>
         /// 将表名或字段名转换为 SQL 标识符格式（使用双引号包裹并转为小写）。
         /// </summary>
         /// <param name="sb">字符串构建器</param>
@@ -125,6 +166,7 @@ namespace LiteOrm
                 DbValueType.Guid => "UUID",
                 DbValueType.Binary => "BYTEA",
                 DbValueType.DateTimeOffset => "TIMESTAMPTZ",
+                DbValueType.DateTime or DbValueType.DateTime2 => "TIMESTAMP",
                 DbValueType.Double => "DOUBLE PRECISION",
                 _ => base.GetSqlTypeDefinition(column)
             };

@@ -49,6 +49,33 @@ namespace LiteOrm
         }
 
         /// <summary>
+        /// 将 <see cref="DbValueType"/> 转换为 Oracle CAST 表达式可用的类型名。
+        /// </summary>
+        public override string GetSqlTypeName(DbValueType dbValueType)
+        {
+            return dbValueType.StripArray() switch
+            {
+                DbValueType.String or DbValueType.AnsiString or DbValueType.AnsiStringFixedLength
+                    or DbValueType.StringFixedLength or DbValueType.Xml
+                    or DbValueType.Json or DbValueType.Jsonb => "VARCHAR2(4000)",
+                DbValueType.Int16 => "SMALLINT",
+                DbValueType.Int32 => "INT",
+                DbValueType.SByte or DbValueType.Byte or DbValueType.Int64
+                    or DbValueType.UInt16 or DbValueType.UInt32 or DbValueType.UInt64
+                    or DbValueType.Boolean or DbValueType.Decimal or DbValueType.Currency or DbValueType.VarNumeric => "NUMBER",
+                DbValueType.DateTime or DbValueType.Date => "DATE",
+                DbValueType.DateTime2 => "TIMESTAMP",
+                DbValueType.DateTimeOffset => "TIMESTAMP WITH TIME ZONE",
+                DbValueType.Time => "INTERVAL DAY TO SECOND",
+                DbValueType.Double => "BINARY_DOUBLE",
+                DbValueType.Single => "FLOAT",
+                DbValueType.Guid => "RAW(16)",
+                DbValueType.Binary => "BLOB",
+                _ => "VARCHAR2(4000)"
+            };
+        }
+
+        /// <summary>
         /// 将集合操作类型（UNION/UNION ALL/INTERSECT/EXCEPT）转换为数据库合法的 SQL 关键字。
         /// 子类可覆盖以提供数据库特定的关键字或语法差异。
         /// </summary>

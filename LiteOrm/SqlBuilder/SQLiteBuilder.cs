@@ -37,6 +37,24 @@ namespace LiteOrm
         }
 
         /// <summary>
+        /// 将 <see cref="DbValueType"/> 转换为 SQLite CAST 表达式可用的类型名。
+        /// SQLite 的 CAST 按类型亲和性解析类型名，日期/时间、GUID、字符串均以文本存储，统一映射为 TEXT。
+        /// </summary>
+        public override string GetSqlTypeName(DbValueType dbValueType)
+        {
+            return dbValueType.StripArray() switch
+            {
+                DbValueType.Int16 or DbValueType.Int32 or DbValueType.Int64
+                    or DbValueType.UInt16 or DbValueType.UInt32 or DbValueType.UInt64
+                    or DbValueType.Byte or DbValueType.SByte or DbValueType.Boolean => "INTEGER",
+                DbValueType.Double or DbValueType.Single => "REAL",
+                DbValueType.Decimal or DbValueType.Currency or DbValueType.VarNumeric => "NUMERIC",
+                DbValueType.Binary => "BLOB",
+                _ => "TEXT"
+            };
+        }
+
+        /// <summary>
         /// 使用传入的 <see cref="ValueStringBuilder"/> 构建字符串连接 SQL 片段。
         /// </summary>
         /// <param name="sb">用于接收 SQL 片段的字符串构建器。</param>
@@ -144,11 +162,11 @@ namespace LiteOrm
                 result.Append(subSelect.OrderBy.AsSpan());
             }
 
-            if (subSelect.Take > 0)
+            if (subSelect.Take > 0 || subSelect.Skip > 0)
             {
                 result.NewLine(indent);
                 result.Append("LIMIT ");
-                result.Append(subSelect.Take.ToString());
+                result.Append(subSelect.Take > 0 ? subSelect.Take.ToString() : "-1");
                 if (subSelect.Skip > 0)
                 {
                     result.Append(" OFFSET ");

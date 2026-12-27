@@ -42,6 +42,39 @@ namespace LiteOrm
         }
 
         /// <summary>
+        /// 将 <see cref="DbValueType"/> 转换为 SQL Server CAST 表达式可用的类型名。
+        /// </summary>
+        public override string GetSqlTypeName(DbValueType dbValueType)
+        {
+            return dbValueType.StripArray() switch
+            {
+                DbValueType.String or DbValueType.AnsiString or DbValueType.AnsiStringFixedLength
+                    or DbValueType.StringFixedLength or DbValueType.Xml
+                    or DbValueType.Json or DbValueType.Jsonb => "NVARCHAR(MAX)",
+                DbValueType.Int16 => "SMALLINT",
+                DbValueType.Int32 => "INT",
+                DbValueType.Int64 => "BIGINT",
+                DbValueType.Boolean => "BIT",
+                DbValueType.UInt16 => "INT",
+                DbValueType.UInt32 => "BIGINT",
+                DbValueType.UInt64 => "DECIMAL(20,0)",
+                DbValueType.Byte => "TINYINT",
+                DbValueType.SByte => "SMALLINT",
+                DbValueType.DateTime => "DATETIME",
+                DbValueType.DateTime2 => "DATETIME2",
+                DbValueType.DateTimeOffset => "DATETIMEOFFSET",
+                DbValueType.Date => "DATE",
+                DbValueType.Time => "TIME",
+                DbValueType.Decimal or DbValueType.Currency or DbValueType.VarNumeric => "DECIMAL",
+                DbValueType.Double => "FLOAT",
+                DbValueType.Single => "REAL",
+                DbValueType.Guid => "UNIQUEIDENTIFIER",
+                DbValueType.Binary => "VARBINARY(MAX)",
+                _ => "NVARCHAR(MAX)"
+            };
+        }
+
+        /// <summary>
         /// 批量更新语句中目标表的别名（语句形式为 UPDATE T ... FROM 表 T INNER JOIN ...）。
         /// </summary>
         public override string? BatchTargetTableAlias => "T";
