@@ -443,49 +443,65 @@ public long ContentId { get; set; }  // Foreign key reference
 
 ## 10. Performance Benchmarks
 
-LiteOrm's performance advantage vs other ORMs, based on BenchmarkDotNet measurements from the `LiteOrm.Benchmark` project. All numbers below are `Mean`. **Batch time / batch memory are per-run values; single-row time / memory are cumulative over 1000 iterations** (per-call ≈ cumulative ÷ 1000). **Bold = best in row**.
+LiteOrm's performance advantage vs other ORMs, based on BenchmarkDotNet measurements from the `LiteOrm.Benchmark` project (the latest report is MySQL-only). All numbers below are `Mean`. **Batch time / batch memory are per-run values.** **Bold = best in row**, and `—` means the framework did not take part in that benchmark. `SearchAsDict` only compares SqlSugar, LiteOrm, Dapper and FreeSql; EFCore does not participate.
 
 ### 10.1 Batch timings (µs, lower is better)
 
 | Operation | Rows | LiteOrm | Dapper | FreeSql | SqlSugar | EFCore |
 |-----------|-----:|--------:|-------:|--------:|---------:|-------:|
-| Insert | 10 | 3,444 | **3,317** | 3,478 | 3,862 | 5,765 |
-| Insert | 100 | **4,663** | 5,223 | 6,357 | 6,085 | 21,948 |
-| Insert | 1000 | **22,698** | 30,853 | 38,759 | 35,348 | 207,915 |
-| Insert | 10000 | **179,155** | 278,958 | 328,979 | 344,190 | 1,826,182 |
-| Update | 10 | **3,699** | 3,811 | 4,189 | 4,474 | 6,002 |
-| Update | 100 | **6,056** | 6,403 | 8,481 | 8,673 | 18,696 |
-| Update | 1000 | **32,539** | 41,996 | 65,513 | 64,261 | 176,164 |
-| Update | 10000 | **278,754** | 366,908 | 612,913 | 606,954 | 1,366,445 |
-| Upsert | 10 | 4,264 | **3,759** | 4,470 | 5,520 | 6,294 |
-| Upsert | 100 | 6,792 | **5,999** | 6,584 | 10,201 | 19,688 |
-| Upsert | 1000 | **27,978** | 34,842 | 31,851 | 118,620 | 206,438 |
-| Upsert | 10000 | **248,066** | 322,097 | 270,599 | 6,708,137 | 1,487,294 |
-| JoinQuery | 10 | **519** | 530 | 658 | 769 | 1,068 |
-| JoinQuery | 100 | **1,348** | 1,530 | 1,833 | 2,279 | 2,970 |
-| JoinQuery | 1000 | **8,372** | 9,706 | 10,059 | 21,088 | 16,243 |
-| JoinQuery | 10000 | **82,573** | 102,093 | 102,162 | 174,890 | 158,733 |
+| Insert | 10 | 3,364 | **3,241** | 3,379 | 3,526 | 5,808 |
+| Insert | 100 | 5,306 | **4,875** | 5,808 | 5,638 | 18,958 |
+| Insert | 1000 | **18,590** | 25,763 | 35,837 | 36,514 | 153,993 |
+| Insert | 10000 | **160,705** | 225,720 | 324,292 | 327,628 | 1,659,390 |
+| Update | 10 | **3,609** | 3,747 | 3,982 | 4,498 | 5,955 |
+| Update | 100 | **5,615** | 5,787 | 7,678 | 8,087 | 16,356 |
+| Update | 1000 | **28,251** | 38,600 | 68,290 | 57,558 | 127,364 |
+| Update | 10000 | **251,494** | 346,540 | 482,678 | 536,663 | 1,206,357 |
+| Upsert | 10 | 4,103 | **3,604** | 4,399 | 5,463 | 6,175 |
+| Upsert | 100 | 6,404 | **5,562** | 6,155 | 9,376 | 18,652 |
+| Upsert | 1000 | **25,580** | 34,611 | 32,303 | 112,120 | 134,494 |
+| Upsert | 10000 | **224,003** | 296,340 | 241,432 | 6,449,188 | 1,335,298 |
+| JoinQuery | 10 | **313** | 498 | 613 | 774 | 1,045 |
+| JoinQuery | 100 | **1,014** | 1,406 | 1,686 | 2,055 | 2,861 |
+| JoinQuery | 1000 | **7,097** | 8,775 | 10,273 | 21,704 | 13,626 |
+| JoinQuery | 10000 | **64,417** | 86,056 | 108,030 | 154,720 | 159,546 |
+| SearchAs | 10 | **442** | 495 | 598 | 607 | 765 |
+| SearchAs | 100 | **609** | 621 | 836 | 790 | 1,030 |
+| SearchAs | 1000 | 2,021 | **1,966** | 3,288 | 2,226 | 2,799 |
+| SearchAs | 10000 | **13,249** | 20,656 | 38,199 | 17,878 | 14,417 |
+| SearchAsDict | 10 | **248** | 497 | 556 | 626 | — |
+| SearchAsDict | 100 | **416** | 625 | 765 | 1,033 | — |
+| SearchAsDict | 1000 | **1,902** | 1,980 | 2,716 | 5,287 | — |
+| SearchAsDict | 10000 | **13,407** | 18,530 | 31,331 | 53,356 | — |
 
 ### 10.2 Batch memory (KB, lower is better)
 
 | Operation | Rows | LiteOrm | Dapper | FreeSql | SqlSugar | EFCore |
 |-----------|-----:|--------:|-------:|--------:|---------:|-------:|
-| Insert | 10 | 83 | **62** | 124 | 105 | 466 |
-| Insert | 100 | **178** | 550 | 1,163 | 898 | 3,261 |
-| Insert | 1000 | **1,679** | 5,372 | 11,456 | 8,834 | 31,348 |
-| Insert | 10000 | **16,695** | 55,104 | 115,232 | 89,300 | 316,635 |
-| Update | 10 | 102 | **81** | 180 | 214 | 399 |
-| Update | 100 | **254** | 676 | 1,636 | 1,545 | 2,426 |
-| Update | 1000 | **2,298** | 6,409 | 15,176 | 14,918 | 23,690 |
-| Update | 10000 | **22,908** | 65,550 | 154,497 | 150,935 | 232,157 |
-| Upsert | 10 | 128 | **76** | 86 | 301 | 430 |
-| Upsert | 100 | 760 | 626 | **535** | 2,077 | 2,707 |
-| Upsert | 1000 | **2,321** | 5,916 | 4,576 | 41,943 | 27,034 |
-| Upsert | 10000 | **23,026** | 60,560 | 45,672 | 3,413,708 | 257,766 |
-| JoinQuery | 10 | 30 | **19** | 46 | 170 | 239 |
-| JoinQuery | 100 | **48** | 78 | 161 | 991 | 1,073 |
-| JoinQuery | 1000 | **225** | 672 | 1,327 | 9,221 | 9,460 |
-| JoinQuery | 10000 | **2,100** | 6,785 | 13,140 | 91,661 | 94,250 |
+| Insert | 10 | 79 | **61** | 122 | 103 | 457 |
+| Insert | 100 | **171** | 548 | 1,146 | 880 | 3,232 |
+| Insert | 1000 | **1,616** | 5,372 | 11,283 | 8,667 | 32,022 |
+| Insert | 10000 | **16,068** | 55,427 | 113,504 | 87,514 | 313,528 |
+| Update | 10 | 96 | **79** | 184 | 208 | 396 |
+| Update | 100 | **232** | 674 | 1,407 | 1,504 | 2,482 |
+| Update | 1000 | **2,083** | 6,407 | 14,597 | 14,536 | 23,402 |
+| Update | 10000 | **20,775** | 65,535 | 145,985 | 147,022 | 232,541 |
+| Upsert | 10 | 122 | **74** | 82 | 294 | 428 |
+| Upsert | 100 | 722 | 625 | **518** | 2,035 | 2,684 |
+| Upsert | 1000 | **2,175** | 5,915 | 4,421 | 41,562 | 25,946 |
+| Upsert | 10000 | **21,568** | 60,556 | 44,142 | 3,409,800 | 259,891 |
+| JoinQuery | 10 | 27 | **18** | 45 | 169 | 239 |
+| JoinQuery | 100 | **43** | 77 | 159 | 999 | 1,072 |
+| JoinQuery | 1000 | **198** | 668 | 1,305 | 9,312 | 9,450 |
+| JoinQuery | 10000 | **1,857** | 6,746 | 12,941 | 92,597 | 94,176 |
+| SearchAs | 10 | 32 | **9** | 34 | 56 | 138 |
+| SearchAs | 100 | 43 | **23** | 70 | 68 | 280 |
+| SearchAs | 1000 | **158** | 172 | 445 | 183 | 1,740 |
+| SearchAs | 10000 | **1,289** | 1,634 | 4,157 | 1,308 | 16,328 |
+| SearchAsDict | 10 | 24 | **9** | 43 | 68 | — |
+| SearchAsDict | 100 | 58 | **28** | 93 | 273 | — |
+| SearchAsDict | 1000 | 409 | **216** | 671 | 2,287 | — |
+| SearchAsDict | 10000 | 3,903 | **2,072** | 6,311 | 22,555 | — |
 
 ### 10.3 Batch GC (Gen0 / Gen1 / Gen2, thousands of runs)
 
@@ -493,77 +509,66 @@ LiteOrm's performance advantage vs other ORMs, based on BenchmarkDotNet measurem
 
 | Operation | Rows | LiteOrm | Dapper | FreeSql | SqlSugar | EFCore |
 |-----------|-----:|--------:|-------:|--------:|---------:|-------:|
-| Insert | 10 | 0 / 0 / 0 | 0 / 0 / 0 | 7.8 / 0 / 0 | 7.8 / 0 / 0 | 31 / 16 / 0 |
-| Insert | 100 | **7.8 / 0 / 0** | 31 / 0 / 0 | 94 / 16 / 0 | 62 / 16 / 0 | 250 / 167 / 0 |
-| Insert | 1000 | **125 / 31 / 0** | 656 / 625 / 375 | 857 / 429 / 0 | 778 / 444 / 111 | 2,000 / 1,000 / 0 |
-| Insert | 10000 | **1,333 / 0 / 0** | 3,667 / 3,333 / 1,000 | 9,000 / 4,000 / 0 | 7,000 / 4,000 / 1,000 | 26,000 / 8,000 / 1,000 |
-| Update | 10 | 7.8 / 0 / 0 | **0 / 0 / 0** | 7.8 / 0 / 0 | 16 / 0 / 0 | 31 / 16 / 0 |
-| Update | 100 | **16 / 0 / 0** | 47 / 0 / 0 | 125 / 47 / 0 | 125 / 47 / 0 | 154 / 77 / 0 |
-| Update | 1000 | **188 / 94 / 0** | 625 / 500 / 250 | 1,167 / 1,000 / 167 | 1,167 / 500 / 167 | 1,000 / 0 / 0 |
-| Update | 10000 | **1,500 / 500 / 0** | 4,000 / 3,000 / 1,000 | 12,000 / 4,000 / 1,000 | 11,000 / 6,000 / 1,000 | 19,000 / 7,000 / 1,000 |
-| Upsert | 10 | **0 / 0 / 0** | **0 / 0 / 0** | **0 / 0 / 0** | 23 / 0 / 0 | 31 / 16 / 0 |
-| Upsert | 100 | 47 / 0 / 0 | 47 / 16 / 0 | **31 / 0 / 0** | 156 / 62 / 0 | 167 / 83 / 0 |
-| Upsert | 1000 | **167 / 83 / 0** | 556 / 444 / 222 | 500 / 344 / 188 | 3,000 / 1,000 / 0 | 2,000 / 1,000 / 0 |
-| Upsert | 10000 | **1,500 / 500 / 0** | 4,000 / 3,000 / 1,000 | 3,500 / 1,000 / 500 | 277,000 / 5,000 / 1,000 | 21,000 / 7,000 / 1,000 |
-| JoinQuery | 10 | 1.95 / 0.98 / 0 | **0.98 / 0 / 0** | 2.93 / 0.98 / 0 | 14 / 0 / 0 | 20 / 8 / 0 |
-| JoinQuery | 100 | **0 / 0 / 0** | 3.9 / 0 / 0 | 12 / 4 / 0 | 78 / 0 / 0 | 78 / 16 / 0 |
-| JoinQuery | 1000 | **16 / 0 / 0** | 47 / 16 / 0 | 94 / 31 / 0 | 700 / 200 / 0 | 750 / 375 / 0 |
-| JoinQuery | 10000 | **143 / 0 / 0** | 667 / 500 / 167 | 1,200 / 600 / 200 | 7,333 / 667 / 0 | 7,000 / 2,000 / 0 |
+| Insert | 10 | **0 / 0 / 0** | **0 / 0 / 0** | 3.91 / 0 / 0 | 3.91 / 0 / 0 | 15.62 / 0 / 0 |
+| Insert | 100 | **0 / 0 / 0** | 15.62 / 7.81 / 0 | 39.06 / 7.81 / 0 | 31.25 / 7.81 / 0 | 125 / 93.75 / 0 |
+| Insert | 1000 | **62.5 / 0 / 0** | 312.5 / 281.25 / 187.5 | 468.75 / 218.75 / 31.25 | 406.25 / 375 / 93.75 | 1,250 / 1,000 / 0 |
+| Insert | 10000 | **333.33 / 0 / 0** | 2,000 / 1,666.67 / 666.67 | 4,000 / 500 / 0 | 3,000 / 1,000 / 0 | 13,000 / 7,000 / 1,000 |
+| Update | 10 | 3.91 / 0 / 0 | **0 / 0 / 0** | **0 / 0 / 0** | 7.81 / 0 / 0 | 15.62 / 7.81 / 0 |
+| Update | 100 | **7.81 / 0 / 0** | 23.44 / 7.81 / 0 | 54.69 / 15.62 / 0 | 46.88 / 15.62 / 0 | 93.75 / 31.25 / 0 |
+| Update | 1000 | **62.5 / 31.25 / 0** | 312.5 / 250 / 125 | 500 / 200 / 0 | 600 / 400 / 200 | 800 / 400 / 0 |
+| Update | 10000 | **500 / 0 / 0** | 2,000 / 1,500 / 500 | 5,000 / 1,000 / 0 | 5,000 / 3,000 / 1,000 | 9,000 / 4,000 / 0 |
+| Upsert | 10 | **0 / 0 / 0** | **0 / 0 / 0** | **0 / 0 / 0** | 7.81 / 0 / 0 | 15.62 / 7.81 / 0 |
+| Upsert | 100 | 23.44 / 7.81 / 0 | 23.44 / 7.81 / 0 | **15.62 / 0 / 0** | 78.12 / 15.62 / 0 | 93.75 / 31.25 / 0 |
+| Upsert | 1000 | **62.5 / 31.25 / 0** | 312.5 / 281.25 / 156.25 | 187.5 / 125 / 62.5 | 1,600 / 800 / 0 | 1,000 / 750 / 0 |
+| Upsert | 10000 | **666.67 / 333.33 / 0** | 2,000 / 1,500 / 500 | 1,333.33 / 666.67 / 0 | 139,000 / 4,000 / 1,000 | 10,000 / 4,000 / 0 |
+| JoinQuery | 10 | 0.98 / 0.49 / 0 | **0 / 0 / 0** | 0.98 / 0 / 0 | 6.84 / 0 / 0 | 7.81 / 3.91 / 0 |
+| JoinQuery | 100 | **0 / 0 / 0** | 1.95 / 0 / 0 | 5.86 / 1.95 / 0 | 39.06 / 0 / 0 | 42.97 / 11.72 / 0 |
+| JoinQuery | 1000 | **7.81 / 0 / 0** | 15.62 / 0 / 0 | 46.88 / 15.62 / 0 | 375 / 93.75 / 0 | 375 / 156.25 / 0 |
+| JoinQuery | 10000 | **0 / 0 / 0** | 142.86 / 0 / 0 | 666.67 / 500 / 166.67 | 3,750 / 1,250 / 0 | 4,000 / 1,750 / 500 |
+| SearchAs | 10 | 0.98 / 0 / 0 | **0 / 0 / 0** | 0.98 / 0 / 0 | 1.95 / 0 / 0 | 4.88 / 1.95 / 0 |
+| SearchAs | 100 | 0.98 / 0 / 0 | **0 / 0 / 0** | 1.95 / 0.98 / 0 | 1.95 / 0 / 0 | 9.77 / 3.91 / 0 |
+| SearchAs | 1000 | **3.91 / 0 / 0** | **3.91 / 0 / 0** | 15.62 / 3.91 / 0 | **3.91 / 0 / 0** | 70.31 / 23.44 / 0 |
+| SearchAs | 10000 | 46.88 / 15.62 / 0 | 62.5 / 31.25 / 0 | 156.25 / 62.5 / 0 | **31.25 / 0 / 0** | 656.25 / 328.12 / 0 |
+| SearchAsDict | 10 | 0.73 / 0.24 / 0 | **0 / 0 / 0** | 1.46 / 0.49 / 0 | 1.95 / 0 / 0 | — |
+| SearchAsDict | 100 | 1.95 / 0.98 / 0 | **0.98 / 0 / 0** | 2.93 / 0.98 / 0 | 10.74 / 1.95 / 0 | — |
+| SearchAsDict | 1000 | 15.62 / 5.86 / 0 | **7.81 / 1.95 / 0** | 27.34 / 7.81 / 0 | 117.19 / 70.31 / 39.06 | — |
+| SearchAsDict | 10000 | 156.25 / 109.38 / 0 | **78.12 / 31.25 / 0** | 250 / 125 / 0 | 818.18 / 727.27 / 90.91 | — |
 
-### 10.4 Single-row operations (cumulative over 1000 iterations, lower is better)
+### 10.4 Overall score (batch only, geometric mean, lower is better)
 
-> Per-call ≈ below value ÷ 1000.
+Each ORM's **batch time / batch memory / batch GC** across the five common benchmarks (Insert / Update / Upsert / JoinQuery / SearchAs) × four row counts is normalized cell by cell to "× relative to the best ORM in that cell", then averaged geometrically per dimension; the final score is the geometric mean of the three dimensions. `1.00×` = the best in that dimension. GC counts `G0 + G1 + G2` total collections with a +1 smoothing to handle zero-collection cells. `SearchAsDict` has no EFCore counterpart, so it is excluded from the score and shown only in the detailed tables.
 
-| Metric | Operation | LiteOrm | Dapper | FreeSql | SqlSugar | EFCore |
-|--------|-----------|--------:|-------:|--------:|---------:|-------:|
-| Time (ms) | Insert | 3,640.6 | **3,618.0** | 3,932.1 | 3,954.6 | 4,446.5 |
-| Time (ms) | Update | 3,655.9 | **3,637.6** | 4,052.4 | 4,077.6 | 4,188.7 |
-| Time (ms) | Upsert | 3,829.1 | **3,682.8** | 4,398.1 | 4,663.4 | 4,550.6 |
-| Time (ms) | Get | 240.3 | **234.9** | 625.4 | 691.7 | 718.8 |
-| Memory (MB) | Insert | **4.30** | 5.43 | 20.22 | 25.27 | 58.57 |
-| Memory (MB) | Update | 4.54 | **4.28** | 22.67 | 30.45 | 46.20 |
-| Memory (MB) | Upsert | 6.60 | **6.07** | 20.78 | 87.75 | 55.01 |
-| Memory (MB) | Get | **3.67** | 6.08 | 18.52 | 50.76 | 47.58 |
-| GC (G0 / G1) | Insert | **0 / 0** | **0 / 0** | 1,000 / 0 | 2,000 / 0 | 4,000 / 3,000 |
-| GC (G0 / G1) | Update | **0 / 0** | **0 / 0** | 1,000 / 0 | 2,000 / 0 | 3,000 / 1,000 |
-| GC (G0 / G1) | Upsert | **0 / 0** | **0 / 0** | 1,000 / 0 | 7,000 / 0 | 4,000 / 1,000 |
-| GC (G0 / G1) | Get | **0 / 0** | 500 / 0 | 1,000 / 0 | 4,000 / 0 | 3,000 / 1,000 |
+| ORM | Batch time | Batch memory | Batch GC | Overall |
+|-----|-----------:|-------------:|---------:|--------:|
+| LiteOrm | **1.02×** | **1.20×** | **1.30×** | **1.17×** |
+| Dapper | 1.21× | 1.88× | 3.58× | 2.01× |
+| FreeSql | 1.52× | 3.54× | 6.22× | 3.22× |
+| SqlSugar | 2.02× | 7.13× | 13.80× | 5.84× |
+| EFCore | 2.94× | 13.37× | 31.30× | 10.72× |
 
-### 10.5 Overall score (geometric mean across dimensions, lower is better)
-
-Each ORM's six dimensions — **batch time / batch memory / batch GC** (4 operations × 4 row counts) and **single-row time / single-row memory / single-row GC** (4 operations) — are normalized to "× relative to the best ORM in that cell", then averaged geometrically per dimension. `1.00×` = the best in that dimension.
-
-| ORM | Batch time | Batch memory | Batch GC | Single time | Single memory | Single GC | Overall |
-|-----|-----------:|-------------:|---------:|------------:|--------------:|----------:|--------:|
-| LiteOrm | **1.02×** | **1.12×** | **1.15×** | 1.02× | **1.04×** | **1.00×** | **1.06×** |
-| Dapper | 1.17× | 2.03× | 2.97× | **1.00×** | 1.20× | 1.39× | 1.51× |
-| FreeSql | 1.36× | 3.51× | 4.55× | 1.40× | 4.55× | 4.00× | 2.86× |
-| SqlSugar | 2.09× | 9.12× | 10.04× | 1.46× | 9.56× | 4.51× | 4.79× |
-| EFCore | 3.46× | 12.74× | 12.03× | 1.52× | 11.46× | 4.69× | 5.93× |
-
-### 10.6 Test Environment
+### 10.5 Test Environment
 
 | Configuration | Value |
 |---------------|-------|
 | Test framework | BenchmarkDotNet v0.15.8 |
-| .NET version | .NET SDK 10.0.11 (net10.0) |
-| Runtime | X64 RyuJIT x86-64-v3 |
-| OS | Linux Ubuntu 24.04 |
-| CPU | Intel Xeon Silver 4314 (16 cores / 32 threads) |
-| Database | MySQL (default; switchable to SQLite or Oracle via `appsettings.json`) |
+| .NET version | .NET SDK 11.0.100 / .NET 11.0.0 (net11.0) |
+| Runtime | X64 RyuJIT x86-64-v4 |
+| OS | Linux Ubuntu 24.04.5 LTS (Noble Numbat) |
+| CPU | Intel Xeon Platinum 8358P CPU 2.60GHz (1 CPU / 4 logical / 4 physical cores) |
+| Database | MySQL (the benchmark project uses MySQL only) |
 | Test data volume | BatchCount: 10 / 100 / 1000 / 10000 rows |
-| Benchmark mode | `[MemoryDiagnoser]` + `[MediumRunJob]` (Job=MediumRun, IterationCount=15, LaunchCount=2, WarmupCount=10) |
-| Compared ORMs | LiteOrm, Dapper, FreeSql, SqlSugar, EFCore |
+| Benchmark mode | `[MemoryDiagnoser]` + `[MediumRunJob]` (Job=MediumRun, InProcessEmitToolchain, IterationCount=15, LaunchCount=1, WarmupCount=10) |
+| Compared ORMs | LiteOrm, Dapper, FreeSql, SqlSugar, EFCore; SearchAsDict excludes EFCore |
 
-> The full report is committed as `LiteOrm.Benchmark/LiteOrm.Benchmark.OrmBenchmark-report-github.md`; after running the benchmark, BenchmarkDotNet's detailed output goes to `LiteOrm.Benchmark/BenchmarkDotNet.Artifacts/results/`. Visualization: https://aad8b2de3fba877d3.app.workbuddy.link/
+> The full report is committed as `LiteOrm.Benchmark/LiteOrm.Benchmark.OrmBenchmark-report-github.md`; after running the benchmark, BenchmarkDotNet's detailed output goes to `BenchmarkDotNet.Artifacts/results/`. Visualization: https://aad8b2de3fba877d3.app.workbuddy.link/
 
-### 10.7 Numbers worth calling out
+### 10.6 Numbers worth calling out
 
-- `Insert @10000`: LiteOrm `179,155µs`, **10.2×** faster than EFCore's `1,826,182µs`; **1.56×** faster than Dapper's `278,958µs`. Memory at the same scale: LiteOrm `16,695KB` vs EFCore `316,635KB` — **19.0×** less. GC: LiteOrm `1,333 / 0 / 0` (G0/G1/G2) vs EFCore `26,000 / 8,000 / 1,000` — under one twentieth the collections.
-- `Upsert @10000`: SqlSugar `6,708,137µs` time / `3,413,708KB` memory / GC `277,000 / 5,000 / 1,000` — all three dimensions collapse. Time is **27.0×** LiteOrm, memory **148×**, Gen0 GC **185×**.
-- `JoinQuery @10000`: EFCore `158,733µs` is actually **slower** than SqlSugar's `174,890µs`… but only by 10%. Memory is also close (`94,250KB` vs `91,661KB`). On large result sets EF Core has no structural edge.
-- Single-row `Get`: LiteOrm `240.3ms` (cumulative) essentially ties Dapper's `234.9ms`. LiteOrm memory `3.67MB` beats Dapper's `6.08MB`; GC `0 / 0` beats Dapper's `500 / 0`. This is the only single-row cell where LiteOrm leads Dapper on two dimensions at once.
-- Single-row Insert / Update / Upsert: LiteOrm cumulative time is in the `3,640–3,830ms` band; Dapper is 0.5–3.8% faster — much narrower than the batch gap. The reason: per-call "fixed round-trip cost" dominates every ORM in single-row mode. Writing the same 1000 rows one at a time costs `3,640.6ms` cumulatively, while a single batch insert of 1000 rows takes only `22,698µs` (about 22.7ms), roughly 160× less: the number of round trips drops from 1000 to 1.
+- `Insert @10000`: LiteOrm `160,705µs`, **10.3×** faster than EFCore's `1,659,390µs`; **1.40×** faster than Dapper's `225,720µs`. Memory at the same scale: LiteOrm `16,068KB` vs EFCore `313,528KB` — **19.5×** less. GC: LiteOrm `333.33 / 0 / 0` (G0/G1/G2) vs EFCore `13,000 / 7,000 / 1,000` — about **1/39** the Gen0 collections.
+- `Upsert @10000`: SqlSugar `6,449,188µs` time / `3,409,800KB` memory / GC `139,000 / 4,000 / 1,000` — all three dimensions collapse. Time is **28.8×** LiteOrm, memory **158×**, Gen0 GC **209×**.
+- `JoinQuery @10000`: LiteOrm `64,417µs` — **2.48×** faster than EFCore's `159,546µs` and **1.34×** faster than Dapper's `86,056µs`. Memory `1,857KB` is **50.7×** less than EFCore's `94,176KB`, with GC `0 / 0 / 0`.
+- `SearchAs @10000`: LiteOrm `13,249µs` ranks first; EFCore `14,417µs` (8.8% slower), SqlSugar `17,878µs`, Dapper `20,656µs`, FreeSql `38,199µs` (2.88× LiteOrm). Memory `1,289KB` is also best; EFCore `16,328KB` (about 12.7×). At 1000 rows Dapper `1,966µs` edges out LiteOrm `2,021µs` (2.8%), while LiteOrm leads at 10 / 100 rows.
+- `SearchAsDict @10000`: LiteOrm `13,407µs` is fastest; Dapper `18,530µs` (38% slower), FreeSql `31,331µs` (2.34×), SqlSugar `53,356µs` (3.98×). On memory Dapper `2,072KB` is best; LiteOrm `3,903KB`, FreeSql `6,311KB`, SqlSugar `22,555KB`.
 
 ## 11. Trade-offs and what they cost
 

@@ -9,7 +9,7 @@
 <link rel="icon" href="./assets/logo/logo-mark.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./assets/logo/logo-mark-256.png">
 <meta property="og:title" content="LiteOrm — 轻量级高性能 .NET ORM 框架" data-i18n-content="page.ogTitle">
-<meta property="og:description" content="微 ORM 的速度 × 完整 ORM 的能力。1 万条插入 178ms，内存分配仅为竞品 1/3，支持 11 种数据库。" data-i18n-content="page.ogDescription">
+<meta property="og:description" content="微 ORM 的速度 × 完整 ORM 的能力。1 万条插入 161ms，内存分配约为竞品均值的 1/8，支持 11 种数据库。" data-i18n-content="page.ogDescription">
 <meta property="og:type" content="website">
 <meta property="og:image" content="./assets/logo/logo-mark-512.png">
 <style>
@@ -313,8 +313,8 @@ builder<span class="tok-pn">.</span>Host<span class="tok-pn">.</span><span class
 
 <div class="stats">
   <div class="container stats-inner">
-    <div class="stat"><span class="stat-v">178<span class="unit">ms</span></span><span class="stat-l" data-i18n="stat.inserts">插入 1 万条</span></div>
-    <div class="stat"><span class="stat-v">1/3</span><span class="stat-l" data-i18n="stat.memory">内存分配仅为竞品均值</span></div>
+    <div class="stat"><span class="stat-v">161<span class="unit">ms</span></span><span class="stat-l" data-i18n="stat.inserts">插入 1 万条</span></div>
+    <div class="stat"><span class="stat-v">1/8</span><span class="stat-l" data-i18n="stat.memory">内存分配约为竞品均值</span></div>
     <div class="stat"><span class="stat-v">11<span class="unit" data-i18n="stat.unit">种</span></span><span class="stat-l" data-i18n="stat.dialects">数据库方言</span></div>
     <div class="stat"><span class="stat-v">AOT</span><span class="stat-l" data-i18n="stat.aotDesc">NativeAOT / Trim 兼容</span></div>
     <div class="stat"><span class="stat-v">.NET 8+</span><span class="stat-l" data-i18n="stat.netDesc">兼容 Framework 4.6.1+</span></div>
@@ -413,32 +413,32 @@ builder<span class="tok-pn">.</span>Host<span class="tok-pn">.</span><span class
     <div class="sec-head">
       <div class="sec-tag">Benchmark</div>
       <h2 data-i18n="bench.title">用数据说话</h2>
-      <p data-i18n="bench.desc">.NET 10.0.11 · MySQL · BenchmarkDotNet MediumRun。以下为 10000 条批次实测耗时。</p>
+      <p data-i18n="bench.desc">.NET 11.0.0 · MySQL · BenchmarkDotNet MediumRun。以下为 10000 条批次实测耗时。</p>
     </div>
     <div class="bench-scroll">
       <table class="bench">
         <thead>
-          <tr><th data-i18n="bench.th.framework">框架</th><th data-i18n="bench.th.insert">插入</th><th data-i18n="bench.th.update">更新</th><th data-i18n="bench.th.upsert">Upsert</th><th data-i18n="bench.th.joined">关联查询</th></tr>
+          <tr><th data-i18n="bench.th.framework">框架</th><th data-i18n="bench.th.insert">插入</th><th data-i18n="bench.th.update">更新</th><th data-i18n="bench.th.upsert">Upsert</th><th data-i18n="bench.th.joined">关联查询</th><th data-i18n="bench.th.searchAs">SearchAs</th><th data-i18n="bench.th.searchAsDict">SearchAsDict</th></tr>
         </thead>
         <tbody>
-          <tr class="hl"><td>LiteOrm</td><td><span class="best">178.12 ms</span></td><td><span class="best">280.36 ms</span></td><td><span class="best">247.92 ms</span></td><td><span class="best">78.65 ms</span></td></tr>
-          <tr><td>Dapper</td><td>266.28 ms</td><td>355.83 ms</td><td>327.69 ms</td><td>98.68 ms</td></tr>
-          <tr><td>FreeSql</td><td>332.71 ms</td><td>570.89 ms</td><td>257.39 ms</td><td>101.45 ms</td></tr>
-          <tr><td>SqlSugar</td><td>352.86 ms</td><td>734.61 ms</td><td>7042.44 ms</td><td>179.25 ms</td></tr>
-          <tr><td>EF Core</td><td>1837.48 ms</td><td>1374.47 ms</td><td>1538.52 ms</td><td>162.80 ms</td></tr>
+          <tr class="hl"><td>LiteOrm</td><td><span class="best">160.70 ms</span></td><td><span class="best">251.49 ms</span></td><td><span class="best">224.00 ms</span></td><td><span class="best">64.42 ms</span></td><td><span class="best">13.25 ms</span></td><td><span class="best">13.41 ms</span></td></tr>
+          <tr><td>Dapper</td><td>225.72 ms</td><td>346.54 ms</td><td>296.34 ms</td><td>86.06 ms</td><td>20.66 ms</td><td>18.53 ms</td></tr>
+          <tr><td>FreeSql</td><td>324.29 ms</td><td>482.68 ms</td><td>241.43 ms</td><td>108.03 ms</td><td>38.20 ms</td><td>31.33 ms</td></tr>
+          <tr><td>SqlSugar</td><td>327.63 ms</td><td>536.66 ms</td><td>6449.19 ms</td><td>154.72 ms</td><td>17.88 ms</td><td>53.36 ms</td></tr>
+          <tr><td>EF Core</td><td>1659.39 ms</td><td>1206.36 ms</td><td>1335.30 ms</td><td>159.55 ms</td><td>14.42 ms</td><td>—</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="bench-meta" data-i18n="bench.meta">测试环境：Linux Ubuntu 24.04.4 LTS · Intel Xeon Silver 4314 2.40GHz · 异步批量操作。完整报告见 <a href="https://github.com/danjiewu/LiteOrm/blob/master/LiteOrm.Benchmark/LiteOrm.Benchmark.OrmBenchmark-report-github.md" target="_blank" rel="noopener">LiteOrm.Benchmark</a>。</p>
+    <p class="bench-meta" data-i18n="bench.meta">测试环境：Linux Ubuntu 24.04.5 LTS · Intel Xeon Platinum 8358P 2.60GHz · 异步批量操作；EF Core 未参与 SearchAsDict 基准。完整报告见 <a href="https://github.com/danjiewu/LiteOrm/blob/master/LiteOrm.Benchmark/LiteOrm.Benchmark.OrmBenchmark-report-github.md" target="_blank" rel="noopener">LiteOrm.Benchmark</a>。</p>
     <div class="mem-chart">
       <h3 data-i18n="mem.title">内存分配对比（1000 条，KB）</h3>
-      <p class="sub" data-i18n="mem.sub">插入 / 更新 / Upsert / 关联查询四项分配之和，最省内存意味着更低的 GC 压力与更稳的延迟</p>
-      <div class="mem-row hl"><span class="mem-name">LiteOrm</span><div class="mem-track"><div class="mem-bar" data-w="6431" role="img" aria-label="LiteOrm 6431 KB"></div></div><span class="mem-val">6,431</span></div>
-      <div class="mem-row"><span class="mem-name">Dapper</span><div class="mem-track"><div class="mem-bar" data-w="18365" role="img" aria-label="Dapper 18365 KB"></div></div><span class="mem-val">18,365</span></div>
-      <div class="mem-row"><span class="mem-name">FreeSql</span><div class="mem-track"><div class="mem-bar" data-w="32912" role="img" aria-label="FreeSql 32912 KB"></div></div><span class="mem-val">32,912</span></div>
-      <div class="mem-row"><span class="mem-name">SqlSugar</span><div class="mem-track"><div class="mem-bar" data-w="74954" role="img" aria-label="SqlSugar 74954 KB"></div></div><span class="mem-val">74,954</span></div>
-      <div class="mem-row"><span class="mem-name">EF Core</span><div class="mem-track"><div class="mem-bar" data-w="90752" role="img" aria-label="EF Core 90752 KB"></div></div><span class="mem-val">90,752</span></div>
-      <p class="bench-meta" data-i18n="mem.meta">数据口径：插入 / 更新 / Upsert / 关联查询四项分配之和（1000 条批次），源自 LiteOrm.Benchmark 实测，详见<a href="https://github.com/danjiewu/LiteOrm/blob/master/LiteOrm.Benchmark/LiteOrm.Benchmark.OrmBenchmark-report-github.md" target="_blank" rel="noopener">性能报告</a>。</p>
+      <p class="sub" data-i18n="mem.sub">插入 / 更新 / Upsert / 关联查询 / SearchAs 五项分配之和，最省内存意味着更低的 GC 压力与更稳的延迟</p>
+      <div class="mem-row hl"><span class="mem-name">LiteOrm</span><div class="mem-track"><div class="mem-bar" data-w="6230" role="img" aria-label="LiteOrm 6230 KB"></div></div><span class="mem-val">6,230</span></div>
+      <div class="mem-row"><span class="mem-name">Dapper</span><div class="mem-track"><div class="mem-bar" data-w="18535" role="img" aria-label="Dapper 18535 KB"></div></div><span class="mem-val">18,535</span></div>
+      <div class="mem-row"><span class="mem-name">FreeSql</span><div class="mem-track"><div class="mem-bar" data-w="32051" role="img" aria-label="FreeSql 32051 KB"></div></div><span class="mem-val">32,051</span></div>
+      <div class="mem-row"><span class="mem-name">SqlSugar</span><div class="mem-track"><div class="mem-bar" data-w="74260" role="img" aria-label="SqlSugar 74260 KB"></div></div><span class="mem-val">74,260</span></div>
+      <div class="mem-row"><span class="mem-name">EF Core</span><div class="mem-track"><div class="mem-bar" data-w="92560" role="img" aria-label="EF Core 92560 KB"></div></div><span class="mem-val">92,560</span></div>
+      <p class="bench-meta" data-i18n="mem.meta">数据口径：插入 / 更新 / Upsert / 关联查询 / SearchAs 五项分配之和（1000 条批次），源自 LiteOrm.Benchmark 实测，详见<a href="https://github.com/danjiewu/LiteOrm/blob/master/LiteOrm.Benchmark/LiteOrm.Benchmark.OrmBenchmark-report-github.md" target="_blank" rel="noopener">性能报告</a>。</p>
     </div>
   </div>
 </section>
@@ -603,7 +603,7 @@ builder<span class="tok-pn">.</span>Host<span class="tok-pn">.</span><span class
     'page.title': 'LiteOrm — Lightweight, High-Performance .NET ORM',
     'page.description': 'LiteOrm is a lightweight, high-performance .NET ORM framework that pairs micro-ORM speed with full-ORM productivity. Nearly as fast as raw Dapper and far ahead of EF Core, with support for 11 databases.',
     'page.ogTitle': 'LiteOrm — Lightweight, High-Performance .NET ORM',
-    'page.ogDescription': 'Micro-ORM speed × full-ORM capability. 10K inserts in 178 ms, one-third the allocations of peers, 11 database dialects.',
+    'page.ogDescription': 'Micro-ORM speed × full-ORM capability. 10K inserts in 161 ms, allocations around one-eighth the peer average, 11 database dialects.',
 
     'nav.home': 'LiteOrm home',
     'nav.main': 'Main navigation',
@@ -660,16 +660,18 @@ builder<span class="tok-pn">.</span>Host<span class="tok-pn">.</span><span class
     'query.note': 'Services expose Lambda / <code>Expr</code> entries plus <code>SearchAs</code> projection queries; the DAO layer additionally opens up <code>ExprString</code>, <code>DataTable</code> queries and more. See the <a href="./core-usage/query-overview.en.md">Query Overview</a>.',
 
     'bench.title': 'Let the numbers speak',
-    'bench.desc': '.NET 10.0.11 · MySQL · BenchmarkDotNet MediumRun. Timings below are for 10,000-row batches.',
+    'bench.desc': '.NET 11.0.0 · MySQL · BenchmarkDotNet MediumRun. Timings below are for 10,000-row batches.',
     'bench.th.framework': 'Framework',
     'bench.th.insert': 'Insert',
     'bench.th.update': 'Update',
     'bench.th.upsert': 'Upsert',
     'bench.th.joined': 'Joined Query',
-    'bench.meta': 'Test environment: Linux Ubuntu 24.04.4 LTS · Intel Xeon Silver 4314 2.40GHz · async batch operations. Full report in <a href="https://github.com/danjiewu/LiteOrm/blob/master/LiteOrm.Benchmark/LiteOrm.Benchmark.OrmBenchmark-report-github.md" target="_blank" rel="noopener">LiteOrm.Benchmark</a>.',
+    'bench.th.searchAs': 'SearchAs',
+    'bench.th.searchAsDict': 'SearchAsDict',
+    'bench.meta': 'Test environment: Linux Ubuntu 24.04.5 LTS · Intel Xeon Platinum 8358P 2.60GHz · async batch operations; EF Core does not participate in SearchAsDict. Full report in <a href="https://github.com/danjiewu/LiteOrm/blob/master/LiteOrm.Benchmark/LiteOrm.Benchmark.OrmBenchmark-report-github.md" target="_blank" rel="noopener">LiteOrm.Benchmark</a>.',
     'mem.title': 'Memory allocations (1,000 rows, KB)',
-    'mem.sub': 'Total allocations across insert / update / upsert / joined query — less memory means lower GC pressure and steadier latency',
-    'mem.meta': 'Measured as the sum of allocations for insert / update / upsert / joined query (1,000-row batches) in LiteOrm.Benchmark. See the <a href="https://github.com/danjiewu/LiteOrm/blob/master/LiteOrm.Benchmark/LiteOrm.Benchmark.OrmBenchmark-report-github.md" target="_blank" rel="noopener">benchmark report</a>.',
+    'mem.sub': 'Total allocations across insert / update / upsert / joined query / SearchAs — less memory means lower GC pressure and steadier latency',
+    'mem.meta': 'Measured as the sum of allocations for insert / update / upsert / joined query / SearchAs (1,000-row batches) in LiteOrm.Benchmark. See the <a href="https://github.com/danjiewu/LiteOrm/blob/master/LiteOrm.Benchmark/LiteOrm.Benchmark.OrmBenchmark-report-github.md" target="_blank" rel="noopener">benchmark report</a>.',
 
     'db.title': 'Broad database support',
     'db.desc': 'One entity mapping adapts to mainstream and Chinese databases alike. Chinese dialects are auto-detected and matched first, with no extra configuration.',

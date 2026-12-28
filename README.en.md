@@ -76,57 +76,79 @@ For configuring the connection, registering LiteOrm, defining entities and servi
 
 ## ⚡ Performance Benchmarks
 
-Latest comparison test results based on the LiteOrm.Benchmark project (.NET 10.0.11, Linux Ubuntu 24.04.4 LTS, Intel Xeon Silver 4314 CPU 2.40GHz, MySQL):
+Latest comparison test results based on the LiteOrm.Benchmark project (.NET 11.0.0 / .NET SDK 11.0.100, Linux Ubuntu 24.04.5 LTS, Intel Xeon Platinum 8358P CPU 2.60GHz, MySQL):
 
 ### Insert Performance Comparison (ms)
 
 | Framework | 100 rows | 1000 rows | 10000 rows |
 |:----------| --------:| ---------:| ----------:|
-| **LiteOrm** | **4.71** | **22.13** | **178.12** |
-| SqlSugar | 5.92 | 36.64 | 352.86 |
-| FreeSql | 6.30 | 41.47 | 332.71 |
-| EF Core | 21.13 | 210.10 | 1,837.48 |
-| Dapper | 5.28 | 27.84 | 266.28 |
+| **LiteOrm** | 5.31 | **18.59** | **160.70** |
+| SqlSugar | 5.64 | 36.51 | 327.63 |
+| FreeSql | 5.81 | 35.84 | 324.29 |
+| EF Core | 18.96 | 153.99 | 1,659.39 |
+| Dapper | **4.87** | 25.76 | 225.72 |
 
 ### Update Performance Comparison (ms)
 
 | Framework | 100 rows | 1000 rows | 10000 rows |
 |:----------| --------:| ---------:| ----------:|
-| **LiteOrm** | **6.02** | **30.77** | **280.36** |
-| SqlSugar | 8.31 | 74.03 | 734.61 |
-| FreeSql | 8.08 | 67.50 | 570.89 |
-| EF Core | 17.31 | 176.71 | 1,374.47 |
-| Dapper | 6.37 | 44.00 | 355.83 |
+| **LiteOrm** | **5.62** | **28.25** | **251.49** |
+| SqlSugar | 8.09 | 57.56 | 536.66 |
+| FreeSql | 7.68 | 68.29 | 482.68 |
+| EF Core | 16.36 | 127.36 | 1,206.36 |
+| Dapper | 5.79 | 38.60 | 346.54 |
 
 ### Upsert Performance Comparison (ms)
 
 | Framework | 100 rows | 1000 rows | 10000 rows |
 |:----------| --------:| ---------:| ----------:|
-| LiteOrm | 6.89 | **27.72** | **247.92** |
-| SqlSugar | 12.83 | 129.97 | 7,042.44 |
-| FreeSql | 6.59 | 31.31 | 257.39 |
-| EF Core | 19.85 | 221.15 | 1,538.52 |
-| Dapper | **5.99** | 33.31 | 327.69 |
+| LiteOrm | 6.40 | **25.58** | **224.00** |
+| SqlSugar | 9.38 | 112.12 | 6,449.19 |
+| FreeSql | 6.16 | 32.30 | 241.43 |
+| EF Core | 18.65 | 134.49 | 1,335.30 |
+| Dapper | **5.56** | 34.61 | 296.34 |
 
 ### Join Query Performance Comparison (ms)
 
 | Framework | 100 rows | 1000 rows | 10000 rows |
 |:----------| --------:| ---------:| ----------:|
-| **LiteOrm** | **1.41** | **8.09** | **78.65** |
-| SqlSugar | 2.33 | 20.65 | 179.25 |
-| FreeSql | 1.94 | 10.37 | 101.45 |
-| EF Core | 3.03 | 15.43 | 162.80 |
-| Dapper | 1.64 | 10.12 | 98.68 |
+| **LiteOrm** | **1.01** | **7.10** | **64.42** |
+| SqlSugar | 2.06 | 21.70 | 154.72 |
+| FreeSql | 1.69 | 10.27 | 108.03 |
+| EF Core | 2.86 | 13.63 | 159.55 |
+| Dapper | 1.41 | 8.77 | 86.06 |
+
+### Projection Query Performance Comparison (SearchAs, ms)
+
+| Framework | 100 rows | 1000 rows | 10000 rows |
+|:----------| --------:| ---------:| ----------:|
+| **LiteOrm** | **0.61** | 2.02 | **13.25** |
+| SqlSugar | 0.79 | 2.23 | 17.88 |
+| FreeSql | 0.84 | 3.29 | 38.20 |
+| EF Core | 1.03 | 2.80 | 14.42 |
+| Dapper | 0.62 | **1.97** | 20.66 |
+
+### Dictionary Projection Performance Comparison (SearchAsDict, ms)
+
+| Framework | 100 rows | 1000 rows | 10000 rows |
+|:----------| --------:| ---------:| ----------:|
+| **LiteOrm** | **0.42** | **1.90** | **13.41** |
+| SqlSugar | 1.03 | 5.29 | 53.36 |
+| FreeSql | 0.76 | 2.72 | 31.33 |
+| Dapper | 0.62 | 1.98 | 18.53 |
+| EF Core | — | — | — |
+
+> Note: EF Core does not participate in the SearchAsDict benchmark.
 
 ### Memory Allocation Comparison (1000 rows, KB)
 
-| Framework | Insert | Update | Upsert | Join Query |
-|:----------| ------:| ------:| ------:| ---------:|
-| **LiteOrm** | **1,698.87** | **2,324.10** | **2,165.41** | **242.54** |
-| SqlSugar | 8,840.12 | 14,922.50 | 41,965.50 | 9,226.28 |
-| FreeSql | 11,461.28 | 15,545.64 | 4,582.20 | 1,322.68 |
-| EF Core | 31,350.14 | 24,131.62 | 25,801.93 | 9,467.87 |
-| Dapper | 5,371.92 | 6,408.03 | 5,915.40 | 669.82 |
+| Framework | Insert | Update | Upsert | Join Query | SearchAs | SearchAsDict |
+|:----------| ------:| ------:| ------:| ----------:| --------:| ------------:|
+| **LiteOrm** | **1,616.29** | **2,082.91** | **2,174.85** | **197.99** | **158.35** | 409.45 |
+| SqlSugar | 8,666.62 | 14,536.15 | 41,561.77 | 9,312.02 | 183.25 | 2,286.73 |
+| FreeSql | 11,283.48 | 14,596.98 | 4,420.56 | 1,305.37 | 444.55 | 671.13 |
+| EF Core | 32,021.64 | 23,402.31 | 25,945.54 | 9,450.03 | 1,739.98 | — |
+| Dapper | 5,372.03 | 6,407.45 | 5,915.27 | 667.94 | 172.36 | **216.15** |
 
 > 📊 For detailed performance benchmark reports, see [LiteOrm.Benchmark](./LiteOrm.Benchmark/LiteOrm.Benchmark.OrmBenchmark-report-github.md)
 
