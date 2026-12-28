@@ -8,8 +8,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using System.Data.Common;
 using System.Text;
-using Microsoft.Data.Sqlite;
-using Oracle.ManagedDataAccess.Client;
 using SqlSugar;
 using LiteOrm.Service;
 
@@ -27,8 +25,6 @@ namespace LiteOrm.Benchmark
         protected readonly Random _random = new Random();
 
         protected string? _connectionString;
-        protected string? _provider; // e.g. MySql, SQLite, Oracle
-        protected string? _providerTypeName; // connection type assembly qualified name from config
         protected record DataSourceConfig
         {
             public string? Name { get; init; }
@@ -39,18 +35,15 @@ namespace LiteOrm.Benchmark
 
         protected DbConnection CreateDbConnection()
         {
-            var p = (_provider ?? "").ToLower();
-            if (p.Contains("sqlite"))
-            {
-                return new SqliteConnection(_connectionString);
-            }
-            if (p.Contains("oracle"))
-            {
-                return new OracleConnection(_connectionString);
-            }
-
-            // default to MySql
             return new MySqlConnector.MySqlConnection(_connectionString);
+        }
+
+        /// <summary>
+        /// 构建按条件筛选、排序并限制行数的投影查询 SQL。
+        /// </summary>
+        protected string BuildSelectSql(string columns, string where, string orderBy, int count)
+        {
+            return $"SELECT {columns} FROM BenchmarkUser WHERE {where} ORDER BY {orderBy} LIMIT {count}";
         }
 
         /// <summary>
@@ -164,11 +157,10 @@ namespace LiteOrm.Benchmark
                         // LiteOrm 核心注册（Microsoft DI，不再依赖 LiteOrm.DependencyInjection）
                         services.AddLiteOrm();
 
-                        // Support switching provider via LiteOrm section in configuration
+                        // 读取 LiteOrm 的 MySQL 数据源配置
                         var liteOrmSection = context.Configuration.GetSection("LiteOrm");
-                        _provider = liteOrmSection.GetValue<string>("Default") ?? "MySql";
                         var dataSources = liteOrmSection.GetSection("DataSources").Get<List<DataSourceConfig>>() ?? new List<DataSourceConfig>();
-                        var selected = dataSources.FirstOrDefault(d => string.Equals(d.Name, _provider, StringComparison.OrdinalIgnoreCase)) ?? dataSources.FirstOrDefault();
+                        var selected = dataSources.FirstOrDefault(d => string.Equals(d.Name, "MySql", StringComparison.OrdinalIgnoreCase)) ?? dataSources.FirstOrDefault();
 
                         if (selected == null)
                         {
@@ -176,69 +168,30 @@ namespace LiteOrm.Benchmark
                         }
 
                         _connectionString = selected.ConnectionString;
-                        _providerTypeName = selected.Provider;
 
-                        // 1. EF Core 配置（根据 provider 选择）
+                        // 1. EF Core 配置（MySQL）
                         services.AddDbContext<BenchmarkDbContext>(options =>
                         {
-                            var p = (_provider ?? "").ToLower();
-                            if (p.Contains("sqlite"))
-                            {
-                                options.UseSqlite(_connectionString);
-                            }
-                            else if (p.Contains("oracle"))
-                            {
-                                options.UseOracle(_connectionString);
-                            }
-                            else
-                            {
-                                options.UseMySQL(_connectionString!);
-                            }
+                            options.UseMySQL(_connectionString!);
                             options.LogTo(_ => { }, Microsoft.Extensions.Logging.LogLevel.None);
                         });
 
-                        // 2. SqlSugar 配置
+                        // 2. SqlSugar 配置（MySQL）
                         services.AddScoped<ISqlSugarClient>(s =>
                         {
-                            var dbType = SqlSugar.DbType.MySql;
-                            switch ((_provider ?? "").ToLower())
-                            {
-                                case var p when p.Contains("sqlite"):
-                                    dbType = SqlSugar.DbType.Sqlite;
-                                    break;
-                                case var p when p.Contains("oracle"):
-                                    dbType = SqlSugar.DbType.Oracle;
-                                    break;
-                                default:
-                                    dbType = SqlSugar.DbType.MySql;
-                                    break;
-                            }
                             return new SqlSugarClient(new ConnectionConfig()
                             {
                                 ConnectionString = _connectionString,
-                                DbType = dbType,
+                                DbType = SqlSugar.DbType.MySql,
                                 IsAutoCloseConnection = true,
                             });
                         });
 
-                        // 3. FreeSql 配置
+                        // 3. FreeSql 配置（MySQL）
                         services.AddSingleton(s =>
                         {
-                            var dataType = FreeSql.DataType.MySql;
-                            switch ((_provider ?? "").ToLower())
-                            {
-                                case var p when p.Contains("sqlite"):
-                                    dataType = FreeSql.DataType.Sqlite;
-                                    break;
-                                case var p when p.Contains("oracle"):
-                                    dataType = FreeSql.DataType.Oracle;
-                                    break;
-                                default:
-                                    dataType = FreeSql.DataType.MySql;
-                                    break;
-                            }
                             return new FreeSqlBuilder()
-                                .UseConnectionString(dataType, _connectionString)
+                                .UseConnectionString(FreeSql.DataType.MySql, _connectionString)
                                 .UseAutoSyncStructure(true)
                                 .Build();
                         });
@@ -510,7 +463,7 @@ namespace LiteOrm.Benchmark
             using (var conn = CreateDbConnection())
             {
                 await conn.OpenAsync();
-                var selectSql = (_provider ?? "").ToLower().Contains("oracle") ? $"SELECT * FROM BenchmarkUser WHERE ROWNUM <= {BatchCount}" : $"SELECT * FROM BenchmarkUser LIMIT {BatchCount}";
+                var selectSql = $"SELECT * FROM BenchmarkUser LIMIT {BatchCount}";
                 var users = (await conn.QueryAsync<BenchmarkUser>(selectSql)).ToList();
                 using (var trans = conn.BeginTransaction())
                 {
@@ -632,7 +585,7 @@ namespace LiteOrm.Benchmark
             using (var conn = CreateDbConnection())
             {
                 await conn.OpenAsync();
-                var selectSql = (_provider ?? "").ToLower().Contains("oracle") ? $"SELECT * FROM BenchmarkUser WHERE ROWNUM <= {BatchCount / 2}" : $"SELECT * FROM BenchmarkUser LIMIT {BatchCount / 2}";
+                var selectSql = $"SELECT * FROM BenchmarkUser LIMIT {BatchCount / 2}";
                 var existingUsers = (await conn.QueryAsync<BenchmarkUser>(selectSql)).ToList();
                 using (var trans = conn.BeginTransaction())
                 {
@@ -723,23 +676,11 @@ namespace LiteOrm.Benchmark
             using (var conn = CreateDbConnection())
             {
                 await conn.OpenAsync();
-                string sql;
-                if ((_provider ?? "").ToLower().Contains("oracle"))
-                {
-                    sql = $@"SELECT l.*, u.* FROM BenchmarkLog l 
-                             INNER JOIN BenchmarkUser u ON l.UserId = u.Id 
-                             WHERE u.Age < 30 
-                             ORDER BY l.Id DESC 
-                             FETCH FIRST {BatchCount} ROWS ONLY";
-                }
-                else
-                {
-                    sql = $@"SELECT l.*, u.* FROM BenchmarkLog l 
+                string sql = $@"SELECT l.*, u.* FROM BenchmarkLog l 
                              INNER JOIN BenchmarkUser u ON l.UserId = u.Id 
                              WHERE u.Age < 30 
                              ORDER BY l.Id DESC 
                              LIMIT {BatchCount} OFFSET 0";
-                }
                 var list = await conn.QueryAsync<BenchmarkLog, BenchmarkUser, BenchmarkLog>(sql, (log, user) => { log.User = user; return log; });
             }
         }
@@ -756,6 +697,164 @@ namespace LiteOrm.Benchmark
                     .OrderByDescending(a => a.Id)
                     .Skip(0).Limit(BatchCount)
                     .ToListAsync();
+            }
+        }
+        #endregion
+
+        #region Async SearchAs (Projection Query)
+        [Benchmark]
+        public async Task EFCore_SearchAs_Async()
+        {
+            using (var scope = _serviceProvider.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<BenchmarkDbContext>();
+                var list = await db.BenchmarkUsers
+                    .AsNoTracking()
+                    .Where(u => u.Age < 30)
+                    .OrderByDescending(u => u.Id)
+                    .Select(u => new BenchmarkUserProjection
+                    {
+                        Id = u.Id,
+                        Name = u.Name,
+                        Email = u.Email,
+                        Age = u.Age
+                    })
+                    .Skip(0).Take(BatchCount)
+                    .ToListAsync();
+            }
+        }
+
+        [Benchmark]
+        public async Task SqlSugar_SearchAs_Async()
+        {
+            using (var scope = _serviceProvider.CreateScope())
+            {
+                var sugar = scope.ServiceProvider.GetRequiredService<ISqlSugarClient>();
+                var list = await sugar.Queryable<BenchmarkUser>()
+                    .Where(u => u.Age < 30)
+                    .OrderByDescending(u => u.Id)
+                    .Select(u => new BenchmarkUserProjection
+                    {
+                        Id = u.Id,
+                        Name = u.Name,
+                        Email = u.Email,
+                        Age = u.Age
+                    })
+                    .Skip(0).Take(BatchCount)
+                    .ToListAsync();
+            }
+        }
+
+        [Benchmark]
+        public async Task LiteOrm_SearchAs_Async()
+        {
+            using (var scope = _serviceProvider.CreateScope())
+            {
+                var service = scope.ServiceProvider.GetRequiredService<IEntityViewServiceAsync<BenchmarkUser>>();
+                var list = await service.SearchAsAsync(q => q
+                    .Where(u => u.Age < 30)
+                    .OrderByDescending(u => u.Id)
+                    .Skip(0).Take(BatchCount)
+                    .Select(u => new BenchmarkUserProjection
+                    {
+                        Id = u.Id,
+                        Name = u.Name,
+                        Email = u.Email,
+                        Age = u.Age
+                    }));
+            }
+        }
+
+        [Benchmark]
+        public async Task Dapper_SearchAs_Async()
+        {
+            using (var conn = CreateDbConnection())
+            {
+                await conn.OpenAsync();
+                var sql = BuildSelectSql("Id, Name, Email, Age", "Age < 30", "Id DESC", BatchCount);
+                var list = await conn.QueryAsync<BenchmarkUserProjection>(sql);
+            }
+        }
+
+        [Benchmark]
+        public async Task FreeSql_SearchAs_Async()
+        {
+            using (var scope = _serviceProvider.CreateScope())
+            {
+                var fsql = scope.ServiceProvider.GetRequiredService<IFreeSql>();
+                var list = await fsql.Select<BenchmarkUser>()
+                    .Where(u => u.Age < 30)
+                    .OrderByDescending(u => u.Id)
+                    .Skip(0).Limit(BatchCount)
+                    .ToListAsync(u => new BenchmarkUserProjection
+                    {
+                        Id = u.Id,
+                        Name = u.Name,
+                        Email = u.Email,
+                        Age = u.Age
+                    });
+            }
+        }
+        #endregion
+
+        #region Async SearchAsDict (Dictionary Projection Query)
+        [Benchmark]
+        public async Task SqlSugar_SearchAsDict_Async()
+        {
+            using (var scope = _serviceProvider.CreateScope())
+            {
+                var sugar = scope.ServiceProvider.GetRequiredService<ISqlSugarClient>();
+                var rows = await sugar.Queryable<BenchmarkUser>()
+                    .Where(u => u.Age < 30)
+                    .OrderByDescending(u => u.Id)
+                    .Select("Id, Name, Email, Age")
+                    .Skip(0).Take(BatchCount)
+                    .ToDictionaryListAsync();
+            }
+        }
+
+        [Benchmark]
+        public async Task LiteOrm_SearchAsDict_Async()
+        {
+            using (var scope = _serviceProvider.CreateScope())
+            {
+                var service = scope.ServiceProvider.GetRequiredService<IEntityViewServiceAsync<BenchmarkUser>>();
+                var selectExpr = Expr.From(typeof(BenchmarkUser))
+                    .Where(Expr.Prop("Age") < 30)
+                    .OrderBy(Expr.Prop("Id").Desc())
+                    .Section(0, BatchCount)
+                    .Select(
+                        Expr.Prop("Id"),
+                        Expr.Prop("Name"),
+                        Expr.Prop("Email"),
+                        Expr.Prop("Age"));
+                var rows = await service.SearchAsDictAsync(selectExpr);
+            }
+        }
+
+        [Benchmark]
+        public async Task Dapper_SearchAsDict_Async()
+        {
+            using (var conn = CreateDbConnection())
+            {
+                await conn.OpenAsync();
+                var sql = BuildSelectSql("Id, Name, Email, Age", "Age < 30", "Id DESC", BatchCount);
+                var rows = (await conn.QueryAsync(sql)).ToList();
+            }
+        }
+
+        [Benchmark]
+        public async Task FreeSql_SearchAsDict_Async()
+        {
+            using (var scope = _serviceProvider.CreateScope())
+            {
+                var fsql = scope.ServiceProvider.GetRequiredService<IFreeSql>();
+                // FreeSql 不支持直接将投影结果映射为 Dictionary，使用其动态表格结果 DataTable 作为等价对比
+                var rows = await fsql.Select<BenchmarkUser>()
+                    .Where(u => u.Age < 30)
+                    .OrderByDescending(u => u.Id)
+                    .Skip(0).Limit(BatchCount)
+                    .ToDataTableAsync(u => new { u.Id, u.Name, u.Email, u.Age });
             }
         }
         #endregion
@@ -911,9 +1010,7 @@ namespace LiteOrm.Benchmark
         {
             using var conn = CreateDbConnection();
             await conn.OpenAsync();
-            var selectSql = (_provider ?? "").ToLower().Contains("oracle")
-                ? $"SELECT * FROM BenchmarkUser WHERE ROWNUM <= {SingleLoopCount}"
-                : $"SELECT * FROM BenchmarkUser LIMIT {SingleLoopCount}";
+            var selectSql = $"SELECT * FROM BenchmarkUser LIMIT {SingleLoopCount}";
             var users = (await conn.QueryAsync<BenchmarkUser>(selectSql)).ToList();
             if (users.Count == 0) return;
             for (int i = 0; i < SingleLoopCount; i++)
@@ -1030,9 +1127,7 @@ namespace LiteOrm.Benchmark
         {
             using var conn = CreateDbConnection();
             await conn.OpenAsync();
-            var selectSql = (_provider ?? "").ToLower().Contains("oracle")
-                ? $"SELECT * FROM BenchmarkUser WHERE ROWNUM <= {SingleLoopCount}"
-                : $"SELECT * FROM BenchmarkUser LIMIT {SingleLoopCount}";
+            var selectSql = $"SELECT * FROM BenchmarkUser LIMIT {SingleLoopCount}";
             var existing = (await conn.QueryAsync<BenchmarkUser>(selectSql)).ToList();
             for (int i = 0; i < SingleLoopCount; i++)
             {

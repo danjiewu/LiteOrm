@@ -98,6 +98,33 @@ namespace LiteOrm.Benchmark
     }
 
     /// <summary>
+    /// 基准测试投影模型，用于对比 SearchAs 等投影查询方式。
+    /// 不注册 [Table]，LiteOrm 按列名匹配映射到该类型。
+    /// </summary>
+    public class BenchmarkUserProjection
+    {
+        /// <summary>
+        /// 用户ID
+        /// </summary>
+        public int Id { get; set; }
+
+        /// <summary>
+        /// 用户名
+        /// </summary>
+        public string Name { get; set; }
+
+        /// <summary>
+        /// 用户邮箱
+        /// </summary>
+        public string Email { get; set; }
+
+        /// <summary>
+        /// 用户年龄
+        /// </summary>
+        public int Age { get; set; }
+    }
+
+    /// <summary>
     /// 基准测试日志模型，用于数据库性能测试
     /// </summary>
     /// <remarks>
