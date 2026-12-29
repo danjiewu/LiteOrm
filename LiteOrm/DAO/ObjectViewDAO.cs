@@ -73,6 +73,8 @@ namespace LiteOrm
         /// <returns>新的DAO实例</returns>
         public ObjectViewDAO<T> WithArgs(params string[]? args)
         {
+            if ((args is null || args.Length == 0) && (TableArgs is null || TableArgs.Length == 0))
+                return this;
             ObjectViewDAO<T> newDAO = (MemberwiseClone() as ObjectViewDAO<T>)!;
             newDAO.TableArgs = args;
             return newDAO;

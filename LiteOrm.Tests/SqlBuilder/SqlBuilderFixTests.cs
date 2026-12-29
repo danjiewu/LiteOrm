@@ -270,6 +270,34 @@ namespace LiteOrm.Tests
 
         #endregion
 
+        #region SqlBuildContext 复用与延迟初始化
+
+        [Fact]
+        public void SqlBuildContext_Init_ReusesRootScope_AndResetsState()
+        {
+            var context = new SqlBuildContext(SQLiteBuilder.Instance);
+            var scope = context.CurrentScope;
+            Assert.NotNull(scope);
+            Assert.Empty(context.CommonTableExprs);
+
+            scope!.AddTableAlias("T", null);
+            context.Sequence = 5;
+            context.Priority = -1;
+            context.OutputParams.Add(new Param("p", 1));
+
+            context.Init();
+
+            Assert.Same(scope, context.CurrentScope);
+            Assert.Null(scope.DefaultTableAliasName);
+            Assert.Null(scope.GetTable("T"));
+            Assert.Equal(1, context.Sequence);
+            Assert.Equal(ExprSqlConverter.RootPriority, context.Priority);
+            Assert.Single(context.OutputParams);
+            Assert.Empty(context.CommonTableExprs);
+        }
+
+        #endregion
+
         #region PostgreSQL JSON 路径
 
         [Fact]

@@ -515,6 +515,20 @@ namespace LiteOrm.Tests
             Assert.Null(await dao.SearchAsDict(noMatchExpr).FirstOrDefaultAsync(TestContext.Current.CancellationToken));
         }
 
+        [Fact]
+        public void ObjectViewDAO_WithArgs_EmptyArgs_ShouldReturnSameInstance()
+        {
+            var dao = ServiceProvider.GetRequiredService<ObjectViewDAO<TestUser>>();
+
+            Assert.Same(dao, dao.WithArgs());
+            Assert.Same(dao, dao.WithArgs(null));
+            Assert.Same(dao, dao.WithArgs(Array.Empty<string>()));
+
+            var withArgs = dao.WithArgs("tenant_a");
+            Assert.NotSame(dao, withArgs);
+            Assert.Equal(new[] { "tenant_a" }, withArgs.TableArgs);
+        }
+
         private static string ReadNameAndAge(DbDataReader reader)
         {
             return $"{reader.GetString(0)}:{reader.GetInt32(1)}";

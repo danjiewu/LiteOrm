@@ -49,19 +49,21 @@ namespace LiteOrm.Common
             string[]? tableArgs = CurrentScope?.TableArgs is { Length: > 0 } args ? args : _tableArgs;
             bool singleTable = CurrentScope?.SingleTable ?? false;
 
-            CurrentScope = new SqlScopeContext
+            // 复用根作用域实例，避免构造后首次渲染时重复分配
+            SqlScopeContext? scope = CurrentScope;
+            if (scope is null || scope.Parent is not null)
             {
-                DefaultTableAliasName = _aliasName,
-                TableArgs = tableArgs,
-                SingleTable = singleTable
-            };
+                scope = new SqlScopeContext();
+                CurrentScope = scope;
+            }
+            scope.Reset(_aliasName, tableArgs, singleTable);
             if (_table != null)
             {
-                CurrentScope.AddTableAlias(_aliasName ?? Constants.DefaultTableAlias, _table);
+                scope.AddTableAlias(_aliasName ?? Constants.DefaultTableAlias, _table);
             }
             Sequence = 1;
             Priority = ExprSqlConverter.RootPriority;
-            _commonTableExprs.Clear();
+            _commonTableExprs?.Clear();
         }
 
         private ICollection<Param>? _outputParams;
@@ -87,13 +89,13 @@ namespace LiteOrm.Common
             set => _outputParams = value;
         }
 
-        private readonly List<CommonTableExpr> _commonTableExprs = new List<CommonTableExpr>();
+        private List<CommonTableExpr>? _commonTableExprs;
 
         /// <summary>
         /// 渲染过程中收集到的公共表表达式（CTE）节点，按出现顺序排列，包含完整定义与仅别名引用的节点。
         /// 主查询渲染完成后，由 <see cref="ExprSqlConverter"/> 据此拼出 WITH 子句。
         /// </summary>
-        public IReadOnlyList<CommonTableExpr> CommonTableExprs => _commonTableExprs;
+        public IReadOnlyList<CommonTableExpr> CommonTableExprs => _commonTableExprs ?? (IReadOnlyList<CommonTableExpr>)Array.Empty<CommonTableExpr>();
 
         /// <summary>
         /// 收集一个 CTE 节点：先后序遍历定义主体，一次性收集其中引用的 CTE（依赖在先），再收集自身。
@@ -101,6 +103,7 @@ namespace LiteOrm.Common
         /// <param name="cte">要收集的 CTE 节点</param>
         internal void AddCommonTableExpr(CommonTableExpr cte)
         {
+            _commonTableExprs ??= new List<CommonTableExpr>();
             // 后序遍历定义主体，一次性收集其中引用的 CTE，避免逐节点递归重复遍历
             if (cte.Source != null)
             {
@@ -122,10 +125,11 @@ namespace LiteOrm.Common
         private void AddCteNode(CommonTableExpr cte)
         {
             if (string.IsNullOrEmpty(cte.Alias)) return;
+            List<CommonTableExpr> commonTableExprs = _commonTableExprs ??= new List<CommonTableExpr>();
 
-            for (int i = 0; i < _commonTableExprs.Count; i++)
+            for (int i = 0; i < commonTableExprs.Count; i++)
             {
-                CommonTableExpr existing = _commonTableExprs[i];
+                CommonTableExpr existing = commonTableExprs[i];
                 if (!string.Equals(existing.Alias, cte.Alias, StringComparison.OrdinalIgnoreCase)) continue;
 
                 // 仅别名引用不携带定义，遇到已有定义时忽略
@@ -134,8 +138,8 @@ namespace LiteOrm.Common
                 if (existing.Source == null)
                 {
                     // 之前只收集到别名引用（如递归自引用），补上完整定义并排序到末尾
-                    _commonTableExprs.RemoveAt(i);
-                    _commonTableExprs.Add(cte);
+                    commonTableExprs.RemoveAt(i);
+                    commonTableExprs.Add(cte);
                     return;
                 }
 
@@ -146,7 +150,7 @@ namespace LiteOrm.Common
                 return;
             }
 
-            _commonTableExprs.Add(cte);
+            commonTableExprs.Add(cte);
         }
 
         /// <summary>
@@ -302,7 +306,20 @@ namespace LiteOrm.Common
         {
             internal SqlScopeContext() { }
 
-            private readonly Dictionary<string, SqlTable> _aliasTableMap = new Dictionary<string, SqlTable>(StringComparer.OrdinalIgnoreCase);
+            private Dictionary<string, SqlTable>? _aliasTableMap;
+
+            /// <summary>
+            /// 重置作用域为初始状态，供根作用域实例复用，避免重复分配。
+            /// </summary>
+            internal void Reset(string? defaultTableAliasName, string[]? tableArgs, bool singleTable)
+            {
+                Parent = null;
+                Depth = 0;
+                DefaultTableAliasName = defaultTableAliasName;
+                TableArgs = tableArgs;
+                SingleTable = singleTable;
+                _aliasTableMap?.Clear();
+            }
 
             /// <summary>
             /// 表别名
@@ -312,7 +329,7 @@ namespace LiteOrm.Common
             /// <summary>
             /// 表信息
             /// </summary>
-            public SqlTable? Table { get => DefaultTableAliasName != null && _aliasTableMap.ContainsKey(DefaultTableAliasName) ? _aliasTableMap[DefaultTableAliasName] : null; }
+            public SqlTable? Table => DefaultTableAliasName != null && _aliasTableMap != null && _aliasTableMap.TryGetValue(DefaultTableAliasName, out SqlTable? table) ? table : null;
 
             /// <summary>
             /// 单表模式，字段名前无需加表名
@@ -353,9 +370,10 @@ namespace LiteOrm.Common
             /// <returns>是否添加成功</returns>
             public bool AddTableAlias(string aliasName, SqlTable? table)
             {
-                if (_aliasTableMap.ContainsKey(aliasName)) return false;
+                Dictionary<string, SqlTable> aliasTableMap = _aliasTableMap ??= new Dictionary<string, SqlTable>(StringComparer.OrdinalIgnoreCase);
+                if (aliasTableMap.ContainsKey(aliasName)) return false;
                 if (String.IsNullOrEmpty(DefaultTableAliasName)) DefaultTableAliasName = aliasName;
-                _aliasTableMap.Add(aliasName, table!);
+                aliasTableMap.Add(aliasName, table!);
                 return true;
             }
 
@@ -368,7 +386,7 @@ namespace LiteOrm.Common
             {
                 if (string.IsNullOrEmpty(aliasName)) aliasName = DefaultTableAliasName;
                 if (string.IsNullOrEmpty(aliasName)) return null;
-                if (!_aliasTableMap.TryGetValue(aliasName!, out SqlTable? value)) return Parent?.GetTable(aliasName);
+                if (_aliasTableMap is null || !_aliasTableMap.TryGetValue(aliasName!, out SqlTable? value)) return Parent?.GetTable(aliasName);
                 return value;
             }
 
