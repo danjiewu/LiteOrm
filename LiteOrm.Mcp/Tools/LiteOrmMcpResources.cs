@@ -31,6 +31,7 @@ namespace LiteOrm.Mcp
         private readonly IReadOnlyList<LiteOrmMcpResourceDefinition> _resources;
         private readonly Dictionary<LiteOrmMcpResourceDefinition, Regex> _templateMatchers;
         private readonly int _maxOutputCharacters;
+        private readonly ILiteOrmMcpInterceptor[] _interceptors;
         private readonly LiteOrmMcpSkills _skills;
 
         public LiteOrmMcpResources(
@@ -44,6 +45,7 @@ namespace LiteOrm.Mcp
             _scopeFactory = services?.GetService(typeof(IServiceScopeFactory)) as IServiceScopeFactory;
             _jsonOptions = options.JsonSerializerOptions;
             _maxOutputCharacters = options.MaxOutputCharacters;
+            _interceptors = LiteOrmMcpInterceptorPipeline.Capture(options);
             _skills = new LiteOrmMcpSkills(options);
             _resources = BuildDefinitions(gateway, options, _skills);
             _templateMatchers = _resources
@@ -51,36 +53,88 @@ namespace LiteOrm.Mcp
                 .ToDictionary(r => r, r => BuildTemplateRegex(r.Uri));
         }
 
-        public ValueTask<ListResourcesResult> ListResourcesAsync(RequestContext<ListResourcesRequestParams> context, CancellationToken cancellationToken)
+        public async ValueTask<ListResourcesResult> ListResourcesAsync(RequestContext<ListResourcesRequestParams> context, CancellationToken cancellationToken)
         {
-            var resources = _resources
-                .Where(r => !r.IsTemplate)
-                .Select(r => new Resource
+            AsyncServiceScope? scope = null;
+            try
+            {
+                IServiceProvider? callServices = _services;
+                if (_scopeFactory is not null)
                 {
-                    Uri = r.Uri,
-                    Name = r.Name ?? r.Uri,
-                    Title = r.Title,
-                    Description = r.Description,
-                    MimeType = r.MimeType,
-                })
-                .ToList();
-            return ValueTask.FromResult(new ListResourcesResult { Resources = resources });
+                    scope = _scopeFactory.CreateAsyncScope();
+                    callServices = scope.Value.ServiceProvider;
+                }
+
+                var interceptorContext = new LiteOrmMcpListInterceptorContext(LiteOrmMcpListKind.Resources, callServices, cancellationToken);
+                var interceptors = LiteOrmMcpInterceptorPipeline.Resolve(_interceptors, callServices);
+                var next = LiteOrmMcpInterceptorPipeline.Build(
+                    interceptors,
+                    interceptorContext,
+                    static (interceptor, ctx, inner) => interceptor.OnListResourcesAsync(ctx, inner),
+                    () =>
+                    {
+                        var resources = _resources
+                            .Where(r => !r.IsTemplate)
+                            .Select(r => new Resource
+                            {
+                                Uri = r.Uri,
+                                Name = r.Name ?? r.Uri,
+                                Title = r.Title,
+                                Description = r.Description,
+                                MimeType = r.MimeType,
+                            })
+                            .ToList();
+                        return ValueTask.FromResult(new ListResourcesResult { Resources = resources });
+                    });
+                return await next().ConfigureAwait(false);
+            }
+            finally
+            {
+                if (scope.HasValue)
+                    await scope.Value.DisposeAsync().ConfigureAwait(false);
+            }
         }
 
-        public ValueTask<ListResourceTemplatesResult> ListResourceTemplatesAsync(RequestContext<ListResourceTemplatesRequestParams> context, CancellationToken cancellationToken)
+        public async ValueTask<ListResourceTemplatesResult> ListResourceTemplatesAsync(RequestContext<ListResourceTemplatesRequestParams> context, CancellationToken cancellationToken)
         {
-            var templates = _resources
-                .Where(r => r.IsTemplate)
-                .Select(r => new ResourceTemplate
+            AsyncServiceScope? scope = null;
+            try
+            {
+                IServiceProvider? callServices = _services;
+                if (_scopeFactory is not null)
                 {
-                    UriTemplate = r.Uri,
-                    Name = r.Name ?? r.Uri,
-                    Title = r.Title,
-                    Description = r.Description,
-                    MimeType = r.MimeType,
-                })
-                .ToList();
-            return ValueTask.FromResult(new ListResourceTemplatesResult { ResourceTemplates = templates });
+                    scope = _scopeFactory.CreateAsyncScope();
+                    callServices = scope.Value.ServiceProvider;
+                }
+
+                var interceptorContext = new LiteOrmMcpListInterceptorContext(LiteOrmMcpListKind.ResourceTemplates, callServices, cancellationToken);
+                var interceptors = LiteOrmMcpInterceptorPipeline.Resolve(_interceptors, callServices);
+                var next = LiteOrmMcpInterceptorPipeline.Build(
+                    interceptors,
+                    interceptorContext,
+                    static (interceptor, ctx, inner) => interceptor.OnListResourceTemplatesAsync(ctx, inner),
+                    () =>
+                    {
+                        var templates = _resources
+                            .Where(r => r.IsTemplate)
+                            .Select(r => new ResourceTemplate
+                            {
+                                UriTemplate = r.Uri,
+                                Name = r.Name ?? r.Uri,
+                                Title = r.Title,
+                                Description = r.Description,
+                                MimeType = r.MimeType,
+                            })
+                            .ToList();
+                        return ValueTask.FromResult(new ListResourceTemplatesResult { ResourceTemplates = templates });
+                    });
+                return await next().ConfigureAwait(false);
+            }
+            finally
+            {
+                if (scope.HasValue)
+                    await scope.Value.DisposeAsync().ConfigureAwait(false);
+            }
         }
 
         public async ValueTask<ReadResourceResult> ReadResourceAsync(RequestContext<ReadResourceRequestParams> context, CancellationToken cancellationToken)
@@ -97,7 +151,7 @@ namespace LiteOrm.Mcp
                 throw new McpProtocolException($"Unknown resource URI: {uri}", McpErrorCode.InvalidParams);
 
             AsyncServiceScope? scope = null;
-            object? payload;
+            ReadResourceResult result;
             try
             {
                 IServiceProvider? callServices = _services;
@@ -107,10 +161,17 @@ namespace LiteOrm.Mcp
                     callServices = scope.Value.ServiceProvider;
                 }
 
+                var interceptorContext = new LiteOrmMcpResourceInterceptorContext(uri, variables, definition.MimeType, callServices, cancellationToken);
+                var interceptors = LiteOrmMcpInterceptorPipeline.Resolve(_interceptors, callServices);
+                var next = LiteOrmMcpInterceptorPipeline.Build(
+                    interceptors,
+                    interceptorContext,
+                    static (interceptor, ctx, inner) => interceptor.OnReadResourceAsync(ctx, inner),
+                    () => ReadResourceCoreAsync(definition, uri, variables, callServices, cancellationToken));
+
                 try
                 {
-                    var resourceContext = new LiteOrmMcpResourceContext(uri, variables, callServices);
-                    payload = await definition.Handler(resourceContext, cancellationToken).ConfigureAwait(false);
+                    result = await next().ConfigureAwait(false);
                 }
                 catch (McpProtocolException)
                 {
@@ -130,6 +191,19 @@ namespace LiteOrm.Mcp
                     await scope.Value.DisposeAsync().ConfigureAwait(false);
             }
 
+            EnsureOutputWithinLimit(result);
+            return result;
+        }
+
+        private async ValueTask<ReadResourceResult> ReadResourceCoreAsync(
+            LiteOrmMcpResourceDefinition definition,
+            string uri,
+            IReadOnlyDictionary<string, string> variables,
+            IServiceProvider? callServices,
+            CancellationToken cancellationToken)
+        {
+            var resourceContext = new LiteOrmMcpResourceContext(uri, variables, callServices);
+            var payload = await definition.Handler(resourceContext, cancellationToken).ConfigureAwait(false);
             var text = payload switch
             {
                 null => string.Empty,
@@ -138,12 +212,6 @@ namespace LiteOrm.Mcp
                 JsonElement element => element.GetRawText(),
                 _ => JsonSerializer.Serialize(payload, _jsonOptions.GetTypeInfo(payload.GetType())),
             };
-            if (text.Length > _maxOutputCharacters)
-            {
-                throw new McpProtocolException(
-                    $"output_too_large: Resource output exceeds MaxOutputCharacters ({_maxOutputCharacters}) with {text.Length} characters.",
-                    McpErrorCode.InternalError);
-            }
 
             return new ReadResourceResult
             {
@@ -157,6 +225,31 @@ namespace LiteOrm.Mcp
                     },
                 },
             };
+        }
+
+        private void EnsureOutputWithinLimit(ReadResourceResult result)
+        {
+            var length = 0;
+            if (result.Contents is not null)
+            {
+                foreach (var content in result.Contents)
+                {
+                    length += content switch
+                    {
+                        TextResourceContents text => text.Text?.Length ?? 0,
+                        BlobResourceContents blob => blob.Blob.Length,
+                        _ => 0,
+                    };
+                    if (length > _maxOutputCharacters) break;
+                }
+            }
+
+            if (length > _maxOutputCharacters)
+            {
+                throw new McpProtocolException(
+                    $"output_too_large: Resource output exceeds MaxOutputCharacters ({_maxOutputCharacters}) with {length} characters.",
+                    McpErrorCode.InternalError);
+            }
         }
 
         private LiteOrmMcpResourceDefinition? FindDefinition(string uri, out IReadOnlyDictionary<string, string> variables)

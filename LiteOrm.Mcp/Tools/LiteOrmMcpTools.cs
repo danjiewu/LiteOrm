@@ -21,7 +21,7 @@ namespace LiteOrm.Mcp
         private readonly IServiceScopeFactory? _scopeFactory;
         private readonly IReadOnlyList<LiteOrmMcpToolDefinition> _tools;
         private readonly Dictionary<string, LiteOrmMcpToolDefinition> _toolsByName;
-        private readonly List<Tool> _sdkTools;
+        private readonly ILiteOrmMcpInterceptor[] _interceptors;
         private readonly LiteOrmMcpSkills _skills;
 
         public LiteOrmMcpTools(
@@ -40,9 +40,14 @@ namespace LiteOrm.Mcp
                 TypeInfoResolver = options.JsonSerializerOptions.TypeInfoResolver,
             };
             _skills = new LiteOrmMcpSkills(options);
+            _interceptors = LiteOrmMcpInterceptorPipeline.Capture(options);
             _tools = BuildDefinitions(gateway, options, _skills);
             _toolsByName = _tools.ToDictionary(t => t.Name, StringComparer.Ordinal);
-            _sdkTools = _tools.Select(t => new Tool
+        }
+
+        private List<Tool> CreateSdkTools()
+        {
+            return _tools.Select(t => new Tool
             {
                 Name = t.Name,
                 Description = t.Description,
@@ -50,9 +55,32 @@ namespace LiteOrm.Mcp
             }).ToList();
         }
 
-        public ValueTask<ListToolsResult> ListToolsAsync(RequestContext<ListToolsRequestParams> context, CancellationToken cancellationToken)
+        public async ValueTask<ListToolsResult> ListToolsAsync(RequestContext<ListToolsRequestParams> context, CancellationToken cancellationToken)
         {
-            return ValueTask.FromResult(new ListToolsResult { Tools = _sdkTools });
+            AsyncServiceScope? scope = null;
+            try
+            {
+                IServiceProvider? callServices = _services;
+                if (_scopeFactory is not null)
+                {
+                    scope = _scopeFactory.CreateAsyncScope();
+                    callServices = scope.Value.ServiceProvider;
+                }
+
+                var interceptorContext = new LiteOrmMcpListInterceptorContext(LiteOrmMcpListKind.Tools, callServices, cancellationToken);
+                var interceptors = LiteOrmMcpInterceptorPipeline.Resolve(_interceptors, callServices);
+                var next = LiteOrmMcpInterceptorPipeline.Build(
+                    interceptors,
+                    interceptorContext,
+                    static (interceptor, ctx, inner) => interceptor.OnListToolsAsync(ctx, inner),
+                    () => ValueTask.FromResult(new ListToolsResult { Tools = CreateSdkTools() }));
+                return await next().ConfigureAwait(false);
+            }
+            finally
+            {
+                if (scope.HasValue)
+                    await scope.Value.DisposeAsync().ConfigureAwait(false);
+            }
         }
 
         public async ValueTask<CallToolResult> CallToolAsync(RequestContext<CallToolRequestParams> context, CancellationToken cancellationToken)
@@ -75,10 +103,14 @@ namespace LiteOrm.Mcp
                     callServices = scope.Value.ServiceProvider;
                 }
 
-                var args = new LiteOrmMcpArguments(parameters?.Arguments);
-                var toolContext = new LiteOrmMcpToolContext(args, callServices, cancellationToken);
-                var payload = await tool.Handler(toolContext, cancellationToken).ConfigureAwait(false);
-                return BuildResult(payload);
+                var interceptorContext = new LiteOrmMcpToolInterceptorContext(toolName, parameters?.Arguments, callServices, cancellationToken);
+                var interceptors = LiteOrmMcpInterceptorPipeline.Resolve(_interceptors, callServices);
+                var next = LiteOrmMcpInterceptorPipeline.Build(
+                    interceptors,
+                    interceptorContext,
+                    static (interceptor, ctx, inner) => interceptor.OnCallToolAsync(ctx, inner),
+                    () => InvokeToolAsync(tool, interceptorContext, callServices, cancellationToken));
+                return await next().ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -93,6 +125,17 @@ namespace LiteOrm.Mcp
                 if (scope.HasValue)
                     await scope.Value.DisposeAsync().ConfigureAwait(false);
             }
+        }
+
+        private async ValueTask<CallToolResult> InvokeToolAsync(
+            LiteOrmMcpToolDefinition tool,
+            LiteOrmMcpToolInterceptorContext interceptorContext,
+            IServiceProvider? callServices,
+            CancellationToken cancellationToken)
+        {
+            var toolContext = new LiteOrmMcpToolContext(interceptorContext.CreateArguments(), callServices, cancellationToken);
+            var payload = await tool.Handler(toolContext, cancellationToken).ConfigureAwait(false);
+            return BuildResult(payload);
         }
 
         private CallToolResult BuildResult(object? payload)

@@ -40,7 +40,7 @@ app.MapLiteOrmMcp("/mcp");
 - **Tools**: entity/service metadata and relation discovery, Expr syntax validation, online skill discovery/retrieval (`liteorm_list_skills` / `liteorm_get_skill`), queries/count/get, and gated write tools (`insert`, `update`, `delete`, `update_where`, `liteorm_service_invoke`). `ToolFilter` defaults to read-only and guards all read/write/service gateway methods (static tool-name filtering only); `liteorm_service_invoke` enforces `[ServicePermission]` via `IUserContext` and supports `[ArgumentOut]`.
 - **Resources**: `liteorm://entities`, `liteorm://services`, `liteorm://skills`, `liteorm://expr-format`, and entity/relations/service/skill templates, with the same `MaxOutputCharacters` limit.
 - **Skills**: built-in basic skill `liteorm-basic` covering schema discovery, Expr validation, querying, and safe write/service usage; discover via `liteorm://skills` and fetch content via `liteorm://skills/{name}` or `liteorm_get_skill`.
-- **Extensible**: add or override tools/resources/skills via `LiteOrmMcpOptions.AddTool` / `AddResource` / `AddSkill`; handlers receive arguments and a per-call scoped host `IServiceProvider` (async DI scope created and disposed per call).
+- **Extensible**: add or override tools/resources/skills via `LiteOrmMcpOptions.AddTool` / `AddResource` / `AddSkill`; register middleware-style interceptors via `AddInterceptor` / `ILiteOrmMcpInterceptor` (options or DI) to intercept list, tool call, and resource read requests (argument/result rewriting, short-circuit, auditing); handlers and interceptors receive a per-call scoped host `IServiceProvider` (async DI scope created and disposed per call).
 - **Safe by default**: structured `McpToolError` responses (`errorCode`/`message`/`hint`/`field`, including `tool_disabled` and `output_too_large`), catalog-whitelisted name resolution (`UseGlobalType` off by default), audit logs for writes/service calls, positive-validated `MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` limits, no raw SQL execution.
 
 ### Documentation
@@ -90,7 +90,7 @@ app.MapLiteOrmMcp("/mcp");
 - **工具**：实体/服务元数据与关联发现、Expr 语法校验、在线技能列表与读取（`liteorm_list_skills` / `liteorm_get_skill`）、查询/计数/按主键读取，以及受筛选门控的写工具（`insert`、`update`、`delete`、`update_where`、`liteorm_service_invoke`）。`ToolFilter` 默认只读，且统一守卫所有读/写/服务调用网关方法（仅静态按工具名筛选）；`liteorm_service_invoke` 通过 `IUserContext` 做 `[ServicePermission]` 校验并支持 `[ArgumentOut]` 输出。
 - **资源**：`liteorm://entities`、`liteorm://services`、`liteorm://skills`、`liteorm://expr-format`，以及实体/关联/服务/技能模板；资源读取同样受 `MaxOutputCharacters` 限制。
 - **技能**：内置基础技能 `liteorm-basic`，覆盖实体结构发现、Expr 校验、查询流程与写工具/服务调用安全约定；可通过 `liteorm://skills` 发现、通过 `liteorm://skills/{name}` 或 `liteorm_get_skill` 获取内容。
-- **可扩展**：通过 `LiteOrmMcpOptions.AddTool` / `AddResource` / `AddSkill` 添加或覆盖工具、资源与技能，处理器可读取参数并访问当前调用作用域的宿主 `IServiceProvider`（每次调用创建并释放独立异步 DI 作用域）。
+- **可扩展**：通过 `LiteOrmMcpOptions.AddTool` / `AddResource` / `AddSkill` 添加或覆盖工具、资源与技能；通过 `AddInterceptor` / `ILiteOrmMcpInterceptor`（选项或 DI）注册中间件式拦截器，拦截列表、工具调用与资源读取（参数/结果改写、短路、审计）；处理器与拦截器均可访问当前调用作用域的宿主 `IServiceProvider`（每次调用创建并释放独立异步 DI 作用域）。
 - **默认安全**：结构化 `McpToolError` 错误（`errorCode`/`message`/`hint`/`field`，含 `tool_disabled`、`output_too_large`）、目录白名单名称解析（`UseGlobalType` 默认关闭）、写操作/服务调用审计日志、`MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` 注册时正数校验，不提供原始 SQL 执行。
 
 ### 文档与资源

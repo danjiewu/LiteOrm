@@ -365,6 +365,7 @@ Main `LiteOrmMcpOptions` settings:
 | `Tools` | empty | Custom MCP tool definitions (`LiteOrmMcpToolDefinition`); add via `AddTool`; same-named tools override built-in tools |
 | `Resources` | empty | Custom MCP resource definitions (`LiteOrmMcpResourceDefinition`); add via `AddResource`; same-named resources override built-in resources |
 | `Skills` | empty | Custom MCP skill definitions (`LiteOrmMcpSkillDefinition`); add via `AddSkill`; same-named skills override built-in skills |
+| `Interceptors` | empty | Custom MCP interceptor collection (`ILiteOrmMcpInterceptor`); add via `AddInterceptor`; intercepts list, tool call, and resource read requests in registration order; interceptors can also be registered in DI and resolved per call scope |
 | `MaxRows` | `200` | Maximum rows returned per query; also caps `liteorm_query_dynamic`; must be a positive integer, validated at registration |
 | `MaxSelectItems` | `64` | Maximum number of select items allowed in a dynamic query `QueryExpr` (including `SetBranches`); must be a positive integer, validated at registration |
 | `MaxOutputCharacters` | `1000000` | Maximum serialized character count for all data tools (`liteorm_query` / `liteorm_query_dynamic` / `liteorm_count` / `liteorm_get`) and resource reads; exceeding returns `output_too_large` without truncating; must be a positive integer, validated at registration |
@@ -458,6 +459,39 @@ builder.Services.AddLiteOrmMcp(options =>
 - `LiteOrmMcpSkillDefinition`: `Name`, `Title`, `Description`, `Content`, `MimeType` (default `text/markdown`), `Handler` (optional dynamic content delegate returning skill text); `LiteOrmMcpSkillContext`: `Name`, `Services` (scoped provider for the current read).
 - `LiteOrmMcpToolContext`: `Arguments`, `Services` (`IServiceProvider?`, scoped provider for the current call), `CancellationToken`; `LiteOrmMcpResourceContext`: `Uri`, `Variables`, `Services` (scoped provider for the current read). The scope is disposed after the handler returns; do not leak `Services` or scoped instances outside the handler invocation.
 - Handlers may return a JSON-serializable object, `JsonNode`, `JsonElement`, or text; `ILiteOrmMcpGateway` can still be replaced or wrapped in DI (e.g. for telemetry/policy).
+
+### 5.2 Interceptors
+
+`ILiteOrmMcpInterceptor` instances can be registered via `LiteOrmMcpOptions.Interceptors` (or `AddInterceptor`) to intercept `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, and `resources/read` in middleware style for authorization, auditing, argument rewriting, result caching/trimming, or short-circuiting. Interceptors can also be registered in DI (e.g. `services.AddScoped<ILiteOrmMcpInterceptor, MyInterceptor>()`); they are resolved from the per-call scope and run after `Options.Interceptors`:
+
+```csharp
+using System.Text.Json;
+
+options.AddInterceptor(new LiteOrmMcpInterceptor
+{
+    OnCallTool = async (context, next) =>
+    {
+        if (context.ToolName == "liteorm_delete")
+            throw new McpToolException("forbidden", "Delete is disabled by policy.");
+        if (context.ToolName == "liteorm_list_entities")
+            context.Arguments.Set("keyword", JsonSerializer.SerializeToElement("Order"));
+        return await next();
+    },
+    OnListTools = async (context, next) =>
+    {
+        var result = await next();
+        result.Tools = result.Tools?.Where(t => t.Name != "some_tool").ToList();
+        return result;
+    },
+});
+```
+
+- Interceptors run from outermost to innermost in registration order: `Options.Interceptors` first, then DI interceptors; call `next()` to continue to subsequent interceptors and the built-in handler, or omit `next()` to short-circuit the request.
+- The tool interceptor context `LiteOrmMcpToolInterceptorContext` provides `ToolName`, `Arguments` (use `Set` / `Remove` to rewrite arguments for subsequent interceptors and the handler), `Services` (service provider of the current per-call DI scope), and `CancellationToken`; exceptions thrown by interceptors such as `McpToolException` are mapped to structured `McpToolError` results by the existing rules.
+- The resource interceptor context `LiteOrmMcpResourceInterceptorContext` provides `Uri`, `Variables`, `MimeType`, `Services`, and `CancellationToken`; interceptors can replace result content or short-circuit the read. Results returned by interceptors, including short-circuited `ReadResourceResult`, remain subject to `MaxOutputCharacters`.
+- The list interceptor context `LiteOrmMcpListInterceptorContext` provides `Kind` (`Tools` / `Resources` / `ResourceTemplates`), `Services`, and `CancellationToken` to filter or rewrite returned lists.
+- Interceptors only apply to the MCP protocol handlers; direct calls to `ILiteOrmMcpGateway` or the remote gateway `RemoteInvokeEndpoint` bypass them (wrap the gateway in DI for equivalent policies).
+- `LiteOrmMcpInterceptor` is a delegate-based wrapper; configure only the callbacks you need among `OnListTools` / `OnCallTool` / `OnListResources` / `OnListResourceTemplates` / `OnReadResource`.
 
 ## 6. Security Recommendations and Troubleshooting
 
@@ -555,6 +589,7 @@ The protocol layer is provided by the official Model Context Protocol SDK (`Mode
 | Capabilities | SDK `capabilities.tools`, `capabilities.resources` | Generated by the SDK based on registered tool/resource handlers |
 | Tools | `tools/list`, `tools/call` | 17 built-in tools merged with custom tools (same-name override), filtered by `ToolFilter`; hand-authored JSON Schemas preserved; results return `content[0].text` (formatted JSON), `structuredContent` (object), and `isError`; error payload is `McpToolError { errorCode, message, hint?, field? }` |
 | Resources | `resources/list`, `resources/templates/list`, `resources/read` | 8 built-in resources (4 exact + 4 templates) merged with custom resources (same-name override): `liteorm://entities`, `liteorm://services`, `liteorm://skills`, `liteorm://expr-format` plus `liteorm://entities/{entity}`, `liteorm://relations/{entity}`, `liteorm://services/{service}`, `liteorm://skills/{name}` |
+| Interceptors | `ILiteOrmMcpInterceptor` | Middleware pipeline wrapping list, tool call, and resource read handlers with ordered execution, argument/result rewriting, and short-circuiting; DI interceptors are resolved per call scope |
 | Protocol errors | SDK `McpProtocolException` | Unknown tools and similar argument errors follow SDK JSON-RPC errors; tool business errors still return `result.isError=true` |
 
 Dual transport semantics:
@@ -568,16 +603,17 @@ Dual transport semantics:
 
 | File | Responsibility |
 |-|-|
-| `LiteOrmMcpOptions.cs` | Options: `ServerName`, `ServerVersion`, `Instructions`, `Assemblies`, `EntityTypes`, `EntityFilter`, `ServiceFilter`, `MethodFilter`, `UseGlobalType`, `ToolFilter`, `Tools`, `Resources`, `Skills`, `MaxRows`, `MaxSelectItems`, `MaxOutputCharacters`, `JsonSerializerOptions`; `Clone` copies `UseGlobalType`, `ToolFilter`, `Tools`, `Resources`, `Skills`, etc.; `MaxRows`/`MaxSelectItems`/`MaxOutputCharacters` are validated positive at registration |
+| `LiteOrmMcpOptions.cs` | Options: `ServerName`, `ServerVersion`, `Instructions`, `Assemblies`, `EntityTypes`, `EntityFilter`, `ServiceFilter`, `MethodFilter`, `UseGlobalType`, `ToolFilter`, `Tools`, `Resources`, `Skills`, `Interceptors`, `MaxRows`, `MaxSelectItems`, `MaxOutputCharacters`, `JsonSerializerOptions`; `Clone` copies `UseGlobalType`, `ToolFilter`, `Tools`, `Resources`, `Skills`, `Interceptors`, etc.; `MaxRows`/`MaxSelectItems`/`MaxOutputCharacters` are validated positive at registration |
 | `LiteOrmMcpServerBuilder.cs` | DI-free assembly helper: `Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider? services = null)` sets server info/instructions and registers tool/resource handlers (passing host services for custom tools/resources/skills to resolve DI), shared by Server host and CLI |
 | `Extensibility/LiteOrmMcpDefinitions.cs` | Extensibility contracts (namespace `LiteOrm.Mcp`): `LiteOrmMcpToolDefinition`, `LiteOrmMcpResourceDefinition`, `LiteOrmMcpToolContext`, `LiteOrmMcpResourceContext` |
 | `Extensibility/LiteOrmMcpSkillDefinitions.cs` | Skill extensibility contracts and DTOs (namespace `LiteOrm.Mcp`): `LiteOrmMcpSkillDefinition`, `LiteOrmMcpSkillContext`, `SkillSummaryDto`, `SkillListResponse`, `SkillContentResponse` |
+| `Extensibility/LiteOrmMcpInterceptors.cs` | MCP interceptor contracts (namespace `LiteOrm.Mcp`): `ILiteOrmMcpInterceptor`, delegate wrapper `LiteOrmMcpInterceptor`, `LiteOrmMcpToolInterceptorContext`, `LiteOrmMcpResourceInterceptorContext`, `LiteOrmMcpListInterceptorContext`, `LiteOrmMcpListKind`, and internal pipeline helpers |
 | `Gateway/McpContracts.cs` | `ILiteOrmMcpGateway` contract and all request/response DTOs (`[Service(Name = nameof(ILiteOrmMcpGateway))]`, `[ServicePermission(false)]`); JSON fields are all `JsonElement`/`JsonElement?` (no `Json` suffix); includes the `McpToolError` error DTO |
 | `Serialization/LiteOrmMcpJsonContext.cs` | Source-generated `JsonSerializerContext` for contract DTOs (all request/response/nested DTOs and skill DTOs), used by tools, resources, CLI remote calls, and output serialization under NativeAOT |
 | `Tools/LiteOrmMcpSkills.cs` | Merged catalog of the built-in skill (`liteorm-basic`) and custom skills (same-name override), name validation and lookup, and skill content reading (static `Content` or dynamic `Handler`) |
-| `Tools/LiteOrmMcpTools.cs` | Merged registry of the 17 built-in MCP tools and custom tools (same-name override), hand-written JSON Schemas, exposure filtering via `ToolFilter`, tool-name dictionary lookup, cached tool list, per-call `AsyncServiceScope` creation, `ListToolsHandler` / `CallToolHandler` adapters, and structured `McpToolError` construction (serialized via `JsonTypeInfo`) |
-| `Tools/LiteOrmMcpResources.cs` | Merged registry of the 8 built-in resources (`entities`, `services`, `skills`, `expr-format` plus entity/relation/service/skill templates) and custom resources (same-name override), precompiled template regex cache, per-read `AsyncServiceScope` creation, output character limit, and `ListResourcesHandler` / `ListResourceTemplatesHandler` / `ReadResourceHandler` adapters (serialized via `JsonTypeInfo`) |
-| `Tools/LiteOrmMcpArguments.cs` | Tool argument accessors (string/int/bool/array/OrderBy/JSON values, shared by built-in and custom tools); validation exceptions carry `field` |
+| `Tools/LiteOrmMcpTools.cs` | Merged registry of the 17 built-in MCP tools and custom tools (same-name override), hand-written JSON Schemas, exposure filtering via `ToolFilter`, tool-name dictionary lookup, per-call `AsyncServiceScope` creation, interceptor pipeline wrapping tool listing and calls, `ListToolsHandler` / `CallToolHandler` adapters, and structured `McpToolError` construction (serialized via `JsonTypeInfo`) |
+| `Tools/LiteOrmMcpResources.cs` | Merged registry of the 8 built-in resources (`entities`, `services`, `skills`, `expr-format` plus entity/relation/service/skill templates) and custom resources (same-name override), precompiled template regex cache, per-read `AsyncServiceScope` creation, interceptor pipeline wrapping resource list/template/read handlers, output character limit, and `ListResourcesHandler` / `ListResourceTemplatesHandler` / `ReadResourceHandler` adapters (serialized via `JsonTypeInfo`) |
+| `Tools/LiteOrmMcpArguments.cs` | Tool argument accessors (string/int/bool/array/OrderBy/JSON values, shared by built-in and custom tools; interceptors can rewrite arguments via `Set` / `Remove`); validation exceptions carry `field` |
 | `Tools/McpToolException.cs` | Structured tool exception `McpToolException` (`errorCode`/`hint`/`field`) and argument validation exception `LiteOrmMcpValidationException` (`field`), mapped to `McpToolError` |
 
 `LiteOrm.Remote.Server` (library, `net8.0;net10.0;net11.0`, keeps `LiteOrm.Common` and `Microsoft.AspNetCore.App`, adds `LiteOrm.Mcp` and `ModelContextProtocol.AspNetCore` `2.4.1`):
@@ -628,6 +664,7 @@ await provider.RunStdioAsync();
 
 - Extension API: `LiteOrmMcpServerBuilder.Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider? services = null)` accepts a host service provider and validates `MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` as positive; custom tools/resources resolve business services via `ctx.Services` in an independent async DI scope created per call and disposed afterwards; `AddLiteOrmMcp` and `RunStdioAsync` pass host services automatically (non-DI custom stdio hosts may pass them explicitly or leave `Services` as `null`).
 - Custom tools/resources/skills: register via `LiteOrmMcpOptions.Tools` / `Resources` / `Skills` or `AddTool` / `AddResource` / `AddSkill`; same-name definitions override built-ins; see [5.1 Custom Tools, Resources, and Skills](#51-custom-tools-resources-and-skills).
+- Interceptors: register via `LiteOrmMcpOptions.Interceptors` / `AddInterceptor` or in DI as `ILiteOrmMcpInterceptor` to intercept list, tool call, and resource read requests in order with access to the per-call scope services; see [5.2 Interceptors](#52-interceptors).
 - Gateway replacement: `ILiteOrmMcpGateway` can still be replaced or wrapped in DI, e.g. `services.AddSingleton<ILiteOrmMcpGateway>(sp => new WrappingGateway(sp.GetRequiredService<LiteOrmMcpService>()));`.
 
 ### 9.2 Gateway Contract and Remote Transport

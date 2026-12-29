@@ -120,6 +120,12 @@ namespace LiteOrm.Mcp
         public IList<LiteOrmMcpSkillDefinition> Skills { get; } = new List<LiteOrmMcpSkillDefinition>();
 
         /// <summary>
+        /// 自定义 MCP 拦截器集合，按注册顺序拦截工具调用、资源读取与列表请求。
+        /// 也可在 DI 中注册 <see cref="ILiteOrmMcpInterceptor"/>，调用时按作用域解析并追加到本集合之后执行。
+        /// </summary>
+        public IList<ILiteOrmMcpInterceptor> Interceptors { get; } = new List<ILiteOrmMcpInterceptor>();
+
+        /// <summary>
         /// 添加自定义 MCP 工具。
         /// </summary>
         public LiteOrmMcpOptions AddTool(LiteOrmMcpToolDefinition tool)
@@ -143,6 +149,15 @@ namespace LiteOrm.Mcp
         public LiteOrmMcpOptions AddSkill(LiteOrmMcpSkillDefinition skill)
         {
             Skills.Add(skill ?? throw new ArgumentNullException(nameof(skill)));
+            return this;
+        }
+
+        /// <summary>
+        /// 添加自定义 MCP 拦截器。
+        /// </summary>
+        public LiteOrmMcpOptions AddInterceptor(ILiteOrmMcpInterceptor interceptor)
+        {
+            Interceptors.Add(interceptor ?? throw new ArgumentNullException(nameof(interceptor)));
             return this;
         }
 
@@ -207,6 +222,8 @@ namespace LiteOrm.Mcp
                 throw new ArgumentOutOfRangeException(nameof(MaxSelectItems), MaxSelectItems, "MaxSelectItems must be a positive integer.");
             if (MaxOutputCharacters <= 0)
                 throw new ArgumentOutOfRangeException(nameof(MaxOutputCharacters), MaxOutputCharacters, "MaxOutputCharacters must be a positive integer.");
+            if (Interceptors.Any(interceptor => interceptor is null))
+                throw new ArgumentException("Interceptors cannot contain null entries.", nameof(Interceptors));
         }
 
         internal LiteOrmMcpOptions Clone()
@@ -231,6 +248,7 @@ namespace LiteOrm.Mcp
             foreach (var tool in Tools) clone.Tools.Add(tool);
             foreach (var resource in Resources) clone.Resources.Add(resource);
             foreach (var skill in Skills) clone.Skills.Add(skill);
+            foreach (var interceptor in Interceptors) clone.Interceptors.Add(interceptor);
             return clone;
         }
     }

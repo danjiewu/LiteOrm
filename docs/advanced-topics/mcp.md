@@ -365,6 +365,7 @@ var invocation = await client.CallToolAsync(new CallToolRequestParams
 | `Tools` | 空集合 | 自定义 MCP 工具定义集合（`LiteOrmMcpToolDefinition`），可用 `AddTool` 添加；同名工具覆盖内置工具 |
 | `Resources` | 空集合 | 自定义 MCP 资源定义集合（`LiteOrmMcpResourceDefinition`），可用 `AddResource` 添加；同名资源覆盖内置资源 |
 | `Skills` | 空集合 | 自定义 MCP 技能定义集合（`LiteOrmMcpSkillDefinition`），可用 `AddSkill` 添加；同名技能覆盖内置技能 |
+| `Interceptors` | 空集合 | 自定义 MCP 拦截器集合（`ILiteOrmMcpInterceptor`），可用 `AddInterceptor` 添加；按注册顺序拦截列表、工具调用与资源读取，也可在 DI 中注册拦截器按调用作用域解析 |
 | `MaxRows` | `200` | 单次查询最大返回行数上限；同时约束 `liteorm_query_dynamic`；必须为正整数，注册时校验 |
 | `MaxSelectItems` | `64` | 动态查询 `QueryExpr` 允许的最大投影项数量（含 `SetBranches`）；必须为正整数，注册时校验 |
 | `MaxOutputCharacters` | `1000000` | 所有数据工具（`liteorm_query` / `liteorm_query_dynamic` / `liteorm_count` / `liteorm_get`）与资源读取输出序列化后的最大字符数，超限返回 `output_too_large` 错误而不截断；必须为正整数，注册时校验 |
@@ -458,6 +459,39 @@ builder.Services.AddLiteOrmMcp(options =>
 - `LiteOrmMcpSkillDefinition`：`Name`、`Title`、`Description`、`Content`、`MimeType`（默认 `text/markdown`）、`Handler`（可选动态内容委托，返回技能文本）；`LiteOrmMcpSkillContext`：`Name`、`Services`（当前读取作用域的服务提供者）。
 - `LiteOrmMcpToolContext`：`Arguments`、`Services`（`IServiceProvider?`，当前调用作用域的服务提供者）、`CancellationToken`；`LiteOrmMcpResourceContext`：`Uri`、`Variables`、`Services`（当前读取作用域的服务提供者）。作用域在处理器返回后释放，不要将 `Services` 或作用域内实例泄漏到处理器返回值之外。
 - 处理器返回值可为可 JSON 序列化对象、`JsonNode`、`JsonElement` 或文本；`ILiteOrmMcpGateway` 仍可在 DI 中替换或包装（如添加遥测/策略）。
+
+### 5.2 拦截器（Interceptors）
+
+可通过 `LiteOrmMcpOptions.Interceptors`（或 `AddInterceptor`）注册 `ILiteOrmMcpInterceptor`，以中间件方式拦截 `tools/list`、`tools/call`、`resources/list`、`resources/templates/list` 与 `resources/read`，用于鉴权、审计、参数改写、结果缓存/裁剪或短路响应。也可在 DI 中注册 `ILiteOrmMcpInterceptor`（如 `services.AddScoped<ILiteOrmMcpInterceptor, MyInterceptor>()`），调用时按当前独立作用域解析并追加在 `Options.Interceptors` 之后执行：
+
+```csharp
+using System.Text.Json;
+
+options.AddInterceptor(new LiteOrmMcpInterceptor
+{
+    OnCallTool = async (context, next) =>
+    {
+        if (context.ToolName == "liteorm_delete")
+            throw new McpToolException("forbidden", "Delete is disabled by policy.");
+        if (context.ToolName == "liteorm_list_entities")
+            context.Arguments.Set("keyword", JsonSerializer.SerializeToElement("Order"));
+        return await next();
+    },
+    OnListTools = async (context, next) =>
+    {
+        var result = await next();
+        result.Tools = result.Tools?.Where(t => t.Name != "some_tool").ToList();
+        return result;
+    },
+});
+```
+
+- 多个拦截器按注册顺序由外向内执行：`Options.Interceptors` 先于 DI 拦截器；调用 `next()` 继续执行后续拦截器与内置处理器，不调用 `next()` 即短路本次请求。
+- 工具拦截器上下文 `LiteOrmMcpToolInterceptorContext` 提供 `ToolName`、`Arguments`（可用 `Set` / `Remove` 改写参数，改写对后续拦截器与处理器生效）、`Services`（当前调用的独立 DI 作用域服务提供者）与 `CancellationToken`；拦截器抛出的 `McpToolException` 等异常仍按既有规则映射为结构化 `McpToolError`。
+- 资源拦截器上下文 `LiteOrmMcpResourceInterceptorContext` 提供 `Uri`、`Variables`、`MimeType`、`Services` 与 `CancellationToken`；可读取并替换结果内容或短路返回。拦截器返回结果（含短路的 `ReadResourceResult`）仍受 `MaxOutputCharacters` 限制。
+- 列表拦截器上下文 `LiteOrmMcpListInterceptorContext` 提供 `Kind`（`Tools` / `Resources` / `ResourceTemplates`）、`Services` 与 `CancellationToken`，可过滤或改写返回列表。
+- 拦截器只作用于 MCP 协议处理链路；直接调用 `ILiteOrmMcpGateway` 或远程网关 `RemoteInvokeEndpoint` 不经过拦截器（可在 DI 中包装网关实现相应策略）。
+- 也可使用委托封装的 `LiteOrmMcpInterceptor`，按需设置 `OnListTools` / `OnCallTool` / `OnListResources` / `OnListResourceTemplates` / `OnReadResource` 回调。
 
 ## 六、安全建议与故障排查
 
@@ -555,6 +589,7 @@ builder.Services.AddLiteOrmMcp(options =>
 | 能力声明 | SDK `capabilities.tools`、`capabilities.resources` | 由 SDK 依据已注册的工具/资源处理器生成 |
 | 工具 | `tools/list`、`tools/call` | 内置 17 个工具与自定义工具合并（同名覆盖），按 `ToolFilter` 筛选暴露；保留手工编写的 JSON Schema；结果返回 `content[0].text`（格式化 JSON）、`structuredContent`（对象）与 `isError`，错误对象为 `McpToolError { errorCode, message, hint?, field? }` |
 | 资源 | `resources/list`、`resources/templates/list`、`resources/read` | 内置 8 个资源（4 个精确资源 + 4 个模板），与自定义资源合并（同名覆盖）：`liteorm://entities`、`liteorm://services`、`liteorm://skills`、`liteorm://expr-format` 及 `liteorm://entities/{entity}`、`liteorm://relations/{entity}`、`liteorm://services/{service}`、`liteorm://skills/{name}` |
+| 拦截器 | `ILiteOrmMcpInterceptor` | 以中间件管道包裹列表、工具调用与资源读取处理器，支持多拦截器顺序执行、参数/结果改写与短路；DI 拦截器按调用独立作用域解析 |
 | 协议错误 | SDK `McpProtocolException` | 未知工具等参数错误按 SDK 标准 JSON-RPC 错误返回；工具业务执行错误仍以 `result.isError=true` 返回 |
 
 双传输语义：
@@ -568,16 +603,17 @@ builder.Services.AddLiteOrmMcp(options =>
 
 | 文件 | 职责 |
 |-|-|
-| `LiteOrmMcpOptions.cs` | 选项：`ServerName`、`ServerVersion`、`Instructions`、`Assemblies`、`EntityTypes`、`EntityFilter`、`ServiceFilter`、`MethodFilter`、`UseGlobalType`、`ToolFilter`、`Tools`、`Resources`、`Skills`、`MaxRows`、`MaxSelectItems`、`MaxOutputCharacters`、`JsonSerializerOptions`；`Clone` 复制 `UseGlobalType`、`ToolFilter`、`Tools`、`Resources`、`Skills` 等；`MaxRows`/`MaxSelectItems`/`MaxOutputCharacters` 注册时校验为正数 |
+| `LiteOrmMcpOptions.cs` | 选项：`ServerName`、`ServerVersion`、`Instructions`、`Assemblies`、`EntityTypes`、`EntityFilter`、`ServiceFilter`、`MethodFilter`、`UseGlobalType`、`ToolFilter`、`Tools`、`Resources`、`Skills`、`Interceptors`、`MaxRows`、`MaxSelectItems`、`MaxOutputCharacters`、`JsonSerializerOptions`；`Clone` 复制 `UseGlobalType`、`ToolFilter`、`Tools`、`Resources`、`Skills`、`Interceptors` 等；`MaxRows`/`MaxSelectItems`/`MaxOutputCharacters` 注册时校验为正数 |
 | `LiteOrmMcpServerBuilder.cs` | 不依赖 DI 的装配辅助：`Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider? services = null)` 设置服务信息/指令并注册工具/资源处理器（传入宿主服务供自定义工具/资源/技能解析 DI），供 Server 宿主与 CLI 共用 |
 | `Extensibility/LiteOrmMcpDefinitions.cs` | 可扩展契约（命名空间 `LiteOrm.Mcp`）：`LiteOrmMcpToolDefinition`、`LiteOrmMcpResourceDefinition`、`LiteOrmMcpToolContext`、`LiteOrmMcpResourceContext` |
 | `Extensibility/LiteOrmMcpSkillDefinitions.cs` | 技能可扩展契约与 DTO（命名空间 `LiteOrm.Mcp`）：`LiteOrmMcpSkillDefinition`、`LiteOrmMcpSkillContext`、`SkillSummaryDto`、`SkillListResponse`、`SkillContentResponse` |
+| `Extensibility/LiteOrmMcpInterceptors.cs` | MCP 拦截器契约（命名空间 `LiteOrm.Mcp`）：`ILiteOrmMcpInterceptor`、委托封装 `LiteOrmMcpInterceptor`、`LiteOrmMcpToolInterceptorContext`、`LiteOrmMcpResourceInterceptorContext`、`LiteOrmMcpListInterceptorContext`、`LiteOrmMcpListKind` 与内部管道组装辅助 |
 | `Gateway/McpContracts.cs` | `ILiteOrmMcpGateway` 契约与全部请求/响应 DTO（`[Service(Name = nameof(ILiteOrmMcpGateway))]`、`[ServicePermission(false)]`）；JSON 字段统一为 `JsonElement`/`JsonElement?`（无 `Json` 后缀）；含 `McpToolError` 错误 DTO |
 | `Serialization/LiteOrmMcpJsonContext.cs` | 契约 DTO 的源生成 `JsonSerializerContext`（覆盖全部请求/响应/嵌套 DTO 及技能 DTO），供工具、资源、CLI 远程调用与输出序列化在 NativeAOT 下使用 |
 | `Tools/LiteOrmMcpSkills.cs` | 内置技能（`liteorm-basic`）与自定义技能合并目录（同名覆盖）、名称校验与查找、技能内容读取（支持静态 `Content` 或动态 `Handler`） |
-| `Tools/LiteOrmMcpTools.cs` | 内置 17 个 MCP 工具与自定义工具合并注册（同名覆盖）、手工 JSON Schema、按 `ToolFilter` 过滤暴露、工具名字典查找、缓存工具列表、每次调用创建独立 `AsyncServiceScope`、`ListToolsHandler` / `CallToolHandler` 适配与结构化错误 `McpToolError` 构造（按 `JsonTypeInfo` 序列化） |
-| `Tools/LiteOrmMcpResources.cs` | 内置 8 个资源（`entities`、`services`、`skills`、`expr-format` 及实体/关联关系/服务/技能模板）与自定义资源合并注册（同名覆盖）、模板正则预编译缓存、每次读取创建独立 `AsyncServiceScope`、输出字符数限制及 `ListResourcesHandler` / `ListResourceTemplatesHandler` / `ReadResourceHandler` 适配（按 `JsonTypeInfo` 序列化） |
-| `Tools/LiteOrmMcpArguments.cs` | 工具入参访问器（字符串/整数/布尔/数组/OrderBy/JSON 值，供内置与自定义工具使用）；参数校验异常携带 `field` |
+| `Tools/LiteOrmMcpTools.cs` | 内置 17 个 MCP 工具与自定义工具合并注册（同名覆盖）、手工 JSON Schema、按 `ToolFilter` 过滤暴露、工具名字典查找、每次调用创建独立 `AsyncServiceScope`、拦截器管道包裹工具列表与调用、`ListToolsHandler` / `CallToolHandler` 适配与结构化错误 `McpToolError` 构造（按 `JsonTypeInfo` 序列化） |
+| `Tools/LiteOrmMcpResources.cs` | 内置 8 个资源（`entities`、`services`、`skills`、`expr-format` 及实体/关联关系/服务/技能模板）与自定义资源合并注册（同名覆盖）、模板正则预编译缓存、每次读取创建独立 `AsyncServiceScope`、拦截器管道包裹资源列表/模板/读取、输出字符数限制及 `ListResourcesHandler` / `ListResourceTemplatesHandler` / `ReadResourceHandler` 适配（按 `JsonTypeInfo` 序列化） |
+| `Tools/LiteOrmMcpArguments.cs` | 工具入参访问器（字符串/整数/布尔/数组/OrderBy/JSON 值，供内置与自定义工具使用；支持拦截器通过 `Set` / `Remove` 改写参数）；参数校验异常携带 `field` |
 | `Tools/McpToolException.cs` | 结构化工具异常 `McpToolException`（`errorCode`/`hint`/`field`）与参数校验异常 `LiteOrmMcpValidationException`（`field`），映射到 `McpToolError` |
 
 `LiteOrm.Remote.Server`（类库，`net8.0;net10.0;net11.0`，保留 `LiteOrm.Common` 与 `Microsoft.AspNetCore.App`，引用 `LiteOrm.Mcp` 与 `ModelContextProtocol.AspNetCore` `2.4.1`）：
@@ -628,6 +664,7 @@ await provider.RunStdioAsync();
 
 - 扩展 API：`LiteOrmMcpServerBuilder.Apply(McpServerOptions, ILiteOrmMcpGateway, LiteOrmMcpOptions, IServiceProvider? services = null)` 可传入宿主服务提供者，并校验 `MaxRows` / `MaxSelectItems` / `MaxOutputCharacters` 为正数；自定义工具/资源通过 `ctx.Services` 解析业务服务，每次调用创建独立异步 DI 作用域并在结束后释放；`AddLiteOrmMcp` 与 `RunStdioAsync` 已自动传入宿主服务（非 DI 的自建 stdio 宿主可显式传入或让 `Services` 为 `null`）。
 - 自定义工具/资源/技能：通过 `LiteOrmMcpOptions.Tools` / `Resources` / `Skills` 或 `AddTool` / `AddResource` / `AddSkill` 注册，同名覆盖内置定义；示例见 [5.1 自定义工具、资源与技能](#51-自定义工具资源与技能)。
+- 拦截器：通过 `LiteOrmMcpOptions.Interceptors` / `AddInterceptor` 或在 DI 中注册 `ILiteOrmMcpInterceptor`，按顺序拦截列表、工具调用与资源读取，可访问当前调用的独立作用域服务；示例见 [5.2 拦截器（Interceptors）](#52-拦截器interceptors)。
 - 网关替换：`ILiteOrmMcpGateway` 仍可在 DI 中替换或包装，例如 `services.AddSingleton<ILiteOrmMcpGateway>(sp => new WrappingGateway(sp.GetRequiredService<LiteOrmMcpService>()));`。
 
 ### 9.2 网关契约与远程传输

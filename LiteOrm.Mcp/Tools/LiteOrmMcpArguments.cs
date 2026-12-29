@@ -25,6 +25,28 @@ namespace LiteOrm.Mcp
             return TryGet(name, out _);
         }
 
+        /// <summary>全部参数名；无参数时为空集合。</summary>
+        public ICollection<string> Keys => _args?.Keys ?? Array.Empty<string>();
+
+        /// <summary>参数数量。</summary>
+        public int Count => _args?.Count ?? 0;
+
+        /// <summary>
+        /// 写入或覆盖参数值，供工具拦截器或自定义工具改写调用参数。
+        /// 底层参数字典不可写（例如使用无参构造函数创建的访问器）时抛出 <see cref="InvalidOperationException"/>。
+        /// </summary>
+        public void Set(string name, JsonElement value)
+        {
+            if (_args is null)
+                throw new InvalidOperationException("MCP arguments are not writable.");
+            if (_args.IsReadOnly)
+                throw new InvalidOperationException("MCP arguments are not writable.");
+            _args[name] = value;
+        }
+
+        /// <summary>移除参数；参数不存在或底层字典不可写时返回 <c>false</c>。</summary>
+        public bool Remove(string name) => _args is not null && !_args.IsReadOnly && _args.Remove(name);
+
         /// <summary>尝试读取参数原始 JSON 值。</summary>
         public bool TryGet(string name, out JsonElement value)
         {
